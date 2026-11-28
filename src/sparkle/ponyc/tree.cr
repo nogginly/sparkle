@@ -7,6 +7,9 @@ module Sparkle::Ponyc
   class Tree
     alias Node = LibPonyc::Ast
 
+    # Whether the package's support primitive has been added.
+    property? support = false
+
     def initialize(@opt : LibPonyc::PassOpt, @file : Node)
       @strtab = LibPonyc.spk_opt_strtab(@opt)
       @source = Pointer(Void).null.as(LibPonyc::Source)

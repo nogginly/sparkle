@@ -962,10 +962,10 @@ module Sparkle
         Return.new(t.line, t.col, value)
       when "break"
         advance
-        Break.new(t.line, t.col)
+        Break.new(t.line, t.col, value_follows? ? parse_expr : nil)
       when "next"
         advance
-        Next.new(t.line, t.col)
+        Next.new(t.line, t.col, value_follows? ? parse_expr : nil)
       when "yield"
         advance
         Yield.new(t.line, t.col, parse_yield_args)

@@ -353,7 +353,7 @@ module Sparkle
         e.body = block.call(e.body)
         e.rescue_body = e.rescue_body.try { |list| block.call(list) }
         e.ensure_body = e.ensure_body.try { |list| block.call(list) }
-      when Return                 then e.value = e.value.try { |value| f.call(value) }
+      when Return, Break, Next    then e.value = e.value.try { |value| f.call(value) }
       when Yield                  then e.args = block.call(e.args)
       when ArrayLit               then e.elems = block.call(e.elems)
       when TupleLit, TuplePattern then e.items = block.call(e.items)

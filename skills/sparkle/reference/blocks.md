@@ -143,5 +143,23 @@ end
 - A method that yields may call another with a block, and may not reach itself.
 - The method is picked by the receiver's type, so `each` on your type is yours, and `each` on an `Array` is a loop.
 - `yield x` has a value, the block's last expression: `total += yield x`.
-- In the block, `next` ends this run, `break` leaves the whole call, and `return` returns from your method, as in Crystal. A bare `return` in the yielding method ends the call.
-- Not yet: `return` with a value in a yielding method, and `next` or `break` in a block whose call's value is used.
+- In the block, `next` ends this run, `break` leaves the whole call, and `return` returns from your method, as in Crystal. In the yielding method, `return` ends the call.
+- They take values as in Crystal: `next v` gives this `yield` the value `v`; `break v` and `return v` (in the yielding method) give the call the value `v`:
+
+  ```crystal
+  def find_item : UInt32?
+    @items.each do |x|
+      return x if yield x
+    end
+    nil
+  end
+
+  labels = xs.map do |x|
+    next "small" if x < 10
+    "big"
+  end
+  ```
+
+- A value from a jump needs a declared type, because Pony needs it written out. `next v`, where the `yield` value is used, needs the block's type, as in `def map(&block : A -> B)`. `break v` and `return v`, where the call's value is used, need the method's return type. Without one, the error says which to add.
+- Where the block's value is used, `next` must carry a value.
+- Not yet: `break` in a block whose `yield` value is used, as in `map { |x| break … }`.

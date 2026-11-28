@@ -220,12 +220,25 @@ module Sparkle
         loop_param = "spk_p"
         params.each_with_index { |param, k| binds << Assign.new(*at, Ident.new(*at, param.name), FieldRead.new(*at, Ident.new(*at, loop_param), "_#{k + 1}"), nil) }
       end
-      binds << Assign.new(*at, Ident.new(*at, name), Sequence.new(*at, block.body.clone), nil)
+      binds << Assign.new(*at, Ident.new(*at, name), Sequence.new(*at, Inliner.without_next_values(block.body.clone)), nil)
       binds << NilLit.new(*at)
       empty = Call.new(*at, TypeRef.new(*at, NamedType.new(*at, "Array", [element] of TypeNode)), "new", [] of Expr, [] of NamedArg, nil, true, *at)
       loop_block = Lambda.new(*at, [Param.new(*at, loop_param, nil, nil)], binds)
       @probes[key] = Call.new(*at, empty, "each", [] of Expr, [] of NamedArg, loop_block, false, *at)
       true
+    end
+
+    # `body` with each loose `next v` made a bare `next`, so that a probe's
+    # value is the block's last statement.
+    protected def self.without_next_values(body : Array(Expr)) : Array(Expr)
+      body.map do |e|
+        if e.is_a?(Next)
+          Next.new(e.line, e.col).as(Expr)
+        else
+          Copier.map_branches(e) { |list| without_next_values(list) }
+          e
+        end
+      end
     end
 
     # Drops the yielding methods, once no call to one is left to decide.
@@ -336,17 +349,17 @@ module Sparkle
     # The one value slot of a node that has one, with its setter.
     private def single_slot(e : Expr) : {Expr, Proc(Expr, Nil)}?
       case e
-      when Paren     then {e.expr, ->(x : Expr) { e.expr = x }}
-      when FieldRead then {e.recv, ->(x : Expr) { e.recv = x }}
-      when Assign    then {e.value, ->(x : Expr) { e.value = x }}
-      when OpAssign  then {e.value, ->(x : Expr) { e.value = x }}
-      when Unary     then {e.operand, ->(x : Expr) { e.operand = x }}
-      when If        then {e.cond, ->(x : Expr) { e.cond = x }}
-      when While     then {e.cond, ->(x : Expr) { e.cond = x }}
-      when Case      then {e.subject, ->(x : Expr) { e.subject = x }}
-      when Consume   then {e.expr, ->(x : Expr) { e.expr = x }}
-      when AsCast    then {e.expr, ->(x : Expr) { e.expr = x }}
-      when Return    then e.value.try { |value| {value, ->(x : Expr) { e.value = x }} }
+      when Paren               then {e.expr, ->(x : Expr) { e.expr = x }}
+      when FieldRead           then {e.recv, ->(x : Expr) { e.recv = x }}
+      when Assign              then {e.value, ->(x : Expr) { e.value = x }}
+      when OpAssign            then {e.value, ->(x : Expr) { e.value = x }}
+      when Unary               then {e.operand, ->(x : Expr) { e.operand = x }}
+      when If                  then {e.cond, ->(x : Expr) { e.cond = x }}
+      when While               then {e.cond, ->(x : Expr) { e.cond = x }}
+      when Case                then {e.subject, ->(x : Expr) { e.subject = x }}
+      when Consume             then {e.expr, ->(x : Expr) { e.expr = x }}
+      when AsCast              then {e.expr, ->(x : Expr) { e.expr = x }}
+      when Return, Break, Next then e.value.try { |value| {value, ->(x : Expr) { e.value = x }} }
       end
     end
 
@@ -383,8 +396,14 @@ module Sparkle
       # A local set when the block `break`s or the method `return`s, so the
       # rest of the copy is skipped; nil when neither happens.
       @flag : String? = nil
-      @next = false
-      @break = false
+      # Loose `next`s and `break`s in the block: those outside a loop or
+      # block of its own.
+      @nexts = [] of Next
+      @breaks = [] of Break
+      # A local of type `(R | None)` that keeps the value a `break v` or
+      # `return v` gives the call, when the call's value is used.
+      @out : String? = nil
+      @out_type : TypeNode? = nil
 
       # `types` gives the type each type variable of the method stands for.
       def initialize(@inliner : Inliner, @site : Site, @method : Method, @file : String, @tag : String, @types : Hash(String, TypeNode) = {} of String => TypeNode)
@@ -404,15 +423,17 @@ module Sparkle
       def statements : Array(Expr)
         call = @site.call
         block = call.block
-        check_block(block) if block
-        returns = returns?(@method.body || [] of Expr)
-        if @site.value? && (@break || returns)
-          what = @break ? "`break` in its block" : "`return` in the method"
-          raise ParseError.new("a call whose value is used, with #{what}, is not supported yet", call.name_line, call.name_col)
-        end
+        block.try { |blk| loose_jumps(blk.body) }
+        body = @method.body || [] of Expr
+        returns = method_returns(body)
         at = {call.line, call.col}
-        flag = (@break || returns) ? "#{@tag}done" : nil
+        flag = (!@breaks.empty? || !returns.empty?) ? "#{@tag}done" : nil
         @flag = flag
+        if @site.value? && (@breaks.any?(&.value) || returns.any?(&.value))
+          ret = @method.ret || raise ParseError.new("`break` or `return` with a value, where the call's value is used, needs `#{call.name}` to declare its return type", call.name_line, call.name_col)
+          @out = "#{@tag}out"
+          @out_type = ty(ret)
+        end
         recv = call.recv || SelfRef.new(*at)
         out = [Assign.new(*at, Ident.new(*at, @receiver), recv, nil)] of Expr
         @method.params.each_with_index do |param, i|
@@ -423,50 +444,72 @@ module Sparkle
           raise ParseError.new("`#{call.name}` takes #{@method.params.size} arguments, not #{call.args.size}", call.name_line, call.name_col)
         end
         out << Assign.new(*at, Ident.new(*at, flag), BoolLit.new(*at, false), nil) if flag
-        out.concat(stmts(@method.body || [] of Expr))
-      end
-
-      # Notes whether the block has `next` or `break` outside a loop of its
-      # own. `return` in the block needs nothing: the block runs in the caller.
-      private def check_block(block : Lambda) : Nil
-        loose_jump(block.body, 0)
-        if @site.value? && @next
-          raise ParseError.new("`next` in a block whose call's value is used is not supported yet", block.line, block.col)
+        if (holder = @out) && (type = @out_type)
+          held = Copier.nilable?(type) ? type : UnionType.new(*at, [type, NamedType.new(*at, "Nil")] of TypeNode)
+          out << Assign.new(*at, Ident.new(*at, holder), NilLit.new(*at), held)
         end
+        out.concat(stmts(body, @site.value?))
       end
 
-      private def loose_jump(body : Array(Expr), loops : Int32) : Nil
+      # Notes the block's `next`s and `break`s outside a loop or block of
+      # their own. `return` in the block needs nothing: the block runs in the
+      # caller.
+      private def loose_jumps(body : Array(Expr)) : Nil
         body.each do |e|
           case e
-          when Next  then @next = true if loops == 0
-          when Break then @break = true if loops == 0
-          when While then loose_jump(e.body, loops + 1)
-          when Call
-            e.block.try { |blk| loose_jump(blk.body, Rules::LOOP_METHODS.includes?(e.name) ? loops + 1 : loops) }
-          when If then loose_jump(e.then_, loops); e.else_.try { |blk| loose_jump(blk, loops) }
+          when Next  then @nexts << e
+          when Break then @breaks << e
+          else            Copier.map_branches(e) { |list| loose_jumps(list); list }
           end
         end
       end
 
-      # Whether `body` has `return`, outside a lambda.
-      private def returns?(body : Array(Expr)) : Bool
-        body.any? do |e|
+      # Replaces each statement list of `e` that runs in its own flow, the
+      # branches of `if`, `case` and `begin` but not loops or blocks, by
+      # what the block gives for it.
+      protected def self.map_branches(e : Expr, & : Array(Expr) -> Array(Expr)) : Nil
+        case e
+        when If
+          e.then_ = yield e.then_
+          e.else_ = e.else_.try { |blk| yield blk }
+        when Case
+          e.whens.each { |branch| branch.body = yield branch.body }
+          e.else_ = e.else_.try { |blk| yield blk }
+        when Begin
+          e.body = yield e.body
+          e.rescue_body = e.rescue_body.try { |blk| yield blk }
+          e.ensure_body = e.ensure_body.try { |blk| yield blk }
+        end
+      end
+
+      # Whether `type` is written as a union with `Nil`, such as `A?`.
+      protected def self.nilable?(type : TypeNode) : Bool
+        type.is_a?(UnionType) && type.types.any? { |each| (each.is_a?(NamedType) && each.name == "Nil") || nilable?(each) }
+      end
+
+      # The `return`s in `body`, outside a lambda.
+      private def method_returns(body : Array(Expr)) : Array(Return)
+        body.flat_map do |e|
           case e
-          when Return then true
-          when While  then returns?(e.body)
-          when If     then returns?(e.then_) || (e.else_.try { |blk| returns?(blk) } || false)
-          when Case   then e.whens.any? { |branch| returns?(branch.body) } || (e.else_.try { |blk| returns?(blk) } || false)
-          when Call   then Rules::LOOP_METHODS.includes?(e.name) && (e.block.try { |blk| returns?(blk.body) } || false)
-          else             false
+          when Return then [e]
+          when While  then method_returns(e.body)
+          when If     then method_returns(e.then_) + method_returns(e.else_ || [] of Expr)
+          when Case   then e.whens.flat_map { |branch| method_returns(branch.body) } + method_returns(e.else_ || [] of Expr)
+          when Call   then Rules::LOOP_METHODS.includes?(e.name) ? method_returns(e.block.try(&.body) || [] of Expr) : [] of Return
+          else             [] of Return
           end
         end
+      end
+
+      private def returns?(body : Array(Expr)) : Bool
+        !method_returns(body).empty?
       end
 
       # Whether `e` can end the copy early: it yields to a block that
       # `break`s, or it is or holds a `return`.
       private def ends_early?(e : Expr) : Bool
         return false unless @flag
-        e.is_a?(Return) || returns?([e]) || (@break && holds_yield?(e))
+        e.is_a?(Return) || returns?([e]) || (!@breaks.empty? && holds_yield?(e))
       end
 
       private def holds_yield?(e : Expr) : Bool
@@ -514,8 +557,10 @@ module Sparkle
 
       # Copies a statement list. After a statement that can end the copy
       # early, the rest is skipped once the flag is set: by `break` inside a
-      # loop of the copy, or by wrapping the rest in `unless` outside one.
-      private def stmts(body : Array(Expr)) : Array(Expr)
+      # loop of the copy, or by wrapping the rest in `unless` outside one;
+      # when the list gives the call's value (`value`), the rest is instead
+      # the `else` of an `if` whose `then` gives the early value.
+      private def stmts(body : Array(Expr), value : Bool = false) : Array(Expr)
         out = [] of Expr
         body.each_with_index do |e, i|
           out.concat(e.is_a?(Yield) ? yield_block(e) : (e.is_a?(Return) ? method_return(e) : [copy(e)]))
@@ -525,26 +570,63 @@ module Sparkle
           if @loops > 0
             out << If.new(*at, Ident.new(*at, flag), [Break.new(*at)] of Expr, nil)
           else
-            rest = stmts(body[(i + 1)..])
-            out << If.new(*at, Ident.new(*at, flag), rest, nil, negate: true) unless rest.empty?
+            rest = stmts(body[(i + 1)..], value)
+            if value
+              out << If.new(*at, Ident.new(*at, flag), [early_value] of Expr, rest.empty? ? [NilLit.new(*at).as(Expr)] : rest)
+            elsif !rest.empty?
+              out << If.new(*at, Ident.new(*at, flag), rest, nil, negate: true)
+            end
             break
           end
         end
         out
       end
 
-      # `return` in the method ends the copy: the flag is set, and `stmts`
-      # skips the rest.
+      # The call's value once it ends early: the value kept by `break v` or
+      # `return v`, narrowed to the method's return type when no bare
+      # `break` or `return` could have ended it instead.
+      private def early_value : Expr
+        at = {@site.call.line, @site.call.col}
+        holder = @out
+        type = @out_type
+        return NilLit.new(*at) unless holder && type
+        bare = @breaks.any?(&.value.nil?) || method_returns(@method.body || [] of Expr).any?(&.value.nil?)
+        return Ident.new(*at, holder) if bare || Copier.nilable?(type)
+        name = "#{@tag}early"
+        Case.new(*at, Ident.new(*at, holder), [When.new(*at, [TypePattern.new(*at, name, type).as(Expr)], [Ident.new(*at, name).as(Expr)])], [Unreachable.new(*at, type).as(Expr)])
+      end
+
+      # `return` in the method ends the copy: its value is kept, the flag is
+      # set, and `stmts` skips the rest.
       private def method_return(e : Return) : Array(Expr)
-        raise ParseError.new("`return` with a value in a yielding method is not supported yet", e.line, e.col) if e.value
         flag = @flag || raise "a returning method has a flag"
         at = {@site.call.line, @site.call.col}
-        [Assign.new(*at, Ident.new(*at, flag), BoolLit.new(*at, true), nil)] of Expr
+        out = e.value.try { |value| keep(copy(value)) } || [] of Expr
+        out << Assign.new(*at, Ident.new(*at, flag), BoolLit.new(*at, true), nil)
+      end
+
+      # The statements for the value of a `break v` or `return v`: kept for
+      # the call's value when it is used, otherwise evaluated for its effects.
+      private def keep(value : Expr) : Array(Expr)
+        at = {@site.call.line, @site.call.col}
+        if holder = @out
+          [Assign.new(*at, Ident.new(*at, holder), value, nil)] of Expr
+        else
+          effects(value)
+        end
+      end
+
+      # `value` as a statement, or nothing when evaluating it has no effect.
+      private def effects(value : Expr) : Array(Expr)
+        case value
+        when IntLit, FloatLit, CharLit, BoolLit, NilLit, Ident, SelfRef then [] of Expr
+        else                                                                 [value] of Expr
+        end
       end
 
       # `yield a, b`: the block's parameters bound to `a` and `b`, then a
       # fresh copy of its body.
-      private def yield_block(e : Yield) : Array(Expr)
+      private def yield_block(e : Yield, value : TypeNode? = nil) : Array(Expr)
         block = @site.call.block || raise ParseError.new("`#{@site.call.name}` needs a block", @site.call.name_line, @site.call.name_col)
         if block.params.size > e.args.size
           raise ParseError.new("the block takes #{block.params.size} parameters, but `yield` passes #{e.args.size}", block.line, block.col)
@@ -557,43 +639,48 @@ module Sparkle
         end
         body = block.body.clone
         body.each { |stmt| @inliner.chain_calls(stmt, @site.chain) }
-        return bind + body unless @next || @break
+        return bind + body if @nexts.empty? && @breaks.empty?
         # `next` ends this run of the block and `break` the whole call, so the
-        # run is a `RunOnce`, whose `continue` leaves it.
-        bind + [RunOnce.new(call.line, call.col, loose_breaks(body, 0)).as(Expr)]
+        # run is a `RunOnce`, whose `continue` leaves it; when the run gives
+        # the block's value, `break v` leaves it with `v`.
+        run = value ? RunOnce.new(call.line, call.col, run_jumps(body, true), ty(value)) : RunOnce.new(call.line, call.col, run_jumps(body, false))
+        bind + [run.as(Expr)]
       end
 
-      # `break` outside the block's own loops sets the flag and ends the run.
-      private def loose_breaks(body : Array(Expr), loops : Int32) : Array(Expr)
-        flag = @flag
+      # The block's loose jumps, for one run: `break` keeps its value, sets
+      # the flag and ends the run; `next v` ends the run with `v` when the
+      # run gives the block's value (`valued`), and otherwise evaluates `v`
+      # and ends it.
+      private def run_jumps(body : Array(Expr), valued : Bool) : Array(Expr)
         body.flat_map do |e|
           case e
           when Break
-            next [e.as(Expr)] if loops > 0 || flag.nil?
-            [Assign.new(e.line, e.col, Ident.new(e.line, e.col, flag), BoolLit.new(e.line, e.col, true), nil), Next.new(e.line, e.col)] of Expr
-          when While
-            e.body = loose_breaks(e.body, loops + 1)
-            [e.as(Expr)]
-          when If
-            e.then_ = loose_breaks(e.then_, loops)
-            e.else_ = e.else_.try { |blk| loose_breaks(blk, loops) }
-            [e.as(Expr)]
-          when Call
-            e.block.try { |blk| blk.body = loose_breaks(blk.body, Rules::LOOP_METHODS.includes?(e.name) ? loops + 1 : loops) }
-            [e.as(Expr)]
+            flag = @flag || raise "a breaking block has a flag"
+            out = e.value.try { |value| keep(value) } || [] of Expr
+            out << Assign.new(e.line, e.col, Ident.new(e.line, e.col, flag), BoolLit.new(e.line, e.col, true), nil)
+            out << Next.new(e.line, e.col)
+          when Next
+            value = e.value
+            next [Break.new(e.line, e.col, value).as(Expr)] if valued && value
+            (value ? effects(value) : [] of Expr) + [Next.new(e.line, e.col).as(Expr)]
           else
-            [e]
+            Copier.map_branches(e) { |list| run_jumps(list, valued) }
+            [e.as(Expr)]
           end
         end
       end
 
-      # `yield a` used as a value: the block's last statement gives it.
+      # `yield a` used as a value: the block's last statement gives it, or a
+      # `next v`, which needs the block's type from the method's signature.
       private def yield_value(e : Yield) : Expr
-        if @next || @break
-          raise ParseError.new("`next` or `break` in a block whose `yield` value is used is not supported yet", e.line, e.col)
-        end
         call = @site.call
-        Sequence.new(call.line, call.col, yield_block(e))
+        @breaks.first?.try { |jump| raise ParseError.new("`break` in a block whose `yield` value is used is not supported yet", jump.line, jump.col) }
+        output = nil
+        unless @nexts.empty?
+          @nexts.find(&.value.nil?).try { |jump| raise ParseError.new("`next` needs a value here: `#{call.name}` uses the block's value", jump.line, jump.col) }
+          output = @method.block.try(&.output) || raise ParseError.new("`next` with a value needs `#{call.name}` to declare its block's type, as `&block : A -> T`", @nexts[0].line, @nexts[0].col)
+        end
+        Sequence.new(call.line, call.col, yield_block(e, output))
       end
 
       private def copy_all(es : Array(Expr)) : Array(Expr)

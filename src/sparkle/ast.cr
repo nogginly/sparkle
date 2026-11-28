@@ -80,13 +80,16 @@ module Sparkle
   node Raise, Expr
   # `yield a, b` in a yielding method; see `Inliner`.
   node Yield, Expr, args : Array(Expr)
-  # Made by the `Inliner`, never parsed: statements whose last is the value,
-  # and statements run once, in which `next` ends the run.
+  # Made by the `Inliner`, never parsed: statements whose last is the value;
+  # statements run once, in which `next` ends the run, or, with a `value`
+  # type, `break v` ends it with the value `v`; and a value of type `type`
+  # that is never reached, which exits if it is.
   node Sequence, Expr, body : Array(Expr)
-  node RunOnce, Expr, body : Array(Expr)
+  node RunOnce, Expr, body : Array(Expr), value : TypeNode? = nil
+  node Unreachable, Expr, type : TypeNode
   node Return, Expr, value : Expr?
-  node Break, Expr
-  node Next, Expr
+  node Break, Expr, value : Expr? = nil
+  node Next, Expr, value : Expr? = nil
   node Consume, Expr, expr : Expr
   node Recover, Expr, cap : String?, body : Array(Expr)
   node ArrayLit, Expr, elems : Array(Expr), of_type : TypeNode?

@@ -347,13 +347,39 @@ end
 - **Nesting.** A yielding method may call another with a block. Each level is one more type-checking round. A yielding method that reaches itself is an error.
 - **Arguments.** `yield` takes values as a call does, with or without parentheses. A block may name fewer parameters than `yield` passes; the rest are ignored. Naming more is an error.
 - **Values.** `yield a` used as a value is the block's last statement, so `total += yield x` sums what the block gives. A call whose value is used becomes a sequence expression whose last statement is the method's.
-- **Jumps.** In the block, outside a loop of its own:
-  - `next` ends this run of the block; each run is a `repeat … until true`, whose `continue` leaves it.
-  - `break` leaves the whole call, skipping the rest of the method, as in Crystal: a flag local is set, the run ends, and each loop of the copy that holds the `yield` breaks when it is set, while the statements after it are skipped.
+- **Jumps.** In the block, outside a loop or block of its own:
+  - `next` ends this run of the block; each run is a `repeat … until true`, whose `continue` leaves it. `next v` makes `v` the value of this `yield`.
+  - `break` leaves the whole call, skipping the rest of the method, as in Crystal: a flag local is set, the run ends, and each loop of the copy that holds the `yield` breaks when it is set, while the statements after it are skipped. `break v` makes `v` the call's value.
   - `return` returns from the method around the call, since the block runs there.
-  
-  In the yielding method, a bare `return` leaves the call, by the same flag.
-- **Not yet**, each an error that says so: `return` with a value in a yielding method; `next` or `break` in a block whose call's value is used, or whose `yield` value is used; and `return` in a yielding method whose call's value is used.
+
+  In the yielding method, `return` leaves the call, by the same flag, and `return v` makes `v` the call's value.
+- **Values from jumps.** A value is kept only where it is used; otherwise it is evaluated, for its effects, and dropped.
+  - `next v`, where the `yield` value is used, ends the run with `break v`, and the run's `else` is a value that is never reached, `_SpkContract.absurd[T]()`, so that the run's type is the block's type `T`. Pony needs `T` written out, so the method must declare its block's type, as `&block : A -> T`. A bare `next` there is an error, because the block must give a value.
+
+    ```crystal
+    labels = xs.map do |x|
+      next "small" if x < 10
+      "big"
+    end
+    ```
+
+    becomes, for each element, `result.push(repeat if x < 10 then break "small" end; "big" until true else _SpkContract.absurd[String]() end)`.
+  - `break v` and `return v`, where the call's value is used, keep `v` in a local of type `(R | None)`, where `R` is the method's declared return type. After the statement that can end the call early, the copy's value is `if done then <kept> else <the rest> end`. The kept value is narrowed to `R` by a `match`, unless `R` already holds `Nil` or a bare `break` or `return` could also have ended the call, which gives `nil`.
+
+    ```crystal
+    def find_item : Int64?
+      @items.each do |x|
+        return x if yield x
+      end
+      nil
+    end
+
+    first = bag.find_item { |v| v < 0 }
+    ```
+
+  - `_SpkContract`, the primitive that contracts use, is added once to a package that has contracts or needs `absurd`. If `absurd` is ever reached, which would be a translator bug, it prints `unreachable code was reached` and exits with status 1.
+- **Not yet**, each an error that says so: `break` in a block whose `yield` value is used, as in `map { |x| break … }`, because it would have to leave the expression around the `yield` part-way through; `next v` where the method does not declare its block's type; and `break v` or `return v` where the call's value is used and the method declares no return type.
+- **Outside a yielding method's block**, `break v` in a `while` gives the loop its value, as in Pony and Crystal, and `next v` is an error: the value would go nowhere.
 
 ### Inline-only methods on Pony's types (step 4)
 
