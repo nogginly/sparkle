@@ -1,6 +1,6 @@
 # Nil: a design proposal
 
-How Sparkle narrows an optional, `T?`, to `T`, and how it prints `nil`, as Crystal does. Today `x.nil?` is `(x is None)` and narrows nothing, so code that Crystal accepts fails in Sparkle, and `"#{nil}"` prints `None`. The decisions below are proposed; none is settled. Three facts were checked first:
+How Sparkle narrows an optional, `T?`, to `T`, and how it prints `nil`, as Crystal does. Today `x.nil?` is `(x is None)` and narrows nothing, so code that Crystal accepts fails in Sparkle, and `"#{nil}"` prints `None`. The user has settled decisions 1 to 4 and 6; 5 and 7 are open. Three facts were checked first:
 
 - Crystal 1.x was run on each case below, to settle what it narrows and prints.
 - Pony 0.78.2 compiled each lowering in this note by hand, guards and tuples included.
@@ -72,7 +72,6 @@ flowchart TD
 | `x && c` as a value | `match x \| let x1: T => c' else false end` |
 | `x \|\| d` | `match x \| let x1: T => x1 else d end` |
 | `x.try { \|v\| e }` | `match x \| let v: T => e else None end` |
-| `x.not_nil!` | `match x \| let x1: T => x1 else error end`, partial like any `!` call |
 | `"#{x}"` where `x` may be nil | `match x \| None => "" \| let s: T => s.string() end` |
 
 `A'` is `A` with reads of the narrowed local renamed. `T` is the subject's printed type with `None` removed. Several conditions joined by `&&` become one `match` on a tuple, with a guard, so the `else` branch is written once. The `||` and `&&` value forms test the left side only, as Crystal does.
@@ -83,12 +82,12 @@ flowchart TD
 
 ## Decisions
 
-1. **Truthiness.** **Decision for you.** Crystal treats every value except `nil` and `false` as true, so `if count` is always true for an `Int32`. Proposed: an `if`, `unless`, `while` or `&&` accepts a `Bool` or an optional, and anything else is an error. Pony requires a `Bool`, and such an `if` is usually a bug. An optional `Bool?` is an error too, because Crystal would treat its `false` as false while narrowing would treat it as present: write `x == true`.
+1. **Truthiness.** Crystal treats every value except `nil` and `false` as true, so `if count` is always true for an `Int32`. Proposed: an `if`, `unless`, `while` or `&&` accepts a `Bool` or an optional, and anything else is an error. Pony requires a `Bool`, and such an `if` is usually a bug. An optional `Bool?` is an error too, because Crystal would treat its `false` as false while narrowing would treat it as present: write `x == true`.
 2. **Fields are not narrowed**, as in Crystal: `if @v` tests `@v`, and the branch still sees `@v` as optional. Write `if v = @v`. In an actor this matters more, not less: `@v` is the actor's state, and the rule keeps a test and a later read from being mistaken for one atomic step.
 3. **Guard clauses narrow the rest of the block**: `return`, `next`, `break` or `raise` with `unless x` or `if x.nil?`. This is Crystal's most common use of narrowing, so it is proposed for the first build.
 4. **`&&` and `||` narrow their right side**, in conditions and as values. As a value, `x && c` is a `Bool` (`false` when `x` is nil), where Crystal gives `nil`. Pony's `&&` needs `Bool`s, and a `Bool` is what such code almost always wants.
 5. **Assigning a narrowed local** in its region ends the narrowing there: reads after the assignment see the local itself, as optional. Crystal re-types the local to what was assigned. That is rare, and an error from `ponyc` points at the read.
-6. **Helpers**: `x || default`, `x.try { … }` and `x.not_nil!`. They are lowered as rules, not written in the prelude, because `T?` is a union, and a union has no methods to reopen.
+6. **Helpers**: `x || default` and `x.try { … }`; no `not_nil!`, which is bad form in Crystal too: narrow with `if`, a guard clause or `case`. They are lowered as rules, not written in the prelude, because `T?` is a union, and a union has no methods to reopen.
 7. **Printing**: `nil` interpolates as `""`, and `x.to_s` is `""` for `nil`. `inspect` (`"nil"`) comes with step 6's `String` work.
 
 ## Not covered
