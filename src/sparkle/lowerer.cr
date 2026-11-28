@@ -52,6 +52,7 @@ module Sparkle
     @stub_names = Set(String).new
     @plain = Set({String, Int32, Int32}).new
     @probes = {} of {String, Int32, Int32} => Expr
+    @narrowing = {} of UInt64 => {Int32, Int32}
 
     # Lowers a program whose yielding methods are not inlined yet, for a
     # type-checking round: `yield a` is `a`, and a call to a method named
@@ -60,6 +61,13 @@ module Sparkle
       @stub_names = names
       @plain = plain
       @probes = probes
+      self
+    end
+
+    # Lowers each expression in `probes`, by object id, inside a sequence at
+    # the position given, whose type a round reports (see `Narrowing`).
+    def narrowing(probes : Hash(UInt64, {Int32, Int32})) : self
+      @narrowing = probes
       self
     end
 
@@ -462,8 +470,9 @@ module Sparkle
     private def when_(branch : When, value : Bool) : Array(Node)
       scoped do
         patterns = branch.patterns.map { |pattern| pattern(pattern) }
+        guard = branch.guard.try { |cond| single(cond) } || none
         body = seq(branch, branch.body, value, scope: false)
-        patterns.map_with_index { |pattern, i| @tree.node(Tk::CASE, at(branch), [pattern, none, i == patterns.size - 1 ? body : none], scope: true) }
+        patterns.map_with_index { |pattern, i| @tree.node(Tk::CASE, at(branch), [pattern, i == patterns.size - 1 ? guard : none, i == patterns.size - 1 ? body : none], scope: true) }
       end
     end
 
@@ -849,6 +858,13 @@ module Sparkle
     end
 
     private def expr(e : Expr) : Node
+      if pos = @narrowing[e.object_id]?
+        return @tree.node(Tk::SEQ, pos, [lower_expr(e)])
+      end
+      lower_expr(e)
+    end
+
+    private def lower_expr(e : Expr) : Node
       case e
       when Ident                                                       then ident(e)
       when IVarRef                                                     then reference("_#{e.name}", at(e))
