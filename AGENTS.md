@@ -57,4 +57,4 @@ Guidance for coding agents, and for anyone new to the repository. Sparkle is an 
 
 ## What comes next
 
-Step 4 of the roadmap in `DESIGN.md`: Enumerable and Array as inline-only methods over Pony's types. Packages are built; read [docs/enumerable-design.md](docs/enumerable-design.md) and the user's answers to its decisions. `HANDOFF.md` has the current state.
+Steps 1 to 4 of the roadmap in `DESIGN.md` are built, with the gaps listed under *Not built*. `HANDOFF.md` has the current state and the candidates for the next piece of work.

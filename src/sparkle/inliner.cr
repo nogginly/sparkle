@@ -206,6 +206,9 @@ module Sparkle
       unless block && signature && (output = signature.output).is_a?(NamedType) && m.forall.includes?(output.name)
         raise ParseError.new("`#{call.name}` needs a block whose value's type is one of its `forall` names", call.name_line, call.name_col)
       end
+      Inliner.loose_break(block.body).try do |jump|
+        raise ParseError.new("`break` in a block whose `yield` value is used is not supported yet", jump.line, jump.col)
+      end
       at = {call.line, call.col}
       inputs = signature.inputs.map { |type| Types.substitute(type, types) }
       element = inputs.size == 1 ? inputs[0] : TupleType.new(*at, inputs).as(TypeNode)
@@ -226,6 +229,20 @@ module Sparkle
       loop_block = Lambda.new(*at, [Param.new(*at, loop_param, nil, nil)], binds)
       @probes[key] = Call.new(*at, empty, "each", [] of Expr, [] of NamedArg, loop_block, false, *at)
       true
+    end
+
+    # The first `break` in `body` outside a loop or block of its own.
+    protected def self.loose_break(body : Array(Expr)) : Break?
+      body.each do |e|
+        return e if e.is_a?(Break)
+        found = nil
+        Copier.map_branches(e) do |list|
+          found ||= loose_break(list)
+          list
+        end
+        return found if found
+      end
+      nil
     end
 
     # `body` with each loose `next v` made a bare `next`, so that a probe's
@@ -473,7 +490,9 @@ module Sparkle
           e.then_ = yield e.then_
           e.else_ = e.else_.try { |blk| yield blk }
         when Case
-          e.whens.each { |branch| branch.body = yield branch.body }
+          e.whens.each do |branch|
+            branch.body = yield branch.body
+          end
           e.else_ = e.else_.try { |blk| yield blk }
         when Begin
           e.body = yield e.body

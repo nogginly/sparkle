@@ -43,6 +43,17 @@ private BAG = <<-SPK
 
   SPK
 
+private MAIN_MAP = <<-SPK
+  actor Main
+    def self.new(env : Env)
+      xs : Array(Int64) = [1, 2]
+      ys = xs.map do |x|
+        BODY
+      end
+    end
+  end
+  SPK
+
 describe Inliner do
   if home = INLINER_HOME
     it "replaces a call with a block by a copy of the yielding method" do
@@ -121,32 +132,108 @@ describe Inliner do
       out.should contain "`walk` reaches itself"
     end
 
-    it "says a used value with break in its block is not supported yet" do
-      code, out = inlined(BAG.sub("  def each_item", "  def total : UInt32\n    n : UInt32 = 0\n    @items.each do |x|\n      yield x\n    end\n    n\n  end\n\n  def each_item") + <<-SPK)
-        actor Main
-          def self.new(env : Env)
-            t = Bag.new.total do |v|
-              break
-            end
-          end
-        end
-        SPK
+    it "refuses a bare next where the block's value is used" do
+      code, out = inlined(MAIN_MAP.sub("BODY", "next if x < 0\n      x"))
       code.should eq 1
-      out.should contain "a call whose value is used, with `break` in its block, is not supported yet"
+      out.should contain "`next` needs a value here: `map` uses the block's value"
     end
 
-    it "says return with a value in a yielding method is not supported yet" do
-      code, out = inlined(BAG.sub("yield x", "return 1 if x > 1\n      yield x") + <<-SPK)
+    it "says break in a block whose yield value is used is not supported yet" do
+      code, out = inlined(MAIN_MAP.sub("BODY", "break if x > 1\n      x"))
+      code.should eq 1
+      out.should contain "`break` in a block whose `yield` value is used is not supported yet"
+      code, out = inlined(MAIN_MAP.sub("BODY", "break"))
+      code.should eq 1
+      out.should contain "`break` in a block whose `yield` value is used is not supported yet"
+    end
+
+    it "asks for the block's type where next gives a value to a used yield" do
+      code, out = inlined(<<-SPK)
+        class T
+          def twice
+            a = yield 1
+            a + yield 2
+          end
+        end
+
         actor Main
           def self.new(env : Env)
-            Bag.new.each_item do |v|
-              v
+            r = T.new.twice do |v|
+              next v
             end
           end
         end
         SPK
       code.should eq 1
-      out.should contain "`return` with a value in a yielding method is not supported yet"
+      out.should contain "`next` with a value needs `twice` to declare its block's type, as `&block : A -> T`"
+    end
+
+    it "asks for a return type where break or return gives a used call its value" do
+      code, out = inlined(<<-SPK)
+        class T
+          def pick
+            return 1 if yield 1
+            2
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            r = T.new.pick do |v|
+              v > 0
+            end
+          end
+        end
+        SPK
+      code.should eq 1
+      out.should contain "`break` or `return` with a value, where the call's value is used, needs `pick` to declare its return type"
+    end
+
+    it "refuses next with a value outside a yielding method's block" do
+      code, out = inlined(<<-SPK)
+        actor Main
+          def self.new(env : Env)
+            x = 1
+            next 5 if x > 0
+          end
+        end
+        SPK
+      code.should eq 1
+      out.should contain "`next` takes a value only in a block passed to a yielding method"
+    end
+
+    it "gives a used yield the block's next value, with an unreachable else" do
+      code, tree = inlined(MAIN_MAP.sub("BODY", "next 0 if x < 0\n      x"))
+      code.should eq(0), tree
+      tree.should contain "(id absurd)"
+      tree.should contain "(. (reference (id _SpkContract)) (id absurd))"
+    end
+
+    it "gives a used call the value of return in the yielding method" do
+      code, tree = inlined(<<-SPK)
+        class Bag
+          @items : Array(Int64)
+
+          def self.new
+            @items = [1_i64, -2_i64]
+          end
+
+          def find_item : Int64?
+            @items.each do |x|
+              return x if yield x
+            end
+            nil
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            f = Bag.new.find_item { |v| v < 0 }
+          end
+        end
+        SPK
+      code.should eq(0), tree
+      tree.should contain "(seq:scope (reference (id y1_out)))"
     end
 
     it "refuses a block with more parameters than yield passes" do

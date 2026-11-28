@@ -33,6 +33,21 @@ env.out <~ print("#{xs.sum} #{xs.count { |x| x == 1 }} #{xs.any? { |x| x > 4 }}"
 14 2 true
 ```
 
+In `map`'s block, `next v` gives the element's value, as in Crystal:
+
+```crystal
+xs = [3, 1, 4]
+labels = xs.map do |x|
+  next "small" if x < 3
+  "big"
+end
+env.out <~ print(labels.join(","))
+```
+
+```text
+big,small,big
+```
+
 `reduce` passes the accumulator first, then the element:
 
 ```crystal

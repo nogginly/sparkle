@@ -956,16 +956,8 @@ module Sparkle
         advance
         error("'raise' takes no argument", tok) unless tok.kind.newline? || tok.kw?("if") || tok.kw?("unless") || at_terminator? || tok.op?(";")
         Raise.new(t.line, t.col)
-      when "return"
-        advance
-        value = value_follows? ? parse_expr : nil
-        Return.new(t.line, t.col, value)
-      when "break"
-        advance
-        Break.new(t.line, t.col, value_follows? ? parse_expr : nil)
-      when "next"
-        advance
-        Next.new(t.line, t.col, value_follows? ? parse_expr : nil)
+      when "return", "break", "next"
+        parse_jump(t)
       when "yield"
         advance
         Yield.new(t.line, t.col, parse_yield_args)
@@ -1007,6 +999,17 @@ module Sparkle
         end
       end
       args
+    end
+
+    # `return`, `break` or `next`, with its value if one follows.
+    private def parse_jump(t : Token) : Expr
+      advance
+      value = value_follows? ? parse_expr : nil
+      case t.text
+      when "return" then Return.new(t.line, t.col, value)
+      when "break"  then Break.new(t.line, t.col, value)
+      else               Next.new(t.line, t.col, value)
+      end
     end
 
     private def value_follows? : Bool

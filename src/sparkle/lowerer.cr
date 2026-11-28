@@ -123,7 +123,7 @@ module Sparkle
       type_params = @tree.node(Tk::TYPEPARAMS, pos, [@tree.node(Tk::TYPEPARAM, pos, [id("T", pos), none, none])])
       fail = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id("fail", pos)]), @tree.node(Tk::POSITIONALARGS, pos, [@tree.node(Tk::SEQ, pos, [@tree.named(Tk::STRING, "unreachable code was reached", pos)])]), none, none])
       body = [fail, absurd_call(t.call, pos)]
-      @tree.node(Tk::FUN, pos, [none, id("absurd", pos), type_params, @tree.node(Tk::PARAMS, pos), t.call, none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
+      @tree.node(Tk::FUN, pos, [none, id("absurd", pos), type_params, none, t.call, none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
     end
 
     # `_SpkContract.absurd[type]()`.

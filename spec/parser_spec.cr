@@ -26,6 +26,16 @@ describe Parser do
     expr("yield(x)").as(Yield).args[0].as(Ident).name.should eq "x"
   end
 
+  it "parses next and break with and without a value" do
+    expr("next").as(Next).value.should be_nil
+    expr("next 1").as(Next).value.should be_a(IntLit)
+    expr("break").as(Break).value.should be_nil
+    expr("break x * 2").as(Break).value.should be_a(Binary)
+    body = Parser.parse("actor A\n  def f\n    next if x\n    break unless y\n  end\nend\n").items[0].as(TypeDecl).methods[0].body || raise "no body"
+    body[0].as(If).then_[0].as(Next).value.should be_nil
+    body[1].as(If).then_[0].as(Break).value.should be_nil
+  end
+
   it "attaches line and column to nodes" do
     e = expr("foo(1)")
     {e.line, e.col}.should eq({3, 5})

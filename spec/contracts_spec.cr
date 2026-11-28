@@ -19,6 +19,10 @@ private SUPPORT = <<-'PONY'
     fun keep(value: Any val) =>
       None
 
+    fun absurd[T](): T =>
+      _SpkContract.fail("unreachable code was reached")
+      _SpkContract.absurd[T]()
+
   PONY
 
 private def contracted(source : String, all : Bool = true) : Program
