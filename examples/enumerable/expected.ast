@@ -1623,43 +1623,35 @@
                                       )
                                     )
                                     (seq
-                                      (match:scope
-                                        (seq (reference (id y9_best)))
-                                        (cases:scope
-                                          (case:scope
-                                            (reference (id None))
-                                            x
-                                            (seq
-                                              (=
-                                                (reference (id y9_best))
-                                                (reference (id y9_x))
-                                              )
-                                            )
-                                          )
-                                          (case:scope
-                                            (let
-                                              (id y9_b)
-                                              (nominal x (id I32) x val x)
-                                            )
-                                            x
-                                            (seq
-                                              (if:scope
+                                      (if:scope
+                                        (seq
+                                          (match:scope
+                                            (seq (reference (id y9_best)))
+                                            (cases:scope
+                                              (case:scope
+                                                (let
+                                                  (id spk_n5_y9_best)
+                                                  (nominal x (id I32) x val x)
+                                                )
+                                                x
                                                 (seq
                                                   (<
                                                     (reference (id y9_x))
-                                                    (reference (id y9_b))
+                                                    (reference
+                                                      (id spk_n5_y9_best)
+                                                    )
                                                     x
                                                   )
                                                 )
-                                                (seq:scope
-                                                  (=
-                                                    (reference (id y9_best))
-                                                    (reference (id y9_x))
-                                                  )
-                                                )
-                                                x
                                               )
                                             )
+                                            (seq:scope true)
+                                          )
+                                        )
+                                        (seq:scope
+                                          (=
+                                            (reference (id y9_best))
+                                            (reference (id y9_x))
                                           )
                                         )
                                         x
@@ -1673,11 +1665,11 @@
                               (cases:scope
                                 (case:scope
                                   (let
-                                    (id spk_n5_s)
+                                    (id spk_n10_s)
                                     (nominal x (id I32) x val x)
                                   )
                                   x
-                                  (seq (reference (id spk_n5_s)))
+                                  (seq (reference (id spk_n10_s)))
                                 )
                               )
                               (seq:scope "nil")
@@ -1731,43 +1723,35 @@
                                       )
                                     )
                                     (seq
-                                      (match:scope
-                                        (seq (reference (id y8_best)))
-                                        (cases:scope
-                                          (case:scope
-                                            (reference (id None))
-                                            x
-                                            (seq
-                                              (=
-                                                (reference (id y8_best))
-                                                (reference (id y8_x))
-                                              )
-                                            )
-                                          )
-                                          (case:scope
-                                            (let
-                                              (id y8_b)
-                                              (nominal x (id I32) x val x)
-                                            )
-                                            x
-                                            (seq
-                                              (if:scope
+                                      (if:scope
+                                        (seq
+                                          (match:scope
+                                            (seq (reference (id y8_best)))
+                                            (cases:scope
+                                              (case:scope
+                                                (let
+                                                  (id spk_n6_y8_best)
+                                                  (nominal x (id I32) x val x)
+                                                )
+                                                x
                                                 (seq
                                                   (>
                                                     (reference (id y8_x))
-                                                    (reference (id y8_b))
+                                                    (reference
+                                                      (id spk_n6_y8_best)
+                                                    )
                                                     x
                                                   )
                                                 )
-                                                (seq:scope
-                                                  (=
-                                                    (reference (id y8_best))
-                                                    (reference (id y8_x))
-                                                  )
-                                                )
-                                                x
                                               )
                                             )
+                                            (seq:scope true)
+                                          )
+                                        )
+                                        (seq:scope
+                                          (=
+                                            (reference (id y8_best))
+                                            (reference (id y8_x))
                                           )
                                         )
                                         x
@@ -1781,11 +1765,11 @@
                               (cases:scope
                                 (case:scope
                                   (let
-                                    (id spk_n6_s)
+                                    (id spk_n11_s)
                                     (nominal x (id I32) x val x)
                                   )
                                   x
-                                  (seq (reference (id spk_n6_s)))
+                                  (seq (reference (id spk_n11_s)))
                                 )
                               )
                               (seq:scope "nil")
@@ -1938,43 +1922,35 @@
                                       )
                                     )
                                     (seq
-                                      (match:scope
-                                        (seq (reference (id y6_best)))
-                                        (cases:scope
-                                          (case:scope
-                                            (reference (id None))
-                                            x
-                                            (seq
-                                              (=
-                                                (reference (id y6_best))
-                                                (reference (id y6_x))
-                                              )
-                                            )
-                                          )
-                                          (case:scope
-                                            (let
-                                              (id y6_b)
-                                              (nominal x (id I32) x val x)
-                                            )
-                                            x
-                                            (seq
-                                              (if:scope
+                                      (if:scope
+                                        (seq
+                                          (match:scope
+                                            (seq (reference (id y6_best)))
+                                            (cases:scope
+                                              (case:scope
+                                                (let
+                                                  (id spk_n8_y6_best)
+                                                  (nominal x (id I32) x val x)
+                                                )
+                                                x
                                                 (seq
                                                   (<
                                                     (reference (id y6_x))
-                                                    (reference (id y6_b))
+                                                    (reference
+                                                      (id spk_n8_y6_best)
+                                                    )
                                                     x
                                                   )
                                                 )
-                                                (seq:scope
-                                                  (=
-                                                    (reference (id y6_best))
-                                                    (reference (id y6_x))
-                                                  )
-                                                )
-                                                x
                                               )
                                             )
+                                            (seq:scope true)
+                                          )
+                                        )
+                                        (seq:scope
+                                          (=
+                                            (reference (id y6_best))
+                                            (reference (id y6_x))
                                           )
                                         )
                                         x
@@ -1988,11 +1964,11 @@
                               (cases:scope
                                 (case:scope
                                   (let
-                                    (id spk_n8_s)
+                                    (id spk_n12_s)
                                     (nominal x (id I32) x val x)
                                   )
                                   x
-                                  (seq (reference (id spk_n8_s)))
+                                  (seq (reference (id spk_n12_s)))
                                 )
                               )
                               (seq:scope "nil")
@@ -2049,43 +2025,35 @@
                                       )
                                     )
                                     (seq
-                                      (match:scope
-                                        (seq (reference (id y5_best)))
-                                        (cases:scope
-                                          (case:scope
-                                            (reference (id None))
-                                            x
-                                            (seq
-                                              (=
-                                                (reference (id y5_best))
-                                                (reference (id y5_x))
-                                              )
-                                            )
-                                          )
-                                          (case:scope
-                                            (let
-                                              (id y5_b)
-                                              (nominal x (id I32) x val x)
-                                            )
-                                            x
-                                            (seq
-                                              (if:scope
+                                      (if:scope
+                                        (seq
+                                          (match:scope
+                                            (seq (reference (id y5_best)))
+                                            (cases:scope
+                                              (case:scope
+                                                (let
+                                                  (id spk_n9_y5_best)
+                                                  (nominal x (id I32) x val x)
+                                                )
+                                                x
                                                 (seq
                                                   (>
                                                     (reference (id y5_x))
-                                                    (reference (id y5_b))
+                                                    (reference
+                                                      (id spk_n9_y5_best)
+                                                    )
                                                     x
                                                   )
                                                 )
-                                                (seq:scope
-                                                  (=
-                                                    (reference (id y5_best))
-                                                    (reference (id y5_x))
-                                                  )
-                                                )
-                                                x
                                               )
                                             )
+                                            (seq:scope true)
+                                          )
+                                        )
+                                        (seq:scope
+                                          (=
+                                            (reference (id y5_best))
+                                            (reference (id y5_x))
                                           )
                                         )
                                         x
@@ -2099,11 +2067,11 @@
                               (cases:scope
                                 (case:scope
                                   (let
-                                    (id spk_n9_s)
+                                    (id spk_n13_s)
                                     (nominal x (id I32) x val x)
                                   )
                                   x
-                                  (seq (reference (id spk_n9_s)))
+                                  (seq (reference (id spk_n13_s)))
                                 )
                               )
                               (seq:scope "nil")

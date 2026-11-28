@@ -70,7 +70,7 @@ text hi
 ```
 
 - `A | B` takes either. Take it apart with `case` and `when name : Type`, see [control-flow](control-flow.md).
-- `T?` is `T | Nil`. `x.nil?` tests it. Write the capability first: `val String?` is `(val String) | Nil`.
+- `T?` is `T | Nil`. `x.nil?` tests it, and narrows it, see *Optionals* below. Write the capability first: `val String?` is `(val String) | Nil`.
 - A `case` that covers every member of a union has no `else`; adding one is an error.
 
 ```crystal
@@ -98,6 +98,67 @@ true false
 ```
 
 `x.as!(T)` narrows to `T`, and can fail, so the method that calls it is partial (see [errors](errors.md)).
+
+## Optionals
+
+An `if` on an optional tests for `nil` and narrows it: inside the branch the name is a `T`, not a `T?`.
+
+```crystal
+class Queue
+  @n : Int64 = 3
+
+  def ref pop? : Int64?
+    if @n > 0
+      @n -= 1
+      @n
+    else
+      nil
+    end
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    a : Int64? = 4
+    c : Int64? = nil
+    if a
+      env.out <~ print("a+1=#{a + 1}")
+    end
+    if c.nil?
+      env.out <~ print("c is nil")
+    else
+      env.out <~ print("c=#{c + 1}")
+    end
+    q = Queue.new
+    while v = q.pop?
+      env.out <~ print("popped #{v + 0}")
+    end
+    n = c || 7
+    env.out <~ print("#{n + 1} #{a.try { |x| x + 100 }} [#{c}]")
+    env.out <~ print("#{label(a)} #{label(c)}")
+  end
+
+  def label(x : Int64?) : String
+    return "none" unless x
+    "#{x + 1}"
+  end
+end
+```
+
+```text
+a+1=5
+c is nil
+popped 2
+popped 1
+popped 0
+8 104 [nil]
+5 none
+```
+
+- Narrowing works for `if`, `unless`, `while`, `&&`, `||`, `x || default`, `x.try { }` and the rest of a block after a guard clause such as `return unless x`.
+- A condition is a `Bool` or an optional. Any other type is an error, and so is a `Bool?`: write `x == true`.
+- Only locals and parameters narrow. For a field, copy it: `if v = @v`.
+- `nil` prints as `nil` in `"#{x}"`.
 
 ## Tuples
 

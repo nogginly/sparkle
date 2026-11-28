@@ -17,14 +17,14 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - `main` also has packages (#40, #41): `require "./x"` and `require "name"`, each package lowered into its own in-memory Pony package keyed `spk_<name>`, public `spk_yf_` accessors, `spk_` reserved, and a library (`$SPARKLE_LIB`, `share/sparkle/stdlib`, or `stdlib/`) whose `prelude` every package requires.
 - `main` also has step 4 (#42, #43): a class named after a Pony type reopens it, and a `module` holds methods to `include`; their methods are inline-only, copied at every call, with the receiver's type arguments written into the copy (`Types.substitute`). `forall B` gets a probe round (`spk_probe_<n>`, `Ponyc::Session::Report#probes`). `stdlib/prelude` holds `Enumerable` and `Array`; every root package uses `spk_prelude`.
 - `main` also has values from jumps (#44): `next v`, `break v` and `return v` carry values in yielding methods. A used `yield` whose block has `next v` becomes `repeat … break v … until true else _SpkContract.absurd[T]() end`, with `T` the declared block type; a used call with `break v` or `return v` keeps the value in `y<n>out : (R | None)`, `R` the declared return type, and its value is `if done then <kept> else <rest> end`. `_SpkContract` now always has `absurd[T](): T` and is added once per package (`Tree#support?`). The prelude's `find`, `any?`, `all?` and friends return early. Rules in the spec's *yield* section; example `examples/yield_values`. The `implementer` wrote the specs, example, prelude rewrite and doc updates.
-- `nil-design`: [docs/nil-design.md](docs/nil-design.md), narrowing optionals and printing `nil`, with decisions for the user. Agreed order after it: a Crystal-style `Hash`, Array interpolation, then the Savina benchmarks in `bench/savina/` with a friction log, then a TCP echo spike before the user's own apps.
+- `nil-narrowing`: optionals narrow and `nil` prints `nil` ([docs/nil-design.md](docs/nil-design.md), spec *Nil*). `src/sparkle/narrowing.cr` rewrites `if`/`unless`/`while`, guard clauses, `&&`/`||`, `x || d`, `x.try` and optional interpolation into `match`es; each subject's type comes from the round, read at a probe position (a `SEQ` at column 900000 up, `Session#check`'s `expressions`, `Report#expressions`). Example `examples/nil`. Agreed order after it: a Crystal-style `Hash`, Array interpolation, then the Savina benchmarks in `bench/savina/` with a friction log, then a TCP echo spike before the user's own apps.
 - Left in step 2: `break` in a block whose `yield` value is used (`map { break … }`): it would have to abandon the expression around the `yield`.
 - Left in step 3: clauses on yielding, abstract and `tag` methods; `maintains` in traits, interfaces and primitives; an `old` type error points its note at the generated primitive.
 - Still not lowered: a NUL escape in a string, and statements after a jump in the same block.
 
 ## What's next
 
-1. The user answers the decisions in `docs/nil-design.md`; then build it.
+1. The user reviews `nil-narrowing`.
 2. A Crystal-style `Hash` over Pony's `Map`; Array interpolation.
 3. Savina benchmarks (micro first), with `bench/savina/NOTES.md` as the friction log; a few hand-written Pony versions for comparison.
 4. A TCP echo spike, before the user writes the mini Redis or chat server from outside the repository.
