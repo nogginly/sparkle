@@ -57,10 +57,10 @@ module Sparkle
         program.items.each do |item|
           next unless item.is_a?(TypeDecl)
           next if Rules.inline_only?(item)
-          item.methods.each do |m|
-            body = m.body || next
-            locals(m)
-            m.body = stmts(body)
+          item.methods.each do |method|
+            body = method.body || next
+            locals(method)
+            method.body = stmts(body)
           end
         end
       end
@@ -114,11 +114,11 @@ module Sparkle
     # `return unless x`, or `if x.nil?` with a body that jumps away, then
     # the rest of the list: the rest, narrowed.
     private def guard_clause(e : Expr, rest : Array(Expr)) : Expr?
-      return nil unless e.is_a?(If) && e.else_.nil? && !rest.empty?
+      return if !e.is_a?(If) || e.else_ || rest.empty?
       last = e.then_.last?
-      return nil unless last && JUMPS.any? { |jump| last.class == jump }
-      term = single_term(e.cond, e.negate) || return nil
-      return nil unless term.kind == :absent && (local = term.local) && (type = term.type)
+      return unless last && JUMPS.any? { |jump| last.class == jump }
+      term = single_term(e.cond, e.negate) || return
+      return unless term.kind == :absent && (local = term.local) && (type = term.type)
       name = fresh(local)
       @decided = true
       Case.new(e.line, e.col, Ident.new(e.line, e.col, local), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], stmts(rename(rest, local, name)))], stmts(e.then_))
@@ -188,7 +188,7 @@ module Sparkle
         term = terms[0]
         return branch(e, [Term.new(:present, term.expr, term.subject, term.local, term.type)], else_, e.then_) if term.local
       end
-      narrowing = terms.select { |term| term.kind == :present && term.local }
+      narrowing = terms.select { |each| each.kind == :present && each.local }
       return plain_if(e, terms) if narrowing.empty? || !leading_assigns?(terms)
       branch(e, terms, e.then_, e.else_)
     end
@@ -338,7 +338,7 @@ module Sparkle
 
     # `x.string` on an optional: `"nil"` when `x` is nil.
     private def shown_nil(e : Expr, recv : Expr) : Expr?
-      type = optional(recv) || return nil
+      type = optional(recv) || return
       name = fresh("s")
       @decided = true
       shown = Call.new(e.line, e.col, Ident.new(e.line, e.col, name), "string", [] of Expr, [] of NamedArg, nil, true, e.line, e.col)
@@ -379,7 +379,7 @@ module Sparkle
       parts = [] of Expr
       flatten(cond, parts)
       found = parts.map { |part| term(part) }
-      return nil if found.any?(&.nil?)
+      return if found.any?(Nil)
       found.compact
     end
 
@@ -397,8 +397,8 @@ module Sparkle
     # The one term of `cond`, inverted when `negate` is set; nil while it
     # waits, or when `cond` joins several.
     private def single_term(cond : Expr, negate : Bool) : Term?
-      return nil if cond.is_a?(Binary) && cond.op == "&&"
-      term = term(cond) || return nil
+      return if cond.is_a?(Binary) && cond.op == "&&"
+      term = term(cond) || return
       return term unless negate
       case term.kind
       when :present then Term.new(:absent, term.expr, term.subject, term.local, term.type)
@@ -415,7 +415,7 @@ module Sparkle
       case e
       when Unary
         return Term.new(:plain, e) unless e.op == "!"
-        inner = term(e.operand) || return nil
+        inner = term(e.operand) || return
         case inner.kind
         when :present then Term.new(:absent, e, inner.subject, inner.local, inner.type)
         when :absent  then Term.new(:present, e, inner.subject, inner.local, inner.type)
@@ -426,7 +426,7 @@ module Sparkle
         if e.name == "nil?" && e.args.empty? && recv
           type = optional(recv)
           return Term.new(:plain, e) if type.nil? && @known.has_key?(recv.object_id)
-          return nil unless type
+          return unless type
           return Term.new(:absent, e, recv, local_name(recv), type)
         end
         maybe(e, e, nil)
@@ -442,7 +442,7 @@ module Sparkle
 
     # A term whose `subject` may be a `Bool` or an optional, by its type.
     private def maybe(e : Expr, subject : Expr, local : String?) : Term?
-      printed = type_of(subject) || return nil
+      printed = type_of(subject) || return
       return Term.new(:plain, e) if bool?(printed)
       type = without_nil(printed)
       if type.is_a?(NamedType) && type.name == "Bool"
@@ -484,14 +484,14 @@ module Sparkle
     # The type of `e` without `Nil`, when `e` is optional; nil when it is
     # not, or while its type is unknown.
     private def optional(e : Expr) : TypeNode?
-      printed = type_of(e) || return nil
+      printed = type_of(e) || return
       without_nil(printed)
     end
 
     # The printed type of `e`, from a round; nil, with a probe asked for,
     # while it is unknown.
     private def type_of(e : Expr) : String?
-      return nil if @abandoned.includes?(e.object_id)
+      return if @abandoned.includes?(e.object_id)
       if known = @known[e.object_id]?
         return known
       end
@@ -508,11 +508,11 @@ module Sparkle
 
     private def without_nil(printed : String) : TypeNode?
       type = PonyType.parse(printed)
-      return nil unless type.is_a?(UnionType)
+      return unless type.is_a?(UnionType)
       rest = type.types.reject { |each| each.is_a?(NamedType) && each.name == "None" }.map do |each|
         each.is_a?(NamedType) ? NamedType.new(each.line, each.col, each.name, each.args, each.cap, nil).as(TypeNode) : each
       end
-      return nil if rest.size == type.types.size || rest.empty?
+      return if rest.size == type.types.size || rest.empty?
       rest.size == 1 ? rest[0] : UnionType.new(type.line, type.col, rest)
     end
 

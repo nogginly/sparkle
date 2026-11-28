@@ -453,7 +453,30 @@
                 (seq
                   (+
                     ""
-                    (call (. (reference (id got)) (id string)) x x x)
+                    (call
+                      (.
+                        (seq
+                          (match:scope
+                            (seq (reference (id got)))
+                            (cases:scope
+                              (case:scope
+                                (let
+                                  (id spk_n1_s)
+                                  (nominal x (id I64) x val x)
+                                )
+                                x
+                                (seq (reference (id spk_n1_s)))
+                              )
+                            )
+                            (seq:scope "nil")
+                          )
+                        )
+                        (id string)
+                      )
+                      x
+                      x
+                      x
+                    )
                     x
                   )
                 )
@@ -532,7 +555,34 @@
               (. (. (reference (id env)) (id out)) (id print))
               (positionalargs
                 (seq
-                  (+ "" (call (. (reference (id f)) (id string)) x x x) x)
+                  (+
+                    ""
+                    (call
+                      (.
+                        (seq
+                          (match:scope
+                            (seq (reference (id f)))
+                            (cases:scope
+                              (case:scope
+                                (let
+                                  (id spk_n2_s)
+                                  (nominal x (id I64) x val x)
+                                )
+                                x
+                                (seq (reference (id spk_n2_s)))
+                              )
+                            )
+                            (seq:scope "nil")
+                          )
+                        )
+                        (id string)
+                      )
+                      x
+                      x
+                      x
+                    )
+                    x
+                  )
                 )
               )
               x
@@ -694,7 +744,30 @@
                 (seq
                   (+
                     ""
-                    (call (. (reference (id root)) (id string)) x x x)
+                    (call
+                      (.
+                        (seq
+                          (match:scope
+                            (seq (reference (id root)))
+                            (cases:scope
+                              (case:scope
+                                (let
+                                  (id spk_n3_s)
+                                  (nominal x (id I32) x val x)
+                                )
+                                x
+                                (seq (reference (id spk_n3_s)))
+                              )
+                            )
+                            (seq:scope "nil")
+                          )
+                        )
+                        (id string)
+                      )
+                      x
+                      x
+                      x
+                    )
                     x
                   )
                 )
