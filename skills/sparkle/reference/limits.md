@@ -6,7 +6,7 @@ What Sparkle does not do, and what to write instead.
 
 | Not supported | Instead |
 |---|---|
-| `return` with a value in a method that yields; `next` or `break` in a block whose call's value is used | Assign to a local in the block, and read it after the call; see [blocks](blocks.md) |
+| `break` in a block whose `yield` value is used, as in `map { \|x\| break … }` | Use `each` with a local, or `find`/`any?`; see [blocks](blocks.md) |
 | Macros: `getter`, `property`, `record` | Write the methods |
 | Hash and symbol literals | `Map` and `Set` from `require "collections"` |
 | `puts "x"`: a call with arguments and no parentheses | `env.out <~ print("x")` |

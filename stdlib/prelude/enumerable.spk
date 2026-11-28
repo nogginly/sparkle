@@ -27,25 +27,17 @@ module Enumerable(A)
   end
 
   def find(&block : A -> Bool) : A?
-    found : A? = nil
     each do |x|
-      if yield x
-        found = x
-        break
-      end
+      return x if yield x
     end
-    found
+    nil
   end
 
   def any?(&block : A -> Bool) : Bool
-    found = false
     each do |x|
-      if yield x
-        found = true
-        break
-      end
+      return true if yield x
     end
-    found
+    false
   end
 
   def reject(&block : A -> Bool) : Array(A)
@@ -57,25 +49,17 @@ module Enumerable(A)
   end
 
   def all?(&block : A -> Bool) : Bool
-    ok = true
     each do |x|
-      unless yield x
-        ok = false
-        break
-      end
+      return false unless yield x
     end
-    ok
+    true
   end
 
   def none?(&block : A -> Bool) : Bool
-    ok = true
     each do |x|
-      if yield x
-        ok = false
-        break
-      end
+      return false if yield x
     end
-    ok
+    true
   end
 
   def count(&block : A -> Bool) : USize
@@ -95,34 +79,24 @@ module Enumerable(A)
   end
 
   def includes?(value : A) : Bool
-    found = false
     each do |x|
-      if x == value
-        found = true
-        break
-      end
+      return true if x == value
     end
-    found
+    false
   end
 
   def index(value : A) : USize?
-    found : USize? = nil
     each_with_index do |x, i|
-      if x == value
-        found = i
-        break
-      end
+      return i if x == value
     end
-    found
+    nil
   end
 
   def first? : A?
-    found : A? = nil
     each do |x|
-      found = x
-      break
+      return x
     end
-    found
+    nil
   end
 
   def min? : A?

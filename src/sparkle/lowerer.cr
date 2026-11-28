@@ -94,9 +94,13 @@ module Sparkle
     end
 
     # `primitive _SpkContract` with `fail(message)`, which prints `message`
-    # on standard error and exits with status 1, and `keep(value: Any val)`,
-    # which only type-checks; then the C functions `fail` calls.
+    # on standard error and exits with status 1, `keep(value: Any val)`,
+    # which only type-checks, and `absurd[T](): T`, a value never reached,
+    # which fails if it is; then the C functions `fail` calls. Added once
+    # per package.
     private def contract_support(pos : {Int32, Int32}) : Nil
+      return if @tree.support?
+      @tree.support = true
       string = nominal("String", pos)
       bytes = -> { @tree.nominal("Pointer", pos, [nominal("U8", pos)], Tk::TAG) }
       fail_body = [
@@ -106,11 +110,36 @@ module Sparkle
       members = [
         plain_fun("fail", params([{"message", string}], pos), fail_body, pos),
         plain_fun("keep", params([{"value", @tree.nominal("Any", pos, cap: Tk::VAL)}], pos), [reference("None", pos)], pos),
+        absurd_fun(pos),
       ]
       @tree.add(@tree.node(Tk::PRIMITIVE, pos, [id(Contracts::SUPPORT, pos), none, none, none, @tree.node(Tk::MEMBERS, pos, members), none, none], scope: true))
       @tree.use_ffi(ffi_decl("exit", nominal("None", pos), pos, params([{"status", nominal("I32", pos)}], pos)))
       @tree.use_ffi(ffi_decl("pony_os_stderr", @tree.nominal("Pointer", pos, [nominal("U8", pos)]), pos, none))
       @tree.use_ffi(ffi_decl("fprintf", nominal("I32", pos), pos, params([{"stream", bytes.call}, {"fmt", bytes.call}], pos, variadic: true)))
+    end
+
+    private def absurd_fun(pos : {Int32, Int32}) : Node
+      t = -> { nominal("T", pos) }
+      type_params = @tree.node(Tk::TYPEPARAMS, pos, [@tree.node(Tk::TYPEPARAM, pos, [id("T", pos), none, none])])
+      fail = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id("fail", pos)]), @tree.node(Tk::POSITIONALARGS, pos, [@tree.node(Tk::SEQ, pos, [@tree.named(Tk::STRING, "unreachable code was reached", pos)])]), none, none])
+      body = [fail, absurd_call(t.call, pos)]
+      @tree.node(Tk::FUN, pos, [none, id("absurd", pos), type_params, none, t.call, none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
+    end
+
+    # `_SpkContract.absurd[type]()`.
+    private def absurd_call(type : Node, pos : {Int32, Int32}) : Node
+      method = @tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id("absurd", pos)])
+      @tree.node(Tk::CALL, pos, [@tree.node(Tk::QUALIFY, pos, [method, @tree.node(Tk::TYPEARGS, pos, [type])]), none, none, none])
+    end
+
+    private def unreachable(e : Unreachable) : Node
+      contract_support(at(e))
+      absurd_call(type(e.type), at(e))
+    end
+
+    private def run_once(e : RunOnce) : Node
+      else_ = e.value.try { |type| @tree.node(Tk::SEQ, at(e), [unreachable(Unreachable.new(e.line, e.col, type))], scope: true) } || none
+      @tree.node(Tk::REPEAT, at(e), [seq(e, e.body, !e.value.nil?), @tree.node(Tk::SEQ, at(e), [@tree.node(Tk::TRUE, at(e))], scope: true), else_], scope: true)
     end
 
     private def plain_fun(name : String, params : Node, body : Array(Node), pos : {Int32, Int32}) : Node
@@ -854,7 +883,8 @@ module Sparkle
       when AmpMethod        then amp_method(e)
       when Yield            then stub_yield(e)
       when Sequence         then seq(e, e.body, true)
-      when RunOnce          then @tree.node(Tk::REPEAT, at(e), [seq(e, e.body, false), @tree.node(Tk::SEQ, at(e), [@tree.node(Tk::TRUE, at(e))], scope: true), none], scope: true)
+      when RunOnce          then run_once(e)
+      when Unreachable      then unreachable(e)
       else                       unsupported(e, "this expression")
       end
     end
@@ -867,11 +897,13 @@ module Sparkle
       when If      then if_(e, true)
       when While   then while_(e)
       when Case    then case_(e, true)
-      when Break   then @tree.node(Tk::BREAK, at(e), [none])
-      when Next    then @tree.node(Tk::CONTINUE, at(e), [none])
-      when Raise   then @tree.node(Tk::ERROR, at(e), [none])
-      when Return  then ret(e)
-      else              unsupported(e, "this expression")
+      when Break   then @tree.node(Tk::BREAK, at(e), [e.value.try { |value| @tree.node(Tk::SEQ, at(value), [expr(value)]) } || none])
+      when Next
+        raise ParseError.new("`next` takes a value only in a block passed to a yielding method", e.line, e.col) if e.value
+        @tree.node(Tk::CONTINUE, at(e), [none])
+      when Raise  then @tree.node(Tk::ERROR, at(e), [none])
+      when Return then ret(e)
+      else             unsupported(e, "this expression")
       end
     end
 

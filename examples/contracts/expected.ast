@@ -988,6 +988,33 @@
           (seq (reference (id None)))
           x
         )
+        (fun:scope
+          x
+          (id absurd)
+          (typeparams (typeparam (id T) x x))
+          x
+          (nominal x (id T) x x x)
+          x
+          x
+          (seq
+            (call
+              (. (reference (id _SpkContract)) (id fail))
+              (positionalargs (seq "unreachable code was reached"))
+              x
+              x
+            )
+            (call
+              (qualify
+                (. (reference (id _SpkContract)) (id absurd))
+                (typeargs (nominal x (id T) x x x))
+              )
+              x
+              x
+              x
+            )
+          )
+          x
+        )
       )
       x
       x

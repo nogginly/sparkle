@@ -62,7 +62,7 @@ tick 4
 | `until c … end` | until `c` is true |
 | `loop do … end` | until `break` |
 
-`break` leaves the loop, `next` skips to the next turn, `return x` leaves the method.
+`break` leaves the loop, `next` skips to the next turn, `return x` leaves the method. `break x` gives a `while` the value `x`: `found = while i < 10 … break i if … end`.
 
 ## Counting
 

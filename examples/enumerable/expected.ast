@@ -1,6 +1,134 @@
 (module:scope
   (file:scope
     (use x "spk_prelude" x)
+    (use
+      x
+      (ffidecl:scope
+        (id fprintf)
+        (typeargs (nominal x (id I32) x x x))
+        (params
+          (param
+            (id stream)
+            (nominal x (id Pointer) (typeargs (nominal x (id U8) x x x)) tag x)
+            x
+          )
+          (param
+            (id fmt)
+            (nominal x (id Pointer) (typeargs (nominal x (id U8) x x x)) tag x)
+            x
+          )
+          ...
+        )
+        x
+        x
+      )
+      x
+    )
+    (use
+      x
+      (ffidecl:scope
+        (id pony_os_stderr)
+        (typeargs
+          (nominal x (id Pointer) (typeargs (nominal x (id U8) x x x)) x x)
+        )
+        x
+        x
+        x
+      )
+      x
+    )
+    (use
+      x
+      (ffidecl:scope
+        (id exit)
+        (typeargs (nominal x (id None) x x x))
+        (params (param (id status) (nominal x (id I32) x x x) x))
+        x
+        x
+      )
+      x
+    )
+    (primitive:scope
+      (id _SpkContract)
+      x
+      x
+      x
+      (members
+        (fun:scope
+          x
+          (id fail)
+          x
+          (params (param (id message) (nominal x (id String) x x x) x))
+          x
+          x
+          x
+          (seq
+            (fficall
+              (id fprintf)
+              x
+              (positionalargs
+                (seq (fficall (id pony_os_stderr) x x x x))
+                (seq (call (. "%s
+" (id cstring)) x x x))
+                (seq (call (. (reference (id message)) (id cstring)) x x x))
+              )
+              x
+              x
+            )
+            (fficall
+              (id exit)
+              x
+              (positionalargs
+                (seq (call (reference (id I32)) (positionalargs (seq 1)) x x))
+              )
+              x
+              x
+            )
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id keep)
+          x
+          (params (param (id value) (nominal x (id Any) x val x) x))
+          x
+          x
+          x
+          (seq (reference (id None)))
+          x
+        )
+        (fun:scope
+          x
+          (id absurd)
+          (typeparams (typeparam (id T) x x))
+          x
+          (nominal x (id T) x x x)
+          x
+          x
+          (seq
+            (call
+              (. (reference (id _SpkContract)) (id fail))
+              (positionalargs (seq "unreachable code was reached"))
+              x
+              x
+            )
+            (call
+              (qualify
+                (. (reference (id _SpkContract)) (id absurd))
+                (typeargs (nominal x (id T) x x x))
+              )
+              x
+              x
+              x
+            )
+          )
+          x
+        )
+      )
+      x
+      x
+    )
     (actor:scope
       (id Main)
       x
@@ -402,9 +530,10 @@
                         (seq
                           (seq:scope
                             (= (var (id y20_self) x) (reference (id xs)))
+                            (= (var (id y20_done) x) false)
                             (=
                               (var
-                                (id y20_found)
+                                (id y20_out)
                                 (uniontype
                                   (nominal x (id I32) x val x)
                                   (nominal x (id None) x x x)
@@ -432,17 +561,31 @@
                                   )
                                   (seq:scope
                                     (=
-                                      (reference (id y20_found))
+                                      (reference (id y20_out))
                                       (reference (id y20_x))
                                     )
-                                    (break x)
+                                    (= (reference (id y20_done)) true)
+                                    (if:scope
+                                      (seq (reference (id y20_done)))
+                                      (seq:scope (break x))
+                                      x
+                                    )
                                   )
+                                  x
+                                )
+                                (if:scope
+                                  (seq (reference (id y20_done)))
+                                  (seq:scope (break x))
                                   x
                                 )
                               )
                               x
                             )
-                            (reference (id y20_found))
+                            (if:scope
+                              (seq (reference (id y20_done)))
+                              (seq:scope (reference (id y20_out)))
+                              (seq:scope (reference (id None)))
+                            )
                           )
                         )
                         (id string)
@@ -469,7 +612,17 @@
                         (seq
                           (seq:scope
                             (= (var (id y19_self) x) (reference (id xs)))
-                            (= (var (id y19_found) x) false)
+                            (= (var (id y19_done) x) false)
+                            (=
+                              (var
+                                (id y19_out)
+                                (uniontype
+                                  (nominal x (id Bool) x x x)
+                                  (nominal x (id None) x x x)
+                                )
+                              )
+                              (reference (id None))
+                            )
                             (for
                               (let (id y19_x) x)
                               (seq
@@ -489,15 +642,57 @@
                                     )
                                   )
                                   (seq:scope
-                                    (= (reference (id y19_found)) true)
-                                    (break x)
+                                    (= (reference (id y19_out)) true)
+                                    (= (reference (id y19_done)) true)
+                                    (if:scope
+                                      (seq (reference (id y19_done)))
+                                      (seq:scope (break x))
+                                      x
+                                    )
                                   )
+                                  x
+                                )
+                                (if:scope
+                                  (seq (reference (id y19_done)))
+                                  (seq:scope (break x))
                                   x
                                 )
                               )
                               x
                             )
-                            (reference (id y19_found))
+                            (if:scope
+                              (seq (reference (id y19_done)))
+                              (seq:scope
+                                (match:scope
+                                  (seq (reference (id y19_out)))
+                                  (cases:scope
+                                    (case:scope
+                                      (let
+                                        (id y19_early)
+                                        (nominal x (id Bool) x x x)
+                                      )
+                                      x
+                                      (seq (reference (id y19_early)))
+                                    )
+                                  )
+                                  (seq:scope
+                                    (call
+                                      (qualify
+                                        (.
+                                          (reference (id _SpkContract))
+                                          (id absurd)
+                                        )
+                                        (typeargs (nominal x (id Bool) x x x))
+                                      )
+                                      x
+                                      x
+                                      x
+                                    )
+                                  )
+                                )
+                              )
+                              (seq:scope false)
+                            )
                           )
                         )
                         (id string)
@@ -524,7 +719,17 @@
                         (seq
                           (seq:scope
                             (= (var (id y18_self) x) (reference (id xs)))
-                            (= (var (id y18_ok) x) true)
+                            (= (var (id y18_done) x) false)
+                            (=
+                              (var
+                                (id y18_out)
+                                (uniontype
+                                  (nominal x (id Bool) x x x)
+                                  (nominal x (id None) x x x)
+                                )
+                              )
+                              (reference (id None))
+                            )
                             (for
                               (let (id y18_x) x)
                               (seq
@@ -551,15 +756,57 @@
                                     )
                                   )
                                   (seq:scope
-                                    (= (reference (id y18_ok)) false)
-                                    (break x)
+                                    (= (reference (id y18_out)) false)
+                                    (= (reference (id y18_done)) true)
+                                    (if:scope
+                                      (seq (reference (id y18_done)))
+                                      (seq:scope (break x))
+                                      x
+                                    )
                                   )
+                                  x
+                                )
+                                (if:scope
+                                  (seq (reference (id y18_done)))
+                                  (seq:scope (break x))
                                   x
                                 )
                               )
                               x
                             )
-                            (reference (id y18_ok))
+                            (if:scope
+                              (seq (reference (id y18_done)))
+                              (seq:scope
+                                (match:scope
+                                  (seq (reference (id y18_out)))
+                                  (cases:scope
+                                    (case:scope
+                                      (let
+                                        (id y18_early)
+                                        (nominal x (id Bool) x x x)
+                                      )
+                                      x
+                                      (seq (reference (id y18_early)))
+                                    )
+                                  )
+                                  (seq:scope
+                                    (call
+                                      (qualify
+                                        (.
+                                          (reference (id _SpkContract))
+                                          (id absurd)
+                                        )
+                                        (typeargs (nominal x (id Bool) x x x))
+                                      )
+                                      x
+                                      x
+                                      x
+                                    )
+                                  )
+                                )
+                              )
+                              (seq:scope true)
+                            )
                           )
                         )
                         (id string)
@@ -586,7 +833,17 @@
                         (seq
                           (seq:scope
                             (= (var (id y17_self) x) (reference (id xs)))
-                            (= (var (id y17_ok) x) true)
+                            (= (var (id y17_done) x) false)
+                            (=
+                              (var
+                                (id y17_out)
+                                (uniontype
+                                  (nominal x (id Bool) x x x)
+                                  (nominal x (id None) x x x)
+                                )
+                              )
+                              (reference (id None))
+                            )
                             (for
                               (let (id y17_x) x)
                               (seq
@@ -606,15 +863,57 @@
                                     )
                                   )
                                   (seq:scope
-                                    (= (reference (id y17_ok)) false)
-                                    (break x)
+                                    (= (reference (id y17_out)) false)
+                                    (= (reference (id y17_done)) true)
+                                    (if:scope
+                                      (seq (reference (id y17_done)))
+                                      (seq:scope (break x))
+                                      x
+                                    )
                                   )
+                                  x
+                                )
+                                (if:scope
+                                  (seq (reference (id y17_done)))
+                                  (seq:scope (break x))
                                   x
                                 )
                               )
                               x
                             )
-                            (reference (id y17_ok))
+                            (if:scope
+                              (seq (reference (id y17_done)))
+                              (seq:scope
+                                (match:scope
+                                  (seq (reference (id y17_out)))
+                                  (cases:scope
+                                    (case:scope
+                                      (let
+                                        (id y17_early)
+                                        (nominal x (id Bool) x x x)
+                                      )
+                                      x
+                                      (seq (reference (id y17_early)))
+                                    )
+                                  )
+                                  (seq:scope
+                                    (call
+                                      (qualify
+                                        (.
+                                          (reference (id _SpkContract))
+                                          (id absurd)
+                                        )
+                                        (typeargs (nominal x (id Bool) x x x))
+                                      )
+                                      x
+                                      x
+                                      x
+                                    )
+                                  )
+                                )
+                              )
+                              (seq:scope true)
+                            )
                           )
                         )
                         (id string)
@@ -773,7 +1072,17 @@
                                 )
                                 4
                               )
-                              (= (var (id y14_found) x) false)
+                              (= (var (id y14_done) x) false)
+                              (=
+                                (var
+                                  (id y14_out)
+                                  (uniontype
+                                    (nominal x (id Bool) x x x)
+                                    (nominal x (id None) x x x)
+                                  )
+                                )
+                                (reference (id None))
+                              )
                               (for
                                 (let (id y14_x) x)
                                 (seq
@@ -794,15 +1103,59 @@
                                       )
                                     )
                                     (seq:scope
-                                      (= (reference (id y14_found)) true)
-                                      (break x)
+                                      (= (reference (id y14_out)) true)
+                                      (= (reference (id y14_done)) true)
+                                      (if:scope
+                                        (seq (reference (id y14_done)))
+                                        (seq:scope (break x))
+                                        x
+                                      )
                                     )
+                                    x
+                                  )
+                                  (if:scope
+                                    (seq (reference (id y14_done)))
+                                    (seq:scope (break x))
                                     x
                                   )
                                 )
                                 x
                               )
-                              (reference (id y14_found))
+                              (if:scope
+                                (seq (reference (id y14_done)))
+                                (seq:scope
+                                  (match:scope
+                                    (seq (reference (id y14_out)))
+                                    (cases:scope
+                                      (case:scope
+                                        (let
+                                          (id y14_early)
+                                          (nominal x (id Bool) x x x)
+                                        )
+                                        x
+                                        (seq (reference (id y14_early)))
+                                      )
+                                    )
+                                    (seq:scope
+                                      (call
+                                        (qualify
+                                          (.
+                                            (reference (id _SpkContract))
+                                            (id absurd)
+                                          )
+                                          (typeargs
+                                            (nominal x (id Bool) x x x)
+                                          )
+                                        )
+                                        x
+                                        x
+                                        x
+                                      )
+                                    )
+                                  )
+                                )
+                                (seq:scope false)
+                              )
                             )
                           )
                           (id string)
@@ -826,7 +1179,17 @@
                                 )
                                 9
                               )
-                              (= (var (id y13_found) x) false)
+                              (= (var (id y13_done) x) false)
+                              (=
+                                (var
+                                  (id y13_out)
+                                  (uniontype
+                                    (nominal x (id Bool) x x x)
+                                    (nominal x (id None) x x x)
+                                  )
+                                )
+                                (reference (id None))
+                              )
                               (for
                                 (let (id y13_x) x)
                                 (seq
@@ -847,15 +1210,59 @@
                                       )
                                     )
                                     (seq:scope
-                                      (= (reference (id y13_found)) true)
-                                      (break x)
+                                      (= (reference (id y13_out)) true)
+                                      (= (reference (id y13_done)) true)
+                                      (if:scope
+                                        (seq (reference (id y13_done)))
+                                        (seq:scope (break x))
+                                        x
+                                      )
                                     )
+                                    x
+                                  )
+                                  (if:scope
+                                    (seq (reference (id y13_done)))
+                                    (seq:scope (break x))
                                     x
                                   )
                                 )
                                 x
                               )
-                              (reference (id y13_found))
+                              (if:scope
+                                (seq (reference (id y13_done)))
+                                (seq:scope
+                                  (match:scope
+                                    (seq (reference (id y13_out)))
+                                    (cases:scope
+                                      (case:scope
+                                        (let
+                                          (id y13_early)
+                                          (nominal x (id Bool) x x x)
+                                        )
+                                        x
+                                        (seq (reference (id y13_early)))
+                                      )
+                                    )
+                                    (seq:scope
+                                      (call
+                                        (qualify
+                                          (.
+                                            (reference (id _SpkContract))
+                                            (id absurd)
+                                          )
+                                          (typeargs
+                                            (nominal x (id Bool) x x x)
+                                          )
+                                        )
+                                        x
+                                        x
+                                        x
+                                      )
+                                    )
+                                  )
+                                )
+                                (seq:scope false)
+                              )
                             )
                           )
                           (id string)
@@ -891,9 +1298,10 @@
                                 )
                                 4
                               )
+                              (= (var (id y12_done) x) false)
                               (=
                                 (var
-                                  (id y12_found)
+                                  (id y12_out)
                                   (uniontype
                                     (nominal x (id USize) x x x)
                                     (nominal x (id None) x x x)
@@ -925,17 +1333,31 @@
                                     )
                                     (seq:scope
                                       (=
-                                        (reference (id y12_found))
+                                        (reference (id y12_out))
                                         (reference (id y12_i))
                                       )
-                                      (break x)
+                                      (= (reference (id y12_done)) true)
+                                      (if:scope
+                                        (seq (reference (id y12_done)))
+                                        (seq:scope (break x))
+                                        x
+                                      )
                                     )
+                                    x
+                                  )
+                                  (if:scope
+                                    (seq (reference (id y12_done)))
+                                    (seq:scope (break x))
                                     x
                                   )
                                 )
                                 x
                               )
-                              (reference (id y12_found))
+                              (if:scope
+                                (seq (reference (id y12_done)))
+                                (seq:scope (reference (id y12_out)))
+                                (seq:scope (reference (id None)))
+                              )
                             )
                           )
                           (id string)
@@ -959,9 +1381,10 @@
                                 )
                                 9
                               )
+                              (= (var (id y11_done) x) false)
                               (=
                                 (var
-                                  (id y11_found)
+                                  (id y11_out)
                                   (uniontype
                                     (nominal x (id USize) x x x)
                                     (nominal x (id None) x x x)
@@ -993,17 +1416,31 @@
                                     )
                                     (seq:scope
                                       (=
-                                        (reference (id y11_found))
+                                        (reference (id y11_out))
                                         (reference (id y11_i))
                                       )
-                                      (break x)
+                                      (= (reference (id y11_done)) true)
+                                      (if:scope
+                                        (seq (reference (id y11_done)))
+                                        (seq:scope (break x))
+                                        x
+                                      )
                                     )
+                                    x
+                                  )
+                                  (if:scope
+                                    (seq (reference (id y11_done)))
+                                    (seq:scope (break x))
                                     x
                                   )
                                 )
                                 x
                               )
-                              (reference (id y11_found))
+                              (if:scope
+                                (seq (reference (id y11_done)))
+                                (seq:scope (reference (id y11_out)))
+                                (seq:scope (reference (id None)))
+                              )
                             )
                           )
                           (id string)
@@ -1032,9 +1469,10 @@
                           (seq
                             (seq:scope
                               (= (var (id y10_self) x) (reference (id xs)))
+                              (= (var (id y10_done) x) false)
                               (=
                                 (var
-                                  (id y10_found)
+                                  (id y10_out)
                                   (uniontype
                                     (nominal x (id I32) x val x)
                                     (nominal x (id None) x x x)
@@ -1054,14 +1492,23 @@
                                 )
                                 (seq
                                   (=
-                                    (reference (id y10_found))
+                                    (reference (id y10_out))
                                     (reference (id y10_x))
                                   )
-                                  (break x)
+                                  (= (reference (id y10_done)) true)
+                                  (if:scope
+                                    (seq (reference (id y10_done)))
+                                    (seq:scope (break x))
+                                    x
+                                  )
                                 )
                                 x
                               )
-                              (reference (id y10_found))
+                              (if:scope
+                                (seq (reference (id y10_done)))
+                                (seq:scope (reference (id y10_out)))
+                                (seq:scope (reference (id None)))
+                              )
                             )
                           )
                           (id string)
@@ -1277,9 +1724,10 @@
                           (seq
                             (seq:scope
                               (= (var (id y7_self) x) (reference (id empty)))
+                              (= (var (id y7_done) x) false)
                               (=
                                 (var
-                                  (id y7_found)
+                                  (id y7_out)
                                   (uniontype
                                     (nominal x (id I32) x val x)
                                     (nominal x (id None) x x x)
@@ -1299,14 +1747,23 @@
                                 )
                                 (seq
                                   (=
-                                    (reference (id y7_found))
+                                    (reference (id y7_out))
                                     (reference (id y7_x))
                                   )
-                                  (break x)
+                                  (= (reference (id y7_done)) true)
+                                  (if:scope
+                                    (seq (reference (id y7_done)))
+                                    (seq:scope (break x))
+                                    x
+                                  )
                                 )
                                 x
                               )
-                              (reference (id y7_found))
+                              (if:scope
+                                (seq (reference (id y7_done)))
+                                (seq:scope (reference (id y7_out)))
+                                (seq:scope (reference (id None)))
+                              )
                             )
                           )
                           (id string)

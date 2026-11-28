@@ -1,0 +1,72 @@
+class Bag
+  @items : Array(Int64)
+
+  def self.new(items : Array(Int64))
+    @items = items
+  end
+
+  def each_item
+    @items.each do |x|
+      yield x
+    end
+  end
+
+  def scan : Int64?
+    @items.each do |x|
+      yield x
+    end
+    nil
+  end
+
+  def find_item : Int64?
+    @items.each do |x|
+      return x if yield x
+    end
+    nil
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    xs : Array(Int64) = [1, -2, 3]
+
+    doubled = xs.map do |x|
+      next 0 if x < 0
+      x * 2
+    end
+    env.out <~ print(doubled.join(" "))
+
+    bag = Bag.new(xs)
+    total : Int64 = 0
+    bag.each_item do |v|
+      next if v < 0
+      total += v
+    end
+    env.out <~ print("#{total}")
+
+    got = bag.scan do |v|
+      break v * 10 if v > 2
+    end
+    env.out <~ print("#{got}")
+
+    f = bag.find_item { |v| v < 0 }
+    env.out <~ print("#{f}")
+
+    labels = xs.map do |x|
+      case x
+      when 1 then next "one"
+      when 3
+        next "three"
+      end
+      "other"
+    end
+    env.out <~ print(labels.join(","))
+
+    i = 0
+    root = while true
+      i += 1
+      break i if i * i > 20
+    end
+    env.out <~ print("#{root}")
+  end
+end
