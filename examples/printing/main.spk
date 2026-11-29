@@ -1,0 +1,15 @@
+actor Main
+  def self.new(env : Env)
+    xs = [1, 2]
+    ss = ["a", "b"]
+    ns : Array(Int32?) = [1, nil]
+    nest : Array(Array(Int32)) = [[1], [2, 3]]
+    h = {"a" => 1}
+    t = {1, "x"}
+    e = [] of Int32
+    eh = {} of String => Int32
+    o : Array(Int32)? = nil
+    env.out <~ print("#{xs} #{ss} #{ns} #{nest} #{h} #{t} #{e} #{eh} #{o}")
+    env.out <~ print(xs.string)
+  end
+end

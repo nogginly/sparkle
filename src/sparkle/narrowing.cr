@@ -396,13 +396,12 @@ module Sparkle
       children(e)
     end
 
-    # `x.string` on an optional: `"nil"` when `x` is nil.
+    # `x.string` on an optional, an `Array`, a `Hash` or a tuple: printed
+    # as Crystal prints it.
     private def shown_nil(e : Expr, recv : Expr) : Expr?
-      type = optional(recv) || return
-      name = fresh("s")
-      @decided = true
-      shown = Call.new(e.line, e.col, Ident.new(e.line, e.col, name), "string", [] of Expr, [] of NamedArg, nil, true, e.line, e.col)
-      Case.new(e.line, e.col, expr(recv), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], [shown.as(Expr)])], [StrLit.new(e.line, e.col, ["nil"] of String | Expr).as(Expr)])
+      printed = type_of(recv) || return
+      type = PonyType.parse(printed) || return
+      shown(recv, type, false)
     end
 
     private def try_body(e : Call) : {String, Array(Expr)}
@@ -416,17 +415,125 @@ module Sparkle
       end
     end
 
-    # Each interpolated part that may be nil prints `nil` when it is.
+    # Each interpolated part prints as Crystal prints it: `nil` for nil,
+    # and an `Array`, a `Hash` or a tuple with its elements.
     private def interpolation(e : StrLit) : Expr
       e.parts = e.parts.map do |part|
         next part unless part.is_a?(Expr)
-        type = literal?(part) ? nil : optional(part)
-        next expr(part).as(String | Expr) unless type
-        name = fresh("s")
-        @decided = true
-        Case.new(part.line, part.col, expr(part), [When.new(part.line, part.col, [TypePattern.new(part.line, part.col, name, type).as(Expr)], [Ident.new(part.line, part.col, name).as(Expr)])], [StrLit.new(part.line, part.col, ["nil"] of String | Expr).as(Expr)]).as(String | Expr)
+        printed = literal?(part) ? nil : type_of(part)
+        type = printed.try { |text| PonyType.parse(text) }
+        rewritten = type ? shown(part, type, false) : nil
+        (rewritten || expr(part)).as(String | Expr)
       end
       e
+    end
+
+    # A `String` showing `e`, of type `type`, when it needs more than
+    # `string`: nil, or an `Array`, a `Hash` or a tuple; nil otherwise.
+    # `quoted` shows a `String` in quotes, as an element.
+    private def shown(e : Expr, type : TypeNode, quoted : Bool) : Expr?
+      if type.is_a?(UnionType) && (rest = without_none(type))
+        name = fresh("s")
+        @decided = true
+        return Case.new(e.line, e.col, expr(e), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, rest).as(Expr)], [piece(Ident.new(e.line, e.col, name), rest, quoted)] of Expr)], [StrLit.new(e.line, e.col, ["nil"] of String | Expr).as(Expr)])
+      end
+      return unless type.is_a?(NamedType) || type.is_a?(TupleType)
+      if type.is_a?(TupleType)
+        @decided = true
+        return tuple_shown(e, type)
+      end
+      case type.name
+      when "Array"   then (element = type.args[0]?) && sequence_shown(e, element)
+      when "HashMap" then (key = type.args[0]?) && (value = type.args[1]?) && hash_shown(e, key, value)
+      end
+    end
+
+    # A `String` showing `e` as an element: `shown`, a quoted `String`, or
+    # its `string`.
+    private def piece(e : Expr, type : TypeNode, quoted : Bool) : Expr
+      if quoted && type.is_a?(NamedType) && type.name == "String"
+        return StrLit.new(e.line, e.col, ["\"", e, "\""] of String | Expr)
+      end
+      shown(e, type, quoted) || Call.new(e.line, e.col, e, "string", [] of Expr, [] of NamedArg, nil, true, e.line, e.col)
+    end
+
+    private def without_none(type : UnionType) : TypeNode?
+      rest = type.types.reject { |each| each.is_a?(NamedType) && each.name == "None" }
+      return if rest.size == type.types.size || rest.empty?
+      rest.size == 1 ? rest[0] : UnionType.new(type.line, type.col, rest)
+    end
+
+    # `[a, b]`: each element shown, between brackets.
+    private def sequence_shown(e : Expr, element : TypeNode) : Expr
+      @decided = true
+      at = {e.line, e.col}
+      seq, acc = collection_start(e, "[")
+      item = fresh("e")
+      index = fresh("i")
+      body = [
+        If.new(*at, Binary.new(*at, ">", Ident.new(*at, index), IntLit.new(*at, "0", nil)), [append(acc, StrLit.new(*at, [", "] of String | Expr))] of Expr, nil),
+        append(acc, piece(Ident.new(*at, item), element, true)),
+      ] of Expr
+      seq << Call.new(*at, Ident.new(*at, seq_subject(seq)), "each_with_index", [] of Expr, [] of NamedArg, Lambda.new(*at, [Param.new(*at, item, nil, nil), Param.new(*at, index, nil, nil)], body), false, *at)
+      collection_end(e, seq, acc, "]")
+    end
+
+    # `{k => v, …}`: each pair shown, between braces.
+    private def hash_shown(e : Expr, key : TypeNode, value : TypeNode) : Expr
+      @decided = true
+      at = {e.line, e.col}
+      seq, acc = collection_start(e, "{")
+      first = fresh("first")
+      seq << Assign.new(*at, Ident.new(*at, first), BoolLit.new(*at, true), nil)
+      k = fresh("k")
+      v = fresh("v")
+      body = [
+        If.new(*at, Ident.new(*at, first), [append(acc, StrLit.new(*at, [", "] of String | Expr))] of Expr, nil, negate: true),
+        Assign.new(*at, Ident.new(*at, first), BoolLit.new(*at, false), nil),
+        append(acc, piece(Ident.new(*at, k), key, true)),
+        append(acc, StrLit.new(*at, [" => "] of String | Expr)),
+        append(acc, piece(Ident.new(*at, v), value, true)),
+      ] of Expr
+      seq << Call.new(*at, Ident.new(*at, seq_subject(seq)), "each_with_index", [] of Expr, [] of NamedArg, Lambda.new(*at, [Param.new(*at, v, nil, nil), Param.new(*at, k, nil, nil)], body), false, *at)
+      collection_end(e, seq, acc, "}")
+    end
+
+    # `{a, b}`: each member shown, between braces.
+    private def tuple_shown(e : Expr, type : TupleType) : Expr
+      at = {e.line, e.col}
+      seq, acc = collection_start(e, "{")
+      type.types.each_with_index do |member, i|
+        seq << append(acc, StrLit.new(*at, [", "] of String | Expr)) if i > 0
+        seq << append(acc, piece(FieldRead.new(*at, Ident.new(*at, seq_subject(seq)), "_#{i + 1}"), member, true))
+      end
+      collection_end(e, seq, acc, "}")
+    end
+
+    # The statements that bind the shown value once, and start the text
+    # with `open`; and the text's local.
+    private def collection_start(e : Expr, open : String) : {Array(Expr), String}
+      at = {e.line, e.col}
+      subject = fresh("value")
+      acc = fresh("text")
+      seq = [
+        Assign.new(*at, Ident.new(*at, subject), expr(e), nil),
+        Assign.new(*at, Ident.new(*at, acc), StrLit.new(*at, [open] of String | Expr), nil),
+      ] of Expr
+      {seq, acc}
+    end
+
+    private def seq_subject(seq : Array(Expr)) : String
+      seq[0].as(Assign).target.as(Ident).name
+    end
+
+    private def collection_end(e : Expr, seq : Array(Expr), acc : String, close : String) : Expr
+      seq << append(acc, StrLit.new(e.line, e.col, [close] of String | Expr))
+      seq << Ident.new(e.line, e.col, acc)
+      Sequence.new(e.line, e.col, seq)
+    end
+
+    private def append(acc : String, piece : Expr) : Expr
+      OpAssign.new(piece.line, piece.col, Ident.new(piece.line, piece.col, acc), "+", piece)
     end
 
     # A hash literal's `K` and `V`: the union of its keys' types and of its

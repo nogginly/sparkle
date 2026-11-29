@@ -18,16 +18,16 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - `main` also has step 4 (#42, #43): a class named after a Pony type reopens it, and a `module` holds methods to `include`; their methods are inline-only, copied at every call, with the receiver's type arguments written into the copy (`Types.substitute`). `forall B` gets a probe round (`spk_probe_<n>`, `Ponyc::Session::Report#probes`). `stdlib/prelude` holds `Enumerable` and `Array`; every root package uses `spk_prelude`.
 - `main` also has values from jumps (#44): `next v`, `break v` and `return v` carry values in yielding methods. A used `yield` whose block has `next v` becomes `repeat … break v … until true else _SpkContract.absurd[T]() end`, with `T` the declared block type; a used call with `break v` or `return v` keeps the value in `y<n>out : (R | None)`, `R` the declared return type, and its value is `if done then <kept> else <rest> end`. `_SpkContract` now always has `absurd[T](): T` and is added once per package (`Tree#support?`). The prelude's `find`, `any?`, `all?` and friends return early. Rules in the spec's *yield* section; example `examples/yield_values`. The `implementer` wrote the specs, example, prelude rewrite and doc updates.
 - `main` also has narrowing (#46): optionals narrow and `nil` prints `nil` ([docs/nil-design.md](docs/nil-design.md), spec *Nil*); `src/sparkle/narrowing.cr` rewrites conditions into `match`es, reading each subject's type at a probe position (a `SEQ` at column 900000 up, `Report#expressions`). It also types hash literals.
-- `hash-build`: `Hash` over Pony's `Map`, unordered ([docs/hash-design.md](docs/hash-design.md), spec *Hash*): `{k => v}` literals, `[]?`, the prelude's `HashMap` methods, and a block taking one yielded tuple apart. Also four fixes: block parameters get fresh names per copy (`Renamer`, `src/sparkle/renamer.cr`), the inliner finds sites inside values' statements, probes lower unstubbed, and narrowing in a branch waits for its condition. Example `examples/hash`.
+- `main` also has `Hash` (#48), unordered, over Pony's `Map` ([docs/hash-design.md](docs/hash-design.md), spec *Hash*), and fresh block-parameter names per inlined copy (`src/sparkle/renamer.cr`).
+- `print-collections`: `"#{x}"` and `x.string` print an `Array`, a `Hash` and a tuple as Crystal does (spec *Nil*, *Printing collections*), built by `Narrowing#shown` from the round's type. Not escaped: a quote inside a `String` element. Example `examples/printing`.
 - Left in step 2: `break` in a block whose `yield` value is used (`map { break … }`): it would have to abandon the expression around the `yield`.
 - Left in step 3: clauses on yielding, abstract and `tag` methods; `maintains` in traits, interfaces and primitives; an `old` type error points its note at the generated primitive.
 - Still not lowered: a NUL escape in a string, and statements after a jump in the same block.
 
 ## What's next
 
-1. The user reviews `hash-build`.
-2. Interpolating an `Array` (and a `Hash`) into a string, as Crystal prints them.
-3. Savina benchmarks (micro first), with `bench/savina/NOTES.md` as the friction log; a few hand-written Pony versions for comparison.
-4. A TCP echo spike, before the user writes the mini Redis or chat server from outside the repository.
+1. The user reviews `print-collections`.
+2. Savina benchmarks (micro first) in `bench/savina/`, with `bench/savina/NOTES.md` as the friction log; a few hand-written Pony versions for comparison.
+3. A TCP echo spike, before the user writes the mini Redis or chat server from outside the repository.
 
 Dropped for now, maybe for good: calls without parentheses. Deferred: methods inside an `enum`, flag enums, enum base types, destructuring assignment, a default type for chars, field-level invariants, constrained types.
