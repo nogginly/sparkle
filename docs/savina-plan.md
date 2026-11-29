@@ -44,6 +44,7 @@ bench/savina/
   NOTES.md             the friction log
   run.sh               builds every benchmark with --release and times it at full size
   ping_pong/
+    README.md          for people: what the benchmark is, how it works, what it exercises
     main.spk           takes its size from the command line, with a small default
     expected.out       the result at the default size
     pony/main.pony     only for the benchmarks compared by hand (decision 3)
@@ -51,6 +52,7 @@ bench/savina/
   …
 ```
 
+- **A README per benchmark**, written so that it can be read later without the paper: what the benchmark models, its actors and messages (with a Mermaid diagram of the protocol), when it ends, what result it prints, and what it exercises in an actor system, such as mailbox throughput, actor creation, or contention on one actor. It does not explain the code.
 - **Deterministic output only.** Each benchmark prints a result, a count or a checksum, never a trace whose order depends on timing. This is the rule in AGENTS.md, and the Savina specifications allow it: each defines what to compute.
 - **Two sizes.** The default size runs in well under a second and is checked by the test suite, as the examples are. The full size, Savina's own parameters, is passed on the command line by `run.sh`, which is not part of `make test`.
 - **Timing.** Best of five runs, release build, with the scheduler thread count fixed and printed: on one thread and on all threads. The machine and the Pony version go in the README's table.
@@ -88,5 +90,5 @@ Each benchmark is written from Savina's published description, not translated fr
 1. **Location**: `bench/savina/`, inside the language's repository, so the benchmarks are its tests too.
 2. **Batch 1 first, then a review** with the user before batch 2.
 3. **Hand-written Pony versions**: the three above, compiled, run and compared line by line where Sparkle is slower; more for batch 3 where a gap is worth explaining.
-4. **Who writes them.** The benchmarks are the user's evidence about the language, so the main session writes each benchmark and keeps the log. The `implementer` writes the scaffolding (`run.sh`, the README table, the test wiring) and the Pony versions.
+4. **Who writes them.** The benchmarks are the user's evidence about the language, so the main session writes each benchmark, its README and the log. The `implementer` writes the scaffolding (`run.sh`, the README table, the test wiring) and the Pony versions.
 5. **What a failure costs.** A benchmark that does not work is logged and stopped, and reviewed with the user, who decides case by case. Only something the language clearly will not change is written around at once, and the note stays.
