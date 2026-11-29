@@ -181,6 +181,7 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 - **Order.** A `v = expr` term in an `&&` chain must come before the other terms, so that matching the subjects first keeps left-to-right order; otherwise it is tested, not narrowed.
 - **`x && c` as a value** is a `Bool`, `false` when `x` is `nil`, where Crystal gives `nil`.
 - **Rounds.** A narrowing waits for its subject's type. Until it is known, the subject is lowered inside a sequence at a position of its own, column 900000 up, whose type the round reports; the condition is left as written meanwhile. A subject that is itself narrowed, or copied out of a yielding method, waits one more round. A subject never typed is left as written, and `ponyc` reports it.
+- **Printing collections.** `"#{x}"` and `x.string` show an `Array`, a `Hash` and a tuple as Crystal does: `[1, 2]`, `["a", "b"]`, `[1, nil]`, `[[1], [2, 3]]`, `{"a" => 1}`, `{1, "x"}`, `[]`, `{}`. Each element is shown the same way, a `String` element in quotes. The part becomes a sequence that binds the value once and builds the text with `each_with_index`; its type comes from the round, as for nil. Not yet: escaping a quote or backslash inside a quoted element (Crystal shows `["q\"t"]`).
 - **Not narrowed:** an `iso` or `trn` optional (matching aliases it; `consume` it first), and narrowing by type (`is_a?`): use `case x when s : String`.
 
 ### Messages
@@ -564,5 +565,4 @@ Macros (`getter`, `property`, `record`), methods inside an `enum`, calls with ar
 - In a `case`, a tuple pattern `{a, b}` compares against existing values; binding is written `{a : String, b : UInt32}`.
 - A continuation line inside parentheses may not start with an operator; end the previous line with it instead.
 - A field used as a receiver, `@items.push(next_item)`, is read after the arguments (see *Order of evaluation*), so an argument that reassigns that field changes which object the call reaches. Binding the field would break an `iso` field, which cannot be aliased.
-- An `Array` cannot be interpolated (Pony's has no `string`).
 - `def pop` and `def pop!` both become `pop`; `def empty?` and `def is_empty` both become `is_empty`. Defining both is an error from `ponyc`.
