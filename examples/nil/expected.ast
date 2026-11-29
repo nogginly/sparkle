@@ -442,7 +442,14 @@
                                     (nominal x (id I64) x val x)
                                   )
                                   x
-                                  (seq (reference (id spk_n9_s)))
+                                  (seq
+                                    (call
+                                      (. (reference (id spk_n9_s)) (id string))
+                                      x
+                                      x
+                                      x
+                                    )
+                                  )
                                 )
                               )
                               (seq:scope "nil")
@@ -469,7 +476,17 @@
                                     (nominal x (id I64) x val x)
                                   )
                                   x
-                                  (seq (reference (id spk_n10_s)))
+                                  (seq
+                                    (call
+                                      (.
+                                        (reference (id spk_n10_s))
+                                        (id string)
+                                      )
+                                      x
+                                      x
+                                      x
+                                    )
+                                  )
                                 )
                               )
                               (seq:scope "nil")
