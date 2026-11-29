@@ -1,0 +1,1166 @@
+(module:scope
+  (file:scope
+    (use x "spk_prelude" x)
+    (use x "collections" x)
+    (actor:scope
+      (id Main)
+      x
+      x
+      x
+      (members
+        (new:scope
+          x
+          (id create)
+          x
+          (params (param (id env) (nominal x (id Env) x x x) x))
+          x
+          x
+          x
+          (seq
+            (=
+              (var
+                (id xs)
+                (nominal
+                  x
+                  (id Array)
+                  (typeargs (nominal x (id I32) x x x))
+                  x
+                  x
+                )
+              )
+              (array x (seq 1 ; 2))
+            )
+            (= (var (id ss) x) (array x (seq "a" ; "b")))
+            (=
+              (var
+                (id ns)
+                (nominal
+                  x
+                  (id Array)
+                  (typeargs
+                    (uniontype
+                      (nominal x (id I32) x x x)
+                      (nominal x (id None) x x x)
+                    )
+                  )
+                  x
+                  x
+                )
+              )
+              (array x (seq 1 ; (reference (id None))))
+            )
+            (=
+              (var
+                (id nest)
+                (nominal
+                  x
+                  (id Array)
+                  (typeargs
+                    (nominal
+                      x
+                      (id Array)
+                      (typeargs (nominal x (id I32) x x x))
+                      x
+                      x
+                    )
+                  )
+                  x
+                  x
+                )
+              )
+              (array x (seq (array x (seq 1)) ; (array x (seq 2 ; 3))))
+            )
+            (=
+              (var (id h) x)
+              (call
+                (.>
+                  (call
+                    (.
+                      (qualify
+                        (reference (id Map))
+                        (typeargs
+                          (nominal x (id String) x val x)
+                          (nominal x (id I32) x val x)
+                        )
+                      )
+                      (id create)
+                    )
+                    x
+                    x
+                    x
+                  )
+                  (id update)
+                )
+                (positionalargs (seq "a") (seq 1))
+                x
+                x
+              )
+            )
+            (=
+              (var
+                (id t)
+                (tupletype
+                  (nominal x (id I32) x x x)
+                  (nominal x (id String) x x x)
+                )
+              )
+              (tuple (seq 1) (seq "x"))
+            )
+            (=
+              (var (id e) x)
+              (call
+                (.
+                  (qualify
+                    (reference (id Array))
+                    (typeargs (nominal x (id I32) x x x))
+                  )
+                  (id create)
+                )
+                x
+                x
+                x
+              )
+            )
+            (=
+              (var (id eh) x)
+              (call
+                (.
+                  (qualify
+                    (reference (id Map))
+                    (typeargs
+                      (nominal x (id String) x x x)
+                      (nominal x (id I32) x x x)
+                    )
+                  )
+                  (id create)
+                )
+                x
+                x
+                x
+              )
+            )
+            (=
+              (var
+                (id o)
+                (uniontype
+                  (nominal
+                    x
+                    (id Array)
+                    (typeargs (nominal x (id I32) x x x))
+                    x
+                    x
+                  )
+                  (nominal x (id None) x x x)
+                )
+              )
+              (reference (id None))
+            )
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs
+                (seq
+                  (seq
+                    (=
+                      (let (id spk_s12_25) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (= (var (id spk_n1_value) x) (reference (id xs)))
+                              (= (var (id spk_n2_text) x) "[")
+                              (for
+                                (tuple
+                                  (seq (let (id spk_n4_i) x))
+                                  (seq (let (id spk_n3_e) x))
+                                )
+                                (seq
+                                  (call
+                                    (.
+                                      (reference (id spk_n1_value))
+                                      (id pairs)
+                                    )
+                                    x
+                                    x
+                                    x
+                                  )
+                                )
+                                (seq
+                                  (if:scope
+                                    (seq (> (reference (id spk_n4_i)) 0 x))
+                                    (seq:scope
+                                      (=
+                                        (reference (id spk_n2_text))
+                                        (+
+                                          (reference (id spk_n2_text))
+                                          ", "
+                                          x
+                                        )
+                                      )
+                                    )
+                                    x
+                                  )
+                                  (=
+                                    (reference (id spk_n2_text))
+                                    (+
+                                      (reference (id spk_n2_text))
+                                      (call
+                                        (.
+                                          (reference (id spk_n3_e))
+                                          (id string)
+                                        )
+                                        x
+                                        x
+                                        x
+                                      )
+                                      x
+                                    )
+                                  )
+                                )
+                                x
+                              )
+                              (=
+                                (reference (id spk_n2_text))
+                                (+ (reference (id spk_n2_text)) "]" x)
+                              )
+                              (reference (id spk_n2_text))
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s12_31) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (= (var (id spk_n5_value) x) (reference (id ss)))
+                              (= (var (id spk_n6_text) x) "[")
+                              (for
+                                (tuple
+                                  (seq (let (id spk_n8_i) x))
+                                  (seq (let (id spk_n7_e) x))
+                                )
+                                (seq
+                                  (call
+                                    (.
+                                      (reference (id spk_n5_value))
+                                      (id pairs)
+                                    )
+                                    x
+                                    x
+                                    x
+                                  )
+                                )
+                                (seq
+                                  (if:scope
+                                    (seq (> (reference (id spk_n8_i)) 0 x))
+                                    (seq:scope
+                                      (=
+                                        (reference (id spk_n6_text))
+                                        (+
+                                          (reference (id spk_n6_text))
+                                          ", "
+                                          x
+                                        )
+                                      )
+                                    )
+                                    x
+                                  )
+                                  (=
+                                    (reference (id spk_n6_text))
+                                    (+
+                                      (reference (id spk_n6_text))
+                                      (seq
+                                        (+
+                                          (+
+                                            "\""
+                                            (call
+                                              (.
+                                                (reference (id spk_n7_e))
+                                                (id string)
+                                              )
+                                              x
+                                              x
+                                              x
+                                            )
+                                            x
+                                          )
+                                          "\""
+                                          x
+                                        )
+                                      )
+                                      x
+                                    )
+                                  )
+                                )
+                                x
+                              )
+                              (=
+                                (reference (id spk_n6_text))
+                                (+ (reference (id spk_n6_text)) "]" x)
+                              )
+                              (reference (id spk_n6_text))
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s12_37) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (= (var (id spk_n9_value) x) (reference (id ns)))
+                              (= (var (id spk_n10_text) x) "[")
+                              (for
+                                (tuple
+                                  (seq (let (id spk_n12_i) x))
+                                  (seq (let (id spk_n11_e) x))
+                                )
+                                (seq
+                                  (call
+                                    (.
+                                      (reference (id spk_n9_value))
+                                      (id pairs)
+                                    )
+                                    x
+                                    x
+                                    x
+                                  )
+                                )
+                                (seq
+                                  (if:scope
+                                    (seq (> (reference (id spk_n12_i)) 0 x))
+                                    (seq:scope
+                                      (=
+                                        (reference (id spk_n10_text))
+                                        (+
+                                          (reference (id spk_n10_text))
+                                          ", "
+                                          x
+                                        )
+                                      )
+                                    )
+                                    x
+                                  )
+                                  (=
+                                    (reference (id spk_n10_text))
+                                    (+
+                                      (reference (id spk_n10_text))
+                                      (seq
+                                        (match:scope
+                                          (seq (reference (id spk_n11_e)))
+                                          (cases:scope
+                                            (case:scope
+                                              (let
+                                                (id spk_n13_s)
+                                                (nominal x (id I32) x val x)
+                                              )
+                                              x
+                                              (seq
+                                                (call
+                                                  (.
+                                                    (reference (id spk_n13_s))
+                                                    (id string)
+                                                  )
+                                                  x
+                                                  x
+                                                  x
+                                                )
+                                              )
+                                            )
+                                          )
+                                          (seq:scope "nil")
+                                        )
+                                      )
+                                      x
+                                    )
+                                  )
+                                )
+                                x
+                              )
+                              (=
+                                (reference (id spk_n10_text))
+                                (+ (reference (id spk_n10_text)) "]" x)
+                              )
+                              (reference (id spk_n10_text))
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s12_43) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (=
+                                (var (id spk_n14_value) x)
+                                (reference (id nest))
+                              )
+                              (= (var (id spk_n15_text) x) "[")
+                              (for
+                                (tuple
+                                  (seq (let (id spk_n17_i) x))
+                                  (seq (let (id spk_n16_e) x))
+                                )
+                                (seq
+                                  (call
+                                    (.
+                                      (reference (id spk_n14_value))
+                                      (id pairs)
+                                    )
+                                    x
+                                    x
+                                    x
+                                  )
+                                )
+                                (seq
+                                  (if:scope
+                                    (seq (> (reference (id spk_n17_i)) 0 x))
+                                    (seq:scope
+                                      (=
+                                        (reference (id spk_n15_text))
+                                        (+
+                                          (reference (id spk_n15_text))
+                                          ", "
+                                          x
+                                        )
+                                      )
+                                    )
+                                    x
+                                  )
+                                  (=
+                                    (reference (id spk_n15_text))
+                                    (+
+                                      (reference (id spk_n15_text))
+                                      (seq
+                                        (seq:scope
+                                          (=
+                                            (var (id spk_n18_value) x)
+                                            (reference (id spk_n16_e))
+                                          )
+                                          (= (var (id spk_n19_text) x) "[")
+                                          (for
+                                            (tuple
+                                              (seq (let (id spk_n21_i) x))
+                                              (seq (let (id spk_n20_e) x))
+                                            )
+                                            (seq
+                                              (call
+                                                (.
+                                                  (reference
+                                                    (id spk_n18_value)
+                                                  )
+                                                  (id pairs)
+                                                )
+                                                x
+                                                x
+                                                x
+                                              )
+                                            )
+                                            (seq
+                                              (if:scope
+                                                (seq
+                                                  (>
+                                                    (reference (id spk_n21_i))
+                                                    0
+                                                    x
+                                                  )
+                                                )
+                                                (seq:scope
+                                                  (=
+                                                    (reference
+                                                      (id spk_n19_text)
+                                                    )
+                                                    (+
+                                                      (reference
+                                                        (id spk_n19_text)
+                                                      )
+                                                      ", "
+                                                      x
+                                                    )
+                                                  )
+                                                )
+                                                x
+                                              )
+                                              (=
+                                                (reference (id spk_n19_text))
+                                                (+
+                                                  (reference (id spk_n19_text))
+                                                  (call
+                                                    (.
+                                                      (reference
+                                                        (id spk_n20_e)
+                                                      )
+                                                      (id string)
+                                                    )
+                                                    x
+                                                    x
+                                                    x
+                                                  )
+                                                  x
+                                                )
+                                              )
+                                            )
+                                            x
+                                          )
+                                          (=
+                                            (reference (id spk_n19_text))
+                                            (+
+                                              (reference (id spk_n19_text))
+                                              "]"
+                                              x
+                                            )
+                                          )
+                                          (reference (id spk_n19_text))
+                                        )
+                                      )
+                                      x
+                                    )
+                                  )
+                                )
+                                x
+                              )
+                              (=
+                                (reference (id spk_n15_text))
+                                (+ (reference (id spk_n15_text)) "]" x)
+                              )
+                              (reference (id spk_n15_text))
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s12_51) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (= (var (id spk_n22_value) x) (reference (id h)))
+                              (= (var (id spk_n23_text) x) "{")
+                              (= (var (id spk_n24_first) x) true)
+                              (for
+                                (tuple
+                                  (seq (let (id spk_n25_k) x))
+                                  (seq (let (id spk_n26_v) x))
+                                )
+                                (seq
+                                  (call
+                                    (.
+                                      (reference (id spk_n22_value))
+                                      (id pairs)
+                                    )
+                                    x
+                                    x
+                                    x
+                                  )
+                                )
+                                (seq
+                                  (if:scope
+                                    (seq
+                                      (not
+                                        (seq (reference (id spk_n24_first)))
+                                      )
+                                    )
+                                    (seq:scope
+                                      (=
+                                        (reference (id spk_n23_text))
+                                        (+
+                                          (reference (id spk_n23_text))
+                                          ", "
+                                          x
+                                        )
+                                      )
+                                    )
+                                    x
+                                  )
+                                  (= (reference (id spk_n24_first)) false)
+                                  (=
+                                    (reference (id spk_n23_text))
+                                    (+
+                                      (reference (id spk_n23_text))
+                                      (seq
+                                        (+
+                                          (+
+                                            "\""
+                                            (call
+                                              (.
+                                                (reference (id spk_n25_k))
+                                                (id string)
+                                              )
+                                              x
+                                              x
+                                              x
+                                            )
+                                            x
+                                          )
+                                          "\""
+                                          x
+                                        )
+                                      )
+                                      x
+                                    )
+                                  )
+                                  (=
+                                    (reference (id spk_n23_text))
+                                    (+
+                                      (reference (id spk_n23_text))
+                                      " => "
+                                      x
+                                    )
+                                  )
+                                  (=
+                                    (reference (id spk_n23_text))
+                                    (+
+                                      (reference (id spk_n23_text))
+                                      (call
+                                        (.
+                                          (reference (id spk_n26_v))
+                                          (id string)
+                                        )
+                                        x
+                                        x
+                                        x
+                                      )
+                                      x
+                                    )
+                                  )
+                                )
+                                x
+                              )
+                              (=
+                                (reference (id spk_n23_text))
+                                (+ (reference (id spk_n23_text)) "}" x)
+                              )
+                              (reference (id spk_n23_text))
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s12_56) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (= (var (id spk_n27_value) x) (reference (id t)))
+                              (= (var (id spk_n28_text) x) "{")
+                              (=
+                                (reference (id spk_n28_text))
+                                (+
+                                  (reference (id spk_n28_text))
+                                  (call
+                                    (.
+                                      (.
+                                        (reference (id spk_n27_value))
+                                        (id _1)
+                                      )
+                                      (id string)
+                                    )
+                                    x
+                                    x
+                                    x
+                                  )
+                                  x
+                                )
+                              )
+                              (=
+                                (reference (id spk_n28_text))
+                                (+ (reference (id spk_n28_text)) ", " x)
+                              )
+                              (=
+                                (reference (id spk_n28_text))
+                                (+
+                                  (reference (id spk_n28_text))
+                                  (seq
+                                    (+
+                                      (+
+                                        "\""
+                                        (call
+                                          (.
+                                            (.
+                                              (reference (id spk_n27_value))
+                                              (id _2)
+                                            )
+                                            (id string)
+                                          )
+                                          x
+                                          x
+                                          x
+                                        )
+                                        x
+                                      )
+                                      "\""
+                                      x
+                                    )
+                                  )
+                                  x
+                                )
+                              )
+                              (=
+                                (reference (id spk_n28_text))
+                                (+ (reference (id spk_n28_text)) "}" x)
+                              )
+                              (reference (id spk_n28_text))
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s12_61) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (= (var (id spk_n29_value) x) (reference (id e)))
+                              (= (var (id spk_n30_text) x) "[")
+                              (for
+                                (tuple
+                                  (seq (let (id spk_n32_i) x))
+                                  (seq (let (id spk_n31_e) x))
+                                )
+                                (seq
+                                  (call
+                                    (.
+                                      (reference (id spk_n29_value))
+                                      (id pairs)
+                                    )
+                                    x
+                                    x
+                                    x
+                                  )
+                                )
+                                (seq
+                                  (if:scope
+                                    (seq (> (reference (id spk_n32_i)) 0 x))
+                                    (seq:scope
+                                      (=
+                                        (reference (id spk_n30_text))
+                                        (+
+                                          (reference (id spk_n30_text))
+                                          ", "
+                                          x
+                                        )
+                                      )
+                                    )
+                                    x
+                                  )
+                                  (=
+                                    (reference (id spk_n30_text))
+                                    (+
+                                      (reference (id spk_n30_text))
+                                      (call
+                                        (.
+                                          (reference (id spk_n31_e))
+                                          (id string)
+                                        )
+                                        x
+                                        x
+                                        x
+                                      )
+                                      x
+                                    )
+                                  )
+                                )
+                                x
+                              )
+                              (=
+                                (reference (id spk_n30_text))
+                                (+ (reference (id spk_n30_text)) "]" x)
+                              )
+                              (reference (id spk_n30_text))
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s12_66) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (=
+                                (var (id spk_n33_value) x)
+                                (reference (id eh))
+                              )
+                              (= (var (id spk_n34_text) x) "{")
+                              (= (var (id spk_n35_first) x) true)
+                              (for
+                                (tuple
+                                  (seq (let (id spk_n36_k) x))
+                                  (seq (let (id spk_n37_v) x))
+                                )
+                                (seq
+                                  (call
+                                    (.
+                                      (reference (id spk_n33_value))
+                                      (id pairs)
+                                    )
+                                    x
+                                    x
+                                    x
+                                  )
+                                )
+                                (seq
+                                  (if:scope
+                                    (seq
+                                      (not
+                                        (seq (reference (id spk_n35_first)))
+                                      )
+                                    )
+                                    (seq:scope
+                                      (=
+                                        (reference (id spk_n34_text))
+                                        (+
+                                          (reference (id spk_n34_text))
+                                          ", "
+                                          x
+                                        )
+                                      )
+                                    )
+                                    x
+                                  )
+                                  (= (reference (id spk_n35_first)) false)
+                                  (=
+                                    (reference (id spk_n34_text))
+                                    (+
+                                      (reference (id spk_n34_text))
+                                      (seq
+                                        (+
+                                          (+
+                                            "\""
+                                            (call
+                                              (.
+                                                (reference (id spk_n36_k))
+                                                (id string)
+                                              )
+                                              x
+                                              x
+                                              x
+                                            )
+                                            x
+                                          )
+                                          "\""
+                                          x
+                                        )
+                                      )
+                                      x
+                                    )
+                                  )
+                                  (=
+                                    (reference (id spk_n34_text))
+                                    (+
+                                      (reference (id spk_n34_text))
+                                      " => "
+                                      x
+                                    )
+                                  )
+                                  (=
+                                    (reference (id spk_n34_text))
+                                    (+
+                                      (reference (id spk_n34_text))
+                                      (call
+                                        (.
+                                          (reference (id spk_n37_v))
+                                          (id string)
+                                        )
+                                        x
+                                        x
+                                        x
+                                      )
+                                      x
+                                    )
+                                  )
+                                )
+                                x
+                              )
+                              (=
+                                (reference (id spk_n34_text))
+                                (+ (reference (id spk_n34_text)) "}" x)
+                              )
+                              (reference (id spk_n34_text))
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (+
+                      (+
+                        (+
+                          (+
+                            (+
+                              (+
+                                (+
+                                  (+
+                                    (+
+                                      (+
+                                        (+
+                                          (+
+                                            (+
+                                              (+
+                                                (+
+                                                  (+
+                                                    (reference (id spk_s12_25))
+                                                    " "
+                                                    x
+                                                  )
+                                                  (reference (id spk_s12_31))
+                                                  x
+                                                )
+                                                " "
+                                                x
+                                              )
+                                              (reference (id spk_s12_37))
+                                              x
+                                            )
+                                            " "
+                                            x
+                                          )
+                                          (reference (id spk_s12_43))
+                                          x
+                                        )
+                                        " "
+                                        x
+                                      )
+                                      (reference (id spk_s12_51))
+                                      x
+                                    )
+                                    " "
+                                    x
+                                  )
+                                  (reference (id spk_s12_56))
+                                  x
+                                )
+                                " "
+                                x
+                              )
+                              (reference (id spk_s12_61))
+                              x
+                            )
+                            " "
+                            x
+                          )
+                          (reference (id spk_s12_66))
+                          x
+                        )
+                        " "
+                        x
+                      )
+                      (call
+                        (.
+                          (seq
+                            (match:scope
+                              (seq (reference (id o)))
+                              (cases:scope
+                                (case:scope
+                                  (let
+                                    (id spk_n38_s)
+                                    (nominal
+                                      x
+                                      (id Array)
+                                      (typeargs (nominal x (id I32) x val x))
+                                      ref
+                                      x
+                                    )
+                                  )
+                                  x
+                                  (seq
+                                    (seq:scope
+                                      (=
+                                        (var (id spk_n39_value) x)
+                                        (reference (id spk_n38_s))
+                                      )
+                                      (= (var (id spk_n40_text) x) "[")
+                                      (for
+                                        (tuple
+                                          (seq (let (id spk_n42_i) x))
+                                          (seq (let (id spk_n41_e) x))
+                                        )
+                                        (seq
+                                          (call
+                                            (.
+                                              (reference (id spk_n39_value))
+                                              (id pairs)
+                                            )
+                                            x
+                                            x
+                                            x
+                                          )
+                                        )
+                                        (seq
+                                          (if:scope
+                                            (seq
+                                              (>
+                                                (reference (id spk_n42_i))
+                                                0
+                                                x
+                                              )
+                                            )
+                                            (seq:scope
+                                              (=
+                                                (reference (id spk_n40_text))
+                                                (+
+                                                  (reference (id spk_n40_text))
+                                                  ", "
+                                                  x
+                                                )
+                                              )
+                                            )
+                                            x
+                                          )
+                                          (=
+                                            (reference (id spk_n40_text))
+                                            (+
+                                              (reference (id spk_n40_text))
+                                              (call
+                                                (.
+                                                  (reference (id spk_n41_e))
+                                                  (id string)
+                                                )
+                                                x
+                                                x
+                                                x
+                                              )
+                                              x
+                                            )
+                                          )
+                                        )
+                                        x
+                                      )
+                                      (=
+                                        (reference (id spk_n40_text))
+                                        (+
+                                          (reference (id spk_n40_text))
+                                          "]"
+                                          x
+                                        )
+                                      )
+                                      (reference (id spk_n40_text))
+                                    )
+                                  )
+                                )
+                              )
+                              (seq:scope "nil")
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                      x
+                    )
+                  )
+                )
+              )
+              x
+              x
+            )
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs
+                (seq
+                  (seq:scope
+                    (= (var (id spk_n43_value) x) (reference (id xs)))
+                    (= (var (id spk_n44_text) x) "[")
+                    (for
+                      (tuple
+                        (seq (let (id spk_n46_i) x))
+                        (seq (let (id spk_n45_e) x))
+                      )
+                      (seq
+                        (call
+                          (. (reference (id spk_n43_value)) (id pairs))
+                          x
+                          x
+                          x
+                        )
+                      )
+                      (seq
+                        (if:scope
+                          (seq (> (reference (id spk_n46_i)) 0 x))
+                          (seq:scope
+                            (=
+                              (reference (id spk_n44_text))
+                              (+ (reference (id spk_n44_text)) ", " x)
+                            )
+                          )
+                          x
+                        )
+                        (=
+                          (reference (id spk_n44_text))
+                          (+
+                            (reference (id spk_n44_text))
+                            (call
+                              (. (reference (id spk_n45_e)) (id string))
+                              x
+                              x
+                              x
+                            )
+                            x
+                          )
+                        )
+                      )
+                      x
+                    )
+                    (=
+                      (reference (id spk_n44_text))
+                      (+ (reference (id spk_n44_text)) "]" x)
+                    )
+                    (reference (id spk_n44_text))
+                  )
+                )
+              )
+              x
+              x
+            )
+          )
+          x
+        )
+      )
+      x
+      x
+    )
+  )
+)

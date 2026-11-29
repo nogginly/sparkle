@@ -46,7 +46,7 @@ Sparkle translates before it knows types. These follow, each with its way out.
 
 | Gap | Instead |
 |---|---|
-| `"#{xs}"` on an `Array` fails: Pony's `Array` has no `string` | `xs.join(", ")` |
+| A quote or backslash inside a `String` element is not escaped when printed: `["a\"b"]` prints as `["a"b"]` | none |
 | Assigning a narrowed local ends its narrowing: after `if x` and `x = 10`, `x` is still optional | Write a new name: `y = 10` |
 | `if @field` does not narrow: a call could change the field | `if v = @field`, then use `v` |
 | An `iso` or `trn` optional does not narrow | `consume` it into a `val` or `ref` first |

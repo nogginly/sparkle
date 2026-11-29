@@ -89,6 +89,23 @@ alan 41
 - `each { |k, v| }`, `select { |k, v| }` and `reject { |k, v| }`; the last two return a hash.
 - `map`, `count`, `any?` and the rest of the table above work on the `{k, v}` pairs.
 
+## Printing
+
+`"#{x}"` and `x.string` print an `Array`, a `Hash` and a tuple as Crystal does: `String` elements are quoted, `nil` prints `nil`, and collections nest.
+
+```crystal
+xs = [1, 2]
+names = ["a", "b"]
+maybe : Array(Int32?) = [1, nil]
+ages = {"ada" => 36}
+pair = {1, "x"}
+env.out <~ print("#{xs} #{names} #{maybe} #{ages} #{pair}")
+```
+
+```text
+[1, 2] ["a", "b"] [1, nil] {"ada" => 36} {1, "x"}
+```
+
 ## Empty arrays
 
 `min?`, `max?`, `first?`, `find` and `index` return `nil` when there is nothing to return. Test with `nil?`:
