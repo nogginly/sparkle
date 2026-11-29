@@ -1,0 +1,55 @@
+# Savina counting: one actor sends N increments to a counter, then asks for the total.
+
+actor Counter
+  @count : UInt64 = 0
+
+  def self.new
+  end
+
+  on increment
+    @count += 1
+  end
+
+  on retrieve(sender : Producer)
+    sender <~ result(@count)
+  end
+end
+
+actor Producer
+  @env : Env
+  @n : UInt64
+
+  def self.new(env : Env, n : UInt64)
+    @env = env
+    @n = n
+  end
+
+  on start(counter : Counter)
+    @n.usize.times do |i|
+      counter <~ increment
+    end
+    counter <~ retrieve(self)
+  end
+
+  on result(count : UInt64)
+    verdict = count == @n ? "ok" : "wrong"
+    @env.out <~ print("count: #{count} #{verdict}")
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    n = size(env, 100_000)
+    Producer.new(env, n) <~ start(Counter.new)
+  end
+
+  def size(env : Env, fallback : UInt64) : UInt64
+    arg = env.args[1]?
+    return fallback unless arg
+    begin
+      arg.u64!
+    rescue
+      fallback
+    end
+  end
+end

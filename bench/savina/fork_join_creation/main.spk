@@ -1,0 +1,50 @@
+# Savina fork-join actor creation: N actors, created, each given one message, each reporting back.
+
+actor Worker
+  @sink : Sink
+
+  def self.new(sink : Sink)
+    @sink = sink
+  end
+
+  on work(theta : Float64)
+    s = theta.sin
+    @sink <~ finished(s * s)
+  end
+end
+
+actor Sink
+  @env : Env
+  @expected : USize
+  @done : USize = 0
+
+  def self.new(env : Env, expected : USize)
+    @env = env
+    @expected = expected
+  end
+
+  on finished(result : Float64)
+    @done += 1
+    @env.out <~ print("actors: #{@done}") if @done == @expected
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    n = size(env, 1, 10_000)
+    sink = Sink.new(env, n)
+    n.times do |i|
+      Worker.new(sink) <~ work(37.2)
+    end
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end
