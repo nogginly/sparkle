@@ -1,6 +1,6 @@
 # Savina in Sparkle: a plan
 
-The Savina actor benchmarks, written in Sparkle, to find what the language lacks and to show whether it is credible for actor programs. Savina is a published suite (Imam and Sarkar, AGERE! 2014) of small actor programs, each defined by its message protocol. It is implemented in Akka, Erlang, Scala and others, so results can be compared. The decisions at the end are proposed; none is settled.
+The Savina actor benchmarks, written in Sparkle, to find what the language lacks and to show whether it is credible for actor programs. Savina is a published suite (Imam and Sarkar, AGERE! 2014) of small actor programs, each defined by its message protocol. It is implemented in Akka, Erlang, Scala and others, so results can be compared. The decisions are settled; they are listed at the end.
 
 One fact was checked first. Ping-pong, written in plain Sparkle with `on` handlers and `<~`, compiled and ran first time: 100,000 round trips. In a release build it took 1.28 s on the default number of scheduler threads, and 0.07 s with `--ponymaxthreads=1`. Ping-pong is a chain with nothing to run in parallel, so extra threads only add stealing and wake-ups. Measurements must fix the thread count and report it.
 
@@ -11,11 +11,10 @@ flowchart TD
     B["One benchmark"] --> W["Write it in Sparkle,<br/>from Savina's description"]
     W --> C{{"Compiles and gives<br/>the expected result?"}}
     C -- no --> N["Log the friction in NOTES.md:<br/>missing feature, poor error, capabilities"]
-    N --> F{{"Worth fixing in the<br/>language now?"}}
-    F -- yes --> L["Fix it: spec first,<br/>as for any language change"]
-    L --> W
-    F -- no --> K["Write it another way;<br/>the note stays"]
+    N --> F{{"Clearly something the<br/>language will not change?"}}
+    F -- yes --> K["Write it another way;<br/>the note stays"]
     K --> C
+    F -- no --> R["Stop and review it with the user;<br/>decide case by case"]
     C -- yes --> T["A test at small size,<br/>a timing at full size"]
 ```
 
@@ -72,11 +71,13 @@ Each line names the benchmark and the line of code, and ends with what was done:
 
 ## Comparing with Pony
 
-Hand-written Pony versions show what Sparkle's translation costs, as opposed to what Pony costs. Proposed: three, one per batch, chosen to stress different things:
+Hand-written Pony versions show what Sparkle's translation costs, as opposed to what Pony costs. Both versions are compiled and run, at the same sizes and thread counts, by `run.sh`. Where Sparkle is slower, the two are compared line by line, the hand-written Pony against Sparkle's lowered tree (`sparkle translate`), to name what Sparkle adds: a contract wrapper, a binding for left-to-right order, a copy made by inlining, an accessor for a field, a string built for interpolation. Each such cost is a `perf` line in the log. One version per batch to start, chosen to stress different things:
 
 - ping-pong, for message posting;
 - bank transaction, for a protocol with contracts, timed with contracts on and with `--release`;
 - trapezoid, for numbers and splitting work.
+
+More are added where batch 3's heavier benchmarks show a gap worth explaining.
 
 ## Credit and licence
 
@@ -84,8 +85,8 @@ Each benchmark is written from Savina's published description, not translated fr
 
 ## Decisions
 
-1. **Location**: `bench/savina/`, inside the language's repository, so the benchmarks are its tests too. **Decision for you.**
-2. **Batch 1 first, then a review** with the user before batch 2. **Decision for you.**
-3. **Hand-written Pony versions**: the three above. **Decision for you.**
-4. **Who writes them.** The benchmarks are the user's evidence about the language, so the main session writes each benchmark and keeps the log. The `implementer` writes the scaffolding (`run.sh`, the README table, the test wiring) and the Pony versions. **Decision for you.**
-5. **What a failure costs.** A benchmark that needs a missing feature is logged and written another way, unless the same gap blocks two benchmarks or more; then the feature is designed and built first. **Decision for you.**
+1. **Location**: `bench/savina/`, inside the language's repository, so the benchmarks are its tests too.
+2. **Batch 1 first, then a review** with the user before batch 2.
+3. **Hand-written Pony versions**: the three above, compiled, run and compared line by line where Sparkle is slower; more for batch 3 where a gap is worth explaining.
+4. **Who writes them.** The benchmarks are the user's evidence about the language, so the main session writes each benchmark and keeps the log. The `implementer` writes the scaffolding (`run.sh`, the README table, the test wiring) and the Pony versions.
+5. **What a failure costs.** A benchmark that does not work is logged and stopped, and reviewed with the user, who decides case by case. Only something the language clearly will not change is written around at once, and the note stays.
