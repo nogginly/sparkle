@@ -24,12 +24,16 @@ bench/savina/run.sh ping_pong big
 
 ## Benchmarks
 
-| Benchmark | Stresses | Status | 1 thread | All threads |
+Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes as in `run.sh`. The hand-written Pony ping-pong took 0.60 s (1.27 s) on one thread and 59.3 s (22.4 s) on four.
+
+| Benchmark | Stresses | Status | 1 thread: CPU (wall) | 4 threads: CPU (wall) |
 |---|---|---|---|---|
-| [ping_pong](ping_pong/README.md) | the cost of one message, with no parallelism | works | — | — |
-| [counting](counting/README.md) | mailbox throughput and message order | works | — | — |
-| [thread_ring](thread_ring/README.md) | hand-offs between many actors, causal order | works | — | — |
-| [fork_join_throughput](fork_join_throughput/README.md) | many messages in flight, one sender to many receivers | works | — | — |
-| [fork_join_creation](fork_join_creation/README.md) | creating and collecting actors, many-to-one | works | — | — |
-| [chameneos](chameneos/README.md) | contention on one actor, pairing through a third party | works | — | — |
-| [big](big/README.md) | many-to-many messaging, sharing a `val` list of actors | works | — | — |
+| [ping_pong](ping_pong/README.md) | the cost of one message, with no parallelism | works | 0.59 s (1.27 s) | 40.1 s (17.3 s) |
+| [counting](counting/README.md) | mailbox throughput and message order | works | 0.71 s (1.28 s) | 2.40 s (1.91 s) |
+| [thread_ring](thread_ring/README.md) | hand-offs between many actors, causal order | works | 0.71 s (1.27 s) | 156 s (79.4 s) |
+| [fork_join_throughput](fork_join_throughput/README.md) | many messages in flight, one sender to many receivers | works | 0.97 s (1.27 s) | 1.24 s (1.27 s) |
+| [fork_join_creation](fork_join_creation/README.md) | creating and collecting actors, many-to-one | works | 0.92 s (1.28 s) | 4.01 s (1.92 s) |
+| [chameneos](chameneos/README.md) | contention on one actor, pairing through a third party | works | 0.69 s (1.27 s) | 10.9 s (3.84 s) |
+| [big](big/README.md) | many-to-many messaging, sharing a `val` list of actors | works | 0.51 s (0.64 s) | 0.90 s (0.32 s) |
+
+On four threads, the benchmarks that are a single chain of messages (ping-pong, thread ring, chameneos) use many times the CPU they need on one: Pony's scheduler threads look for work to steal that does not exist. The hand-written Pony does the same, so it is the runtime's behaviour, not Sparkle's. The benchmarks with work to share (big, fork-join throughput) gain from the threads or hold steady.

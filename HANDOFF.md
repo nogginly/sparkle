@@ -29,7 +29,7 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 ## What's next
 
 1. The user reviews #50 and `savina-batch1`, and goes through `bench/savina/NOTES.md`, deciding each entry.
-2. The `perf` lead: Sparkle's ping-pong uses about 15% more CPU than the Pony twin with the same generated code; compare build options with `ponyc`'s.
+2. Timings: on the best of five runs, Sparkle's ping-pong and the Pony twin are level; chain-shaped benchmarks burn CPU on four threads in both (Pony's scheduler).
 3. Batch 2 (concurrency), with a Pony twin for bank transaction.
 4. A TCP echo spike, before the user writes the mini Redis or chat server from outside the repository.
 
