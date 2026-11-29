@@ -1,0 +1,67 @@
+# Crystal's `Hash` methods on Pony's `HashMap`, the class behind `Map`,
+# which `Hash(K, V)` names. Every method is inline-only. A hash is unordered.
+
+class HashMap(K, V, H)
+  include Enumerable({K, V})
+
+  # Yields each entry as a `{key, value}` pair.
+  def each(&block : {K, V} -> Nil)
+    # Pony's `pairs` gives `(key, value)`; `each_with_index` binds it as `|value, key|`.
+    each_with_index do |value, key|
+      yield({key, value})
+    end
+  end
+
+  def fetch(key : K, default : V) : V
+    get_or_else(key, default)
+  end
+
+  def has_key?(key : K) : Bool
+    contains(key)
+  end
+
+  def empty? : Bool
+    size == 0
+  end
+
+  # The value removed with `key`, or `nil` when there was none.
+  def ref delete(key : K) : V?
+    begin
+      remove!(key)._2
+    rescue
+      nil
+    end
+  end
+
+  def keys : Array(K)
+    result = [] of K
+    each_with_index do |value, key|
+      result << key
+    end
+    result
+  end
+
+  def values : Array(V)
+    result = [] of V
+    each_with_index do |value, key|
+      result << value
+    end
+    result
+  end
+
+  def select(&block : K, V -> Bool) : HashMap(K, V, H)
+    result = HashMap(K, V, H).new
+    each_with_index do |value, key|
+      result[key] = value if yield key, value
+    end
+    result
+  end
+
+  def reject(&block : K, V -> Bool) : HashMap(K, V, H)
+    result = HashMap(K, V, H).new
+    each_with_index do |value, key|
+      result[key] = value unless yield key, value
+    end
+    result
+  end
+end

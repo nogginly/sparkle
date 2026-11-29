@@ -707,11 +707,15 @@ module Sparkle
       end
       expect_op("]")
       bang = false
+      nilable = false
       if tok.op?("!") && !tok.space_before?
         advance
         bang = true
+      elsif tok.op?("?") && !tok.space_before?
+        advance
+        nilable = true
       end
-      Index.new(e.line, e.col, e, args, bang)
+      Index.new(e.line, e.col, e, args, bang, nilable)
     end
 
     private def callish?(e : Expr) : Bool
@@ -911,20 +915,58 @@ module Sparkle
         error("an empty array literal needs 'of Type'", t) if elems.empty? && of_type.nil?
         ArrayLit.new(t.line, t.col, elems, of_type)
       when "{"
-        advance
-        skip_nl
-        items = [] of Expr
-        loop do
-          items << parse_expr
-          skip_nl
-          break unless accept_op(",")
-          skip_nl
-        end
-        expect_op("}")
-        TupleLit.new(t.line, t.col, items)
+        parse_brace(t)
       else
         error("unexpected #{t}")
       end
+    end
+
+    # A tuple, `{a, b}`, or a hash, `{k => v, …}` or `{} of K => V`.
+    private def parse_brace(t : Token) : Expr
+      advance
+      skip_nl
+      if accept_op("}")
+        key_type, value_type = parse_hash_types || error("an empty hash literal needs 'of K => V'", t)
+        return HashLit.new(t.line, t.col, [] of Expr, [] of Expr, key_type, value_type)
+      end
+      first = parse_expr
+      skip_nl
+      return parse_hash(t, first) if accept_op("=>")
+      items = [first] of Expr
+      while accept_op(",")
+        skip_nl
+        items << parse_expr
+        skip_nl
+      end
+      expect_op("}")
+      TupleLit.new(t.line, t.col, items)
+    end
+
+    private def parse_hash(t : Token, first : Expr) : HashLit
+      skip_nl
+      keys = [first] of Expr
+      values = [parse_expr] of Expr
+      skip_nl
+      while accept_op(",")
+        skip_nl
+        break if tok.op?("}")
+        keys << parse_expr
+        skip_nl
+        expect_op("=>")
+        skip_nl
+        values << parse_expr
+        skip_nl
+      end
+      expect_op("}")
+      key_type, value_type = parse_hash_types || {nil, nil}
+      HashLit.new(t.line, t.col, keys, values, key_type, value_type)
+    end
+
+    private def parse_hash_types : {TypeNode, TypeNode}?
+      return unless accept_kw("of")
+      key_type = parse_type
+      expect_op("=>")
+      {key_type, parse_type}
     end
 
     private def parse_keyword : Expr
