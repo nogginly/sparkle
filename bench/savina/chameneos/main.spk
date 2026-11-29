@@ -1,0 +1,108 @@
+# Savina chameneos: creatures meet in pairs at a mall, and each takes on the
+# complement of the two colours, until the mall has hosted M meetings.
+
+enum Colour
+  Red
+  Yellow
+  Blue
+end
+
+primitive Colours
+  def complement(a : Colour, b : Colour) : Colour
+    return a if a == b
+    case a in
+    when Colour::Red
+      b == Colour::Yellow ? Colour::Blue : Colour::Yellow
+    when Colour::Yellow
+      b == Colour::Red ? Colour::Blue : Colour::Red
+    when Colour::Blue
+      b == Colour::Red ? Colour::Yellow : Colour::Red
+    end
+  end
+end
+
+actor Chameneo
+  @mall : Mall
+  @colour : Colour
+  @meetings : USize = 0
+
+  def self.new(mall : Mall, colour : Colour)
+    @mall = mall
+    @colour = colour
+  end
+
+  on start
+    @mall <~ meet(self, @colour)
+  end
+
+  on meet_with(other : Chameneo, colour : Colour)
+    @colour = Colours.complement(@colour, colour)
+    @meetings += 1
+    other <~ changed(@colour)
+    @mall <~ meet(self, @colour)
+  end
+
+  on changed(colour : Colour)
+    @colour = colour
+    @meetings += 1
+    @mall <~ meet(self, @colour)
+  end
+
+  on stop
+    @mall <~ retired(@meetings)
+  end
+end
+
+actor Mall
+  @env : Env
+  @left : USize
+  @creatures : USize
+  @retired : USize = 0
+  @total : USize = 0
+  @waiting : Chameneo? = nil
+
+  def self.new(env : Env, meetings : USize, creatures : USize)
+    @env = env
+    @left = meetings
+    @creatures = creatures
+  end
+
+  on meet(creature : Chameneo, colour : Colour)
+    if @left == 0
+      creature <~ stop
+    elsif first = @waiting
+      @left -= 1
+      first <~ meet_with(creature, colour)
+      @waiting = nil
+    else
+      @waiting = creature
+    end
+  end
+
+  on retired(meetings : USize)
+    @retired += 1
+    @total += meetings
+    @env.out <~ print("meetings: #{@total}") if @retired == @creatures
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    meetings = size(env, 1, 20_000)
+    colours = [Colour::Red, Colour::Yellow, Colour::Blue, Colour::Red, Colour::Yellow]
+    mall = Mall.new(env, meetings, colours.size)
+    colours.each do |colour|
+      Chameneo.new(mall, colour) <~ start
+    end
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end
