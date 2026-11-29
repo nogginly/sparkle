@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Times each Savina benchmark at the paper's full size: best of five runs on
+# one scheduler thread, and best of five on the default thread count. It
+# reports CPU time (user plus system), and wall time beside it: on some
+# virtual machines wall time is coarse, and a Pony program's start and stop
+# alone can take tens of milliseconds.
+# Usage: bench/savina/run.sh [benchmark ...]
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$root"
+
+# Savina's sizes, scaled up so that each run takes about a second of CPU on
+# one thread: at the paper's own sizes the start and stop of the runtime
+# outweigh the work.
+declare -A sizes=(
+  [ping_pong]="4000000"
+  [counting]="20000000"
+  [thread_ring]="100 10000000"
+  [fork_join_throughput]="60 300000"
+  [fork_join_creation]="400000"
+  [chameneos]="2000000"
+  [big]="120 20000"
+)
+order=(ping_pong counting thread_ring fork_join_throughput fork_join_creation chameneos big)
+ponyc=${SPARKLE_PONYC:-$root/.tools/ponyc/bin/ponyc}
+runs=5
+
+# best_time BINARY ARGS...: "cpu wall" for the run with the least CPU time
+# (user plus system, in seconds) over $runs runs.
+best_time() {
+  local best="" best_wall="" t cpu wall i
+  local TIMEFORMAT="%U %S %R"
+  for ((i = 0; i < runs; i++)); do
+    t=$({ time "$@" >/dev/null; } 2>&1)
+    read -r user sys wall <<<"$t"
+    cpu=$(awk -v u="$user" -v s="$sys" 'BEGIN { printf "%.3f", u + s }')
+    if [[ -z $best ]] || awk -v a="$cpu" -v b="$best" 'BEGIN { exit !(a < b) }'; then
+      best=$cpu
+      best_wall=$wall
+    fi
+  done
+  echo "$best $best_wall"
+}
+
+report() {
+  # report LABEL BINARY SIZE...
+  local label=$1 binary=$2
+  shift 2
+  local one_cpu one_wall all_cpu all_wall
+  read -r one_cpu one_wall <<<"$(best_time "$binary" "$@" --ponymaxthreads=1)"
+  read -r all_cpu all_wall <<<"$(best_time "$binary" "$@")"
+  printf '%-22s 1 thread: %s s cpu (%s s wall)  all threads: %s s cpu (%s s wall)\n' "$label" "$one_cpu" "$one_wall" "$all_cpu" "$all_wall"
+}
+
+names=("$@")
+if ((${#names[@]} == 0)); then
+  names=("${order[@]}")
+fi
+
+for name in "${names[@]}"; do
+  if [[ -z ${sizes[$name]:-} ]]; then
+    echo "unknown benchmark: $name" >&2
+    exit 1
+  fi
+  read -r -a args <<<"${sizes[$name]}"
+  dir=bench/savina/$name
+
+  bin/sparkle build "$dir" --release >/dev/null
+  report "$name" ".sparkle/bin/$name" "${args[@]}"
+
+  if [[ -f $dir/pony/main.pony ]]; then
+    mkdir -p ".sparkle/pony"
+    log=$("$ponyc" -b "${name}_pony" -o ".sparkle/pony" "$dir/pony" 2>&1) || {
+      echo "$log" >&2
+      exit 1
+    }
+    report "$name (pony)" ".sparkle/pony/${name}_pony" "${args[@]}"
+  fi
+done

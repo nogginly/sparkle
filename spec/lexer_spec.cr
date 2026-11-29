@@ -12,6 +12,16 @@ describe Lexer do
     toks.count(&.kind.newline?).should eq 2
   end
 
+  it "ends the line after a nilable index a[i]?" do
+    toks = lex("x = a[i]?\nb")
+    toks[toks.index! { |token| token.text == "b" } - 1].kind.should eq Kind::Newline
+  end
+
+  it "continues the line after a ternary ?" do
+    toks = lex("x = c ?\n  1 : 2")
+    toks[toks.index! { |token| token.text == "1" } - 1].kind.should_not eq Kind::Newline
+  end
+
   it "joins a method chain that continues on the next line" do
     lex("a\n  .b\n  .c").count(&.kind.newline?).should eq 1
   end
