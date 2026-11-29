@@ -59,6 +59,36 @@ env.out <~ print("#{xs.reduce(10) { |acc, x| acc + x }}")
 16
 ```
 
+## Hash
+
+`{k => v}` is a `Hash`, Pony's `Map`. It is **unordered**: iteration follows the map's slots, not insertion, so do not rely on the order. `{} of String => Int32` is an empty one.
+
+```crystal
+ages = {"ada" => 36, "alan" => 41}
+ages["grace"] = 85
+if age = ages["alan"]?
+  env.out <~ print("alan #{age}")
+end
+total : Int32 = 0
+ages.each do |name, age|
+  total += age
+end
+env.out <~ print("#{ages.size} #{total} #{ages.fetch("bob", 0)} #{ages.has_key?("ada")}")
+```
+
+```text
+alan 41
+3 162 0 true
+```
+
+- `h[k]!` is the value, or a failure the caller handles; `h[k]?` is the value or `nil`. A bare `h[k]` is an error.
+- `h[k] = v` sets a key; `size` and `empty?` count.
+- `fetch(k, default)` and `has_key?(k)` look up without failing.
+- `delete(k)` removes a key and returns its value, or `nil`.
+- `keys` and `values` are arrays.
+- `each { |k, v| }`, `select { |k, v| }` and `reject { |k, v| }`; the last two return a hash.
+- `map`, `count`, `any?` and the rest of the table above work on the `{k, v}` pairs.
+
 ## Empty arrays
 
 `min?`, `max?`, `first?`, `find` and `index` return `nil` when there is nothing to return. Test with `nil?`:

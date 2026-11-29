@@ -72,3 +72,5 @@ Proposed order, one change:
 5. Tuple parameters for one yielded value.
 6. The prelude's `HashMap` methods.
 7. An example, the skill page, and `limits.md`.
+
+Built as proposed; the rules as built are in [step1-spec.md](step1-spec.md), *Hash*. Two changes from the plan: a bare `h[k]` keeps `ponyc`'s error, reworded, since the translator cannot tell which lookups can fail; and building it found and fixed four bugs in `yield` inlining and narrowing (block parameters overwrote caller locals of the same name; sites inside a value's statements were missed; a probe's loop was stubbed; narrowing inside a branch did not wait for its condition). The `implementer` wrote the specs, the example and the skill pages.

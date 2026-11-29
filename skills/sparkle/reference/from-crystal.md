@@ -10,7 +10,9 @@ Sparkle reads like Crystal, but it has no type inference across methods and no m
 | `getter name`, `property name`, `record` | Write the method: `def name : String = @name` |
 | `yield` and `&block` | `yield` works in your own methods, which are inlined at each call; `&block` does not exist. On Pony's types, `each`, `each_with_index` and `times` are loops, and other blocks are lambdas |
 | `puts x`, `foo 1, 2` | Parentheses are required when there are arguments. Print with `env.out.print(s)` |
-| `{"a" => 1}`, `:sym` | Not supported: no hashes, no symbols. `Map` and `Set` come from `require "collections"` |
+| `:sym` | Not supported: no symbols. Use strings or an `enum` |
+| `Hash` keeps insertion order | Hash is unordered: iteration follows Pony's `Map`, so sort first when output depends on order |
+| `h[k]` raises `KeyError` for a missing key | `h[k]!` fails, `h[k]?` gives `nil`, and a bare `h[k]` is an error; see [collections](collections.md) |
 | Reopening a class | Not supported |
 | `Foo(T)` generic methods | Only types are generic, not methods |
 | `[1, 2]` is `Array(Int32)` | The same, unless the context asks for another type: `xs : Array(UInt8) = [1, 2]` |

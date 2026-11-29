@@ -8,7 +8,7 @@ What Sparkle does not do, and what to write instead.
 |---|---|
 | `break` in a block whose `yield` value is used, as in `map { \|x\| break … }` | Use `each` with a local, or `find`/`any?`; see [blocks](blocks.md) |
 | Macros: `getter`, `property`, `record` | Write the methods |
-| Hash and symbol literals | `Map` and `Set` from `require "collections"` |
+| Symbol literals | Use strings or an `enum` |
 | `puts "x"`: a call with arguments and no parentheses | `env.out <~ print("x")` |
 | FFI | none |
 | Qualified names: `Geometry::Point`, `use g = "geometry"` | Keep type names distinct across packages |

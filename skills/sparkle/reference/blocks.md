@@ -34,6 +34,8 @@ end
 
 The element comes first, then its index, a `USize`.
 
+- A block that names two or more parameters, given one yielded value, takes it apart as a tuple: `|k, v|` binds `_1` and `_2`. This is how `h.each { |k, v| … }` reads a hash's pairs.
+
 ## `times` and ranges
 
 ```crystal

@@ -239,7 +239,7 @@ A spike has shown it works, on Linux with the unmodified 0.78.2 release: Crystal
 - Methods inside an `enum`, flag enums, and enums with a base type
 - Macros: `getter`, `property`, `record`
 - Calls with arguments but no parentheses (`puts "x"`)
-- Hash and symbol literals
+- Symbol literals
 - FFI
 - `let` and `embed` fields
 - Generic method calls

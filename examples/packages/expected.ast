@@ -81,10 +81,10 @@
                 )
               )
               (seq
-                (= (var (id p) x) (reference (id y1_p)))
+                (= (var (id y2_p) x) (reference (id y1_p)))
                 (=
                   (reference (id total))
-                  (+ (reference (id total)) (reference (id p)) x)
+                  (+ (reference (id total)) (reference (id y2_p)) x)
                 )
               )
               x

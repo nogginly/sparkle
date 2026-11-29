@@ -7,7 +7,7 @@ module Sparkle
     PRIMED   = /'([A-Za-z_][A-Za-z0-9_]*)''/
     LOCATION = /\A(\s*)(.+?):(\d+):(\d+): (.*)\z/
     CARET    = /\A\s*\^\s*\z/
-    INLINED  = /\b(?:y\d+_|spk_n\d+_)(?=[a-z_])/
+    INLINED  = /\b(?:y\d+_|spk_n\d+_)+(?=[a-z_])/
 
     # Re-prints each message of ponyc's `output` in Sparkle terms: Pony types
     # in Sparkle syntax, primed names unprimed, the enum `names` mapped back,
