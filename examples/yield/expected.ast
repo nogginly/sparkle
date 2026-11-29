@@ -68,13 +68,13 @@
           x
           (seq
             (= (var (id n) (nominal x (id USize) x x x)) 0)
-            (= (var (id y3_self) x) this)
+            (= (var (id y5_self) x) this)
             (for
-              (let (id y3_x) x)
+              (let (id y5_x) x)
               (seq
                 (call
                   (.
-                    (call (. (reference (id y3_self)) (id spk_yf_items)) x x x)
+                    (call (. (reference (id y5_self)) (id spk_yf_items)) x x x)
                     (id values)
                   )
                   x
@@ -83,7 +83,7 @@
                 )
               )
               (seq
-                (= (var (id x) x) (reference (id y3_x)))
+                (= (var (id y6_x) x) (reference (id y5_x)))
                 (= (reference (id n)) (+ (reference (id n)) 1 x))
               )
               x
@@ -159,13 +159,13 @@
               x
             )
             (= (var (id joined) x) "")
-            (= (var (id y2_self) x) (reference (id words)))
+            (= (var (id y3_self) x) (reference (id words)))
             (for
-              (let (id y2_x) x)
+              (let (id y3_x) x)
               (seq
                 (call
                   (.
-                    (call (. (reference (id y2_self)) (id spk_yf_items)) x x x)
+                    (call (. (reference (id y3_self)) (id spk_yf_items)) x x x)
                     (id values)
                   )
                   x
@@ -174,10 +174,10 @@
                 )
               )
               (seq
-                (= (var (id w) x) (reference (id y2_x)))
+                (= (var (id y4_w) x) (reference (id y3_x)))
                 (=
                   (reference (id joined))
-                  (+ (reference (id joined)) (reference (id w)) x)
+                  (+ (reference (id joined)) (reference (id y4_w)) x)
                 )
               )
               x
@@ -198,13 +198,13 @@
             )
             (= (var (id twice) x) "")
             (= (var (id y1_self) x) (reference (id words)))
-            (= (var (id y4_self) x) (reference (id y1_self)))
+            (= (var (id y7_self) x) (reference (id y1_self)))
             (for
-              (let (id y4_x) x)
+              (let (id y7_x) x)
               (seq
                 (call
                   (.
-                    (call (. (reference (id y4_self)) (id spk_yf_items)) x x x)
+                    (call (. (reference (id y7_self)) (id spk_yf_items)) x x x)
                     (id values)
                   )
                   x
@@ -213,16 +213,16 @@
                 )
               )
               (seq
-                (= (var (id y1_x) x) (reference (id y4_x)))
-                (= (var (id w) x) (reference (id y1_x)))
+                (= (var (id y8_y1_x) x) (reference (id y7_x)))
+                (= (var (id y2_w) x) (reference (id y8_y1_x)))
                 (=
                   (reference (id twice))
-                  (+ (reference (id twice)) (reference (id w)) x)
+                  (+ (reference (id twice)) (reference (id y2_w)) x)
                 )
-                (= (reference (id w)) (reference (id y1_x)))
+                (= (reference (id y2_w)) (reference (id y8_y1_x)))
                 (=
                   (reference (id twice))
-                  (+ (reference (id twice)) (reference (id w)) x)
+                  (+ (reference (id twice)) (reference (id y2_w)) x)
                 )
               )
               x

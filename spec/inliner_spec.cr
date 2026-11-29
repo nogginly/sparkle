@@ -87,8 +87,8 @@ describe Inliner do
             var total: U32 = 0
             var y1_self = bag
             for y1_x in y1_self.spk_yf_items().values() do
-              var v = y1_x
-              total = total + v
+              var y2_v = y1_x
+              total = total + y2_v
             end
 
         PONY
@@ -237,17 +237,17 @@ describe Inliner do
     end
 
     it "refuses a block with more parameters than yield passes" do
-      code, out = inlined(BAG + <<-SPK)
+      code, out = inlined(BAG.sub("  def each_item", "  def pair_items\n    yield 1, 2\n  end\n\n  def each_item") + <<-SPK)
         actor Main
           def self.new(env : Env)
-            Bag.new.each_item do |v, w|
+            Bag.new.pair_items do |v, w, z|
               v
             end
           end
         end
         SPK
       code.should eq 1
-      out.should contain "the block takes 2 parameters, but `yield` passes 1"
+      out.should contain "the block takes 3 parameters, but `yield` passes 2"
     end
 
     it "reports an error in the copy at the yielding method's line" do

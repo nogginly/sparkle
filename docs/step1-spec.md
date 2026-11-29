@@ -373,7 +373,7 @@ end
 - **Fields.** Pony fields are private to their type, so the copy reads `@items` through a generated method `spk_yf_items`, with the yielding method's capability and the return type `this->` the field's type. It is public, so that a copy in another package can call it; the `spk_` prefix keeps it out of Sparkle code.
 - **Errors** inside the copy are reported at the yielding method's line, with a note giving the call.
 - **Nesting.** A yielding method may call another with a block. Each level is one more type-checking round. A yielding method that reaches itself is an error.
-- **Arguments.** `yield` takes values as a call does, with or without parentheses. A block may name fewer parameters than `yield` passes; the rest are ignored. Naming more is an error.
+- **Arguments.** `yield` takes values as a call does, with or without parentheses. A block may name fewer parameters than `yield` passes; the rest are ignored. A block that names two or more, given one value, takes it apart as a tuple (see *Hash*); naming more than that is an error.
 - **Values.** `yield a` used as a value is the block's last statement, so `total += yield x` sums what the block gives. A call whose value is used becomes a sequence expression whose last statement is the method's.
 - **Jumps.** In the block, outside a loop or block of its own:
   - `next` ends this run of the block; each run is a `repeat … until true`, whose `continue` leaves it. `next v` makes `v` the value of this `yield`.
@@ -408,6 +408,24 @@ end
   - `_SpkContract`, the primitive that contracts use, is added once to a package that has contracts or needs `absurd`. If `absurd` is ever reached, which would be a translator bug, it prints `unreachable code was reached` and exits with status 1.
 - **Not yet**, each an error that says so: `break` in a block whose `yield` value is used, as in `map { |x| break … }`, because it would have to leave the expression around the `yield` part-way through; `next v` where the method does not declare its block's type; and `break v` or `return v` where the call's value is used and the method declares no return type.
 - **Outside a yielding method's block**, `break v` in a `while` gives the loop its value, as in Pony and Crystal, and `next v` is an error: the value would go nowhere.
+
+### Hash
+
+`Hash(K, V)` is Pony's `Map[K, V]` from `collections`, which the translator adds a `use` for (see [hash-design.md](hash-design.md)). It is unordered: iteration follows the map's slots, not insertion.
+
+| Sparkle | Pony | Notes |
+|---|---|---|
+| `{"a" => 1, "b" => 2}` | `Map[String val, I32 val].create().>update("a", 1).>update("b", 2)` | `K` and `V` are the keys' and values' types: a literal's own (`1` is `Int32`), or else read from a type-check round, as narrowing reads a subject's. Several types make a union |
+| `{} of K => V` | `Map[K, V].create()` | an empty literal needs its types, as `[] of T` does |
+| `{k => v} of K => V` | as above, with the types given | |
+| `h[k]!` / `a[i]!` | `h(k)?` | the value, or an error the caller handles |
+| `h[k]?` / `a[i]?` | `try h(k)? else None end` | the value or `nil`, which narrows |
+| `h[k]` / `a[i]`, where the lookup can fail | `h(k)`, which `ponyc` rejects; the message is reworded: "this call can fail: mark it with `!` to handle the failure, as in `h[k]!` or `x.first!`; for a lookup, `h[k]?` gives nil instead" | the error that follows gives the line |
+| `h[k] = v` | `h(k) = v` | `update` |
+
+The prelude reopens Pony's `HashMap(K, V, H)`, the class behind `Map`, with inline-only methods: `each` (one `{K, V}` pair per run), `fetch(k, default)`, `has_key?`, `delete` (the removed value, or `nil`), `keys` and `values` (arrays), `empty?`, `select` and `reject` (hashes), and `include Enumerable({K, V})`. `size` is Pony's own.
+
+A block that names two or more parameters, given one value by `yield`, takes it apart: the parameters are the value's `_1`, `_2` and so on, as Crystal does for a tuple. So `h.each { |k, v| … }` and `h.map { |k, v| … }` work, as does any yielding method that yields a tuple.
 
 ### Inline-only methods on Pony's types (step 4)
 

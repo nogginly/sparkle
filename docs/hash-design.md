@@ -1,6 +1,6 @@
 # Hash: a design proposal
 
-How Crystal's `Hash` comes to Sparkle: its literals, its lookups and its methods, over Pony's `Map`. Decisions 1 to 3 are the user's; 4 and 5 are proposed. Three facts were checked against Pony 0.78.2 first:
+How Crystal's `Hash` comes to Sparkle: its literals, its lookups and its methods, over Pony's `Map`. The decisions are settled; they are listed below. Three facts were checked against Pony 0.78.2 first:
 
 - Each lowering in this note compiles and runs.
 - Pony's `Map` iterates in the order of its hash slots, not insertion order. `b, a, c` inserted came back as `c, a, b`.
@@ -48,12 +48,12 @@ The methods live in the prelude, as for `Array`: `class HashMap(K, V, H)` reopen
 1. **The first set** of methods is as in the table. Agreed.
 2. **Literals now.** Agreed.
 3. **`h[k]!` fails, `h[k]?` is `nil`, and a bare `h[k]` is an error** that names both. Agreed. It is the same rule as `Array`'s `a[i]!`. `Array` gains `a[i]?` and the same error for a bare `a[i]`.
-4. **Order.** **Decision for you.** Crystal's `Hash` keeps insertion order; Pony's `Map` does not.
+4. **Order: (a), Pony's `Map`, unordered.** Crystal's `Hash` keeps insertion order; Pony's `Map` does not.
    - **(a)** Use Pony's `Map` and document that the order is the map's own. It costs nothing and is ready now. The order is the same on every run, since Pony hashes with a fixed key, though a 32-bit build may order differently from a 64-bit one. But `{"b" => 2, "a" => 1}` prints and iterates as the map arranges it.
    - **(b)** Make `Hash` an ordered class in the prelude, keeping a `Map` from key to index beside an `Array` of entries. That gives Crystal's behaviour, at some cost in memory and on `delete`. It also needs a constraint Sparkle cannot write yet: a key type must be `Hashable #read & Equatable[K] #read`.
 
-   Proposed: (a) now, with (b) later if the benchmarks or real code want it, and with output that never depends on the order, sorted where it matters.
-5. **Blocks over pairs.** `Enumerable` yields one value per element. For a hash that value is the tuple `{k, v}`, and a block written `|k, v|` takes it apart, as Crystal does. Proposed rule: when `yield` passes one value and the block names two or more parameters, they bind to the value's `_1`, `_2` and so on. It applies to any yielding method, so `pairs.each { |a, b| … }` works too. Today such a block is an error. Crystal's `Hash#select` and `reject` return a `Hash`, but Enumerable's return an `Array` of pairs. Proposed: the prelude's `HashMap` defines its own `select` and `reject`, returning a `Map`, as in Crystal.
+   Chosen: (a). (b) stays possible if the benchmarks or real code want it; output that depends on the order sorts first.
+5. **Blocks over pairs**, agreed. `Enumerable` yields one value per element. For a hash that value is the tuple `{k, v}`, and a block written `|k, v|` takes it apart, as Crystal does. The rule: when `yield` passes one value and the block names two or more parameters, they bind to the value's `_1`, `_2` and so on. It applies to any yielding method, so `pairs.each { |a, b| … }` works too. Today such a block is an error. Crystal's `Hash#select` and `reject` return a `Hash`, but Enumerable's return an `Array` of pairs. The prelude's `HashMap` defines its own `select` and `reject`, returning a `Map`, as in Crystal.
 
 ## Not covered
 
@@ -72,3 +72,5 @@ Proposed order, one change:
 5. Tuple parameters for one yielded value.
 6. The prelude's `HashMap` methods.
 7. An example, the skill page, and `limits.md`.
+
+Built as proposed; the rules as built are in [step1-spec.md](step1-spec.md), *Hash*. Two changes from the plan: a bare `h[k]` keeps `ponyc`'s error, reworded, since the translator cannot tell which lookups can fail; and building it found and fixed four bugs in `yield` inlining and narrowing (block parameters overwrote caller locals of the same name; sites inside a value's statements were missed; a probe's loop was stubbed; narrowing inside a branch did not wait for its condition). The `implementer` wrote the specs, the example and the skill pages.

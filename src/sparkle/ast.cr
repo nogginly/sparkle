@@ -63,7 +63,8 @@ module Sparkle
   node AmpMethod, Expr, name : String
   node Call, Expr, recv : Expr?, name : String, args : Array(Expr), named : Array(NamedArg), block : Lambda?, parens : Bool, name_line : Int32, name_col : Int32, post : Bool = false
   node FieldRead, Expr, recv : Expr, name : String
-  node Index, Expr, recv : Expr, args : Array(Expr), bang : Bool
+  # `bang` is `a[i]!`, which may fail; `nilable` is `a[i]?`, nil instead.
+  node Index, Expr, recv : Expr, args : Array(Expr), bang : Bool, nilable : Bool = false
   node Assign, Expr, target : Expr, value : Expr, type : TypeNode?
   node OpAssign, Expr, target : Expr, op : String, value : Expr
   node Binary, Expr, op : String, left : Expr, right : Expr
@@ -95,6 +96,8 @@ module Sparkle
   node Recover, Expr, cap : String?, body : Array(Expr)
   node ArrayLit, Expr, elems : Array(Expr), of_type : TypeNode?
   node TupleLit, Expr, items : Array(Expr)
+  # `{k => v, …}`; the types are written (`of K => V`) or found by `Narrowing`.
+  node HashLit, Expr, keys : Array(Expr), values : Array(Expr), key_type : TypeNode?, value_type : TypeNode?
   node RangeLit, Expr, from : Expr, to : Expr, exclusive : Bool
   node AsCast, Expr, expr : Expr, type : TypeNode
   node EnumRef, Expr, enum_name : String, member : String

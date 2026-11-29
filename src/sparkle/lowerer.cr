@@ -334,7 +334,9 @@ module Sparkle
 
     private def named_type(t : NamedType) : Node
       cap = t.cap
-      @tree.nominal(PonyType::TO_PONY[t.name]? || t.name, at(t), t.args.map { |arg| type(arg) }, cap && capability(t, cap), ephemeral(t.eph))
+      name = PonyType::TO_PONY[t.name]? || t.name
+      @collections = true if PonyType::COLLECTIONS.includes?(name)
+      @tree.nominal(name, at(t), t.args.map { |arg| type(arg) }, cap && capability(t, cap), ephemeral(t.eph))
     end
 
     private def ephemeral(eph : String?) : Tk?
@@ -889,6 +891,7 @@ module Sparkle
       when NilLit, BoolLit  then keyword(e)
       when StrLit           then string(e)
       when ArrayLit         then array(e)
+      when HashLit          then hash(e)
       when TupleLit         then tuple(e, e.items)
       when RangeLit         then range(at(e), expr(e.from), expr(e.to), e.exclusive)
       when SelfRef          then @tree.node(Tk::THIS, at(e))
@@ -954,16 +957,39 @@ module Sparkle
     # `recv[args]`, or `recv[args]!` when partial.
     private def index(e : Index) : Node
       args = e.args.map { |arg| @tree.node(Tk::SEQ, at(arg), [expr(arg)]) }
-      partial = e.bang ? @tree.node(Tk::QUESTION, at(e)) : none
-      ordered(e.recv, e.args, receiver(e.recv)) do |recv|
+      partial = e.bang || e.nilable ? @tree.node(Tk::QUESTION, at(e)) : none
+      call = ordered(e.recv, e.args, receiver(e.recv)) do |recv|
         @tree.node(Tk::CALL, at(e), [recv, args.empty? ? none : @tree.node(Tk::POSITIONALARGS, at(e), args), none, partial])
+      end
+      return call unless e.nilable
+      @tree.node(Tk::TRY, at(e), [@tree.node(Tk::SEQ, at(e), [call], scope: true), @tree.node(Tk::SEQ, at(e), [reference("None", at(e))], scope: true), none])
+    end
+
+    # `Map[K, V].create()`, then `.>update(k, v)` for each entry. Until its
+    # types are known, during a type-check round, the entries alone.
+    private def hash(e : HashLit) : Node
+      key_type = e.key_type
+      value_type = e.value_type
+      unless key_type && value_type
+        parts = (e.keys + e.values).map { |part| expr(part) }
+        return @tree.node(Tk::SEQ, at(e), parts + [reference("None", at(e))])
+      end
+      @collections = true
+      map = @tree.node(Tk::QUALIFY, at(e), [reference("Map", at(e)), @tree.node(Tk::TYPEARGS, at(e), [type(key_type), type(value_type)])])
+      built = method_call(e, map, "create")
+      e.keys.zip(e.values).reduce(built) do |acc, (key, value)|
+        chain = @tree.node(Tk::CHAIN, at(key), [acc, id("update", at(key))])
+        args = @tree.node(Tk::POSITIONALARGS, at(key), [@tree.node(Tk::SEQ, at(key), [expr(key)]), @tree.node(Tk::SEQ, at(value), [expr(value)])])
+        @tree.node(Tk::CALL, at(key), [chain, args, none, none])
       end
     end
 
     private def type_ref(e : TypeRef) : Node
       type = e.type
       unsupported(e, "this type") unless type.is_a?(NamedType) && type.cap.nil? && type.eph.nil?
-      name = reference(PonyType::TO_PONY[type.name]? || type.name, at(e))
+      pony_name = PonyType::TO_PONY[type.name]? || type.name
+      @collections = true if PonyType::COLLECTIONS.includes?(pony_name)
+      name = reference(pony_name, at(e))
       return name if type.args.empty?
       args = @tree.node(Tk::TYPEARGS, at(e), type.args.map { |arg| type(arg) })
       @tree.node(Tk::QUALIFY, at(e), [name, args])
@@ -973,8 +999,20 @@ module Sparkle
     # preceded by its probe and keeps its stubbed value.
     private def call(c : Call) : Node
       probe = @probes[{@file, c.name_line, c.name_col}]?
-      return @tree.node(Tk::SEQ, at(c), [expr(probe), unprobed(c)]) if probe
+      return @tree.node(Tk::SEQ, at(c), [unstubbed { expr(probe) }, unprobed(c)]) if probe
       unprobed(c)
+    end
+
+    # The block's result, lowered with no call stubbed: a probe's loop is
+    # Pony's own, never a yielding method's `each`.
+    private def unstubbed(& : -> Node) : Node
+      names = @stub_names
+      @stub_names = Set(String).new
+      begin
+        yield
+      ensure
+        @stub_names = names
+      end
     end
 
     private def unprobed(c : Call) : Node

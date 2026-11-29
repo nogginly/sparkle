@@ -1,6 +1,7 @@
 require "./ast"
 require "./parser"
 require "./pony_type"
+require "./renamer"
 
 module Sparkle
   # Inlines `yield` (spec, *yield*). A method whose body yields is never
@@ -288,7 +289,14 @@ module Sparkle
       name
     end
 
-    private def next_tag : String
+    @splats = 0
+
+    # A fresh number for a tuple taken apart into a block's parameters.
+    protected def next_splat : Int32
+      @splats += 1
+    end
+
+    protected def next_tag : String
       @fresh += 1
       "y#{@fresh}_"
     end
@@ -313,7 +321,10 @@ module Sparkle
       end
     end
 
+    # The sites in value position inside `e`, and in the statement lists of
+    # those values, such as the copy of an inlined call.
     private def value_sites(e : Expr, names : Set(String), file : String, owner : String, found : Array(Site)) : Nil
+      each_body(e) { |inner| collect(inner, names, file, owner, found) }
       slots(e) do |child, setter|
         if site?(child, names, file)
           found << Site.new(file, child.as(Call), nil, 0, owner, @chains[child]? || [] of Method, setter)
@@ -354,6 +365,9 @@ module Sparkle
         yield e.from, ->(x : Expr) { e.from = x }
         yield e.to, ->(x : Expr) { e.to = x }
       when ArrayLit then e.elems.each_index { |i| yield e.elems[i], ->(x : Expr) { e.elems[i] = x } }
+      when HashLit
+        e.keys.each_index { |i| yield e.keys[i], ->(x : Expr) { e.keys[i] = x } }
+        e.values.each_index { |i| yield e.values[i], ->(x : Expr) { e.values[i] = x } }
       when TupleLit then e.items.each_index { |i| yield e.items[i], ->(x : Expr) { e.items[i] = x } }
       when StrLit
         e.parts.each_index do |i|
@@ -644,19 +658,35 @@ module Sparkle
       end
 
       # `yield a, b`: the block's parameters bound to `a` and `b`, then a
-      # fresh copy of its body.
+      # fresh copy of its body. The parameters take names of their own, so
+      # that they hide, and never change, the caller's locals of the same name.
       private def yield_block(e : Yield, value : TypeNode? = nil) : Array(Expr)
         block = @site.call.block || raise ParseError.new("`#{@site.call.name}` needs a block", @site.call.name_line, @site.call.name_col)
-        if block.params.size > e.args.size
+        params = block.params.map(&.name)
+        splat = e.args.size == 1 && block.params.size > 1
+        if block.params.size > e.args.size && !splat
           raise ParseError.new("the block takes #{block.params.size} parameters, but `yield` passes #{e.args.size}", block.line, block.col)
         end
         # The binding takes the call's position, which comes before the
         # block's body, however many rounds of inlining it has been through.
+        # One value given to several parameters is a tuple, taken apart.
         call = @site.call
-        bind = block.params.map_with_index do |param, i|
-          Assign.new(call.line, call.col, Ident.new(call.line, call.col, param.name), copy(e.args[i]), param.type).as(Expr)
+        if splat
+          tuple = "#{@tag}tuple#{@inliner.next_splat}"
+          bind = [Assign.new(call.line, call.col, Ident.new(call.line, call.col, tuple), copy(e.args[0]), nil).as(Expr)]
+          block.params.each_with_index do |param, i|
+            bind << Assign.new(call.line, call.col, Ident.new(call.line, call.col, block_name(param.name)), FieldRead.new(call.line, call.col, Ident.new(call.line, call.col, tuple), "_#{i + 1}"), param.type)
+          end
+        else
+          bind = block.params.map_with_index do |param, i|
+            Assign.new(call.line, call.col, Ident.new(call.line, call.col, block_name(param.name)), copy(e.args[i]), param.type).as(Expr)
+          end
         end
         body = block.body.clone
+        params.each do |param|
+          renamer = Renamer.new(param, block_name(param), until_assigned: false)
+          body = body.map { |stmt| renamer.expr(stmt) }
+        end
         body.each { |stmt| @inliner.chain_calls(stmt, @site.chain) }
         return bind + body if @nexts.empty? && @breaks.empty?
         # `next` ends this run of the block and `break` the whole call, so the
@@ -702,6 +732,13 @@ module Sparkle
         Sequence.new(call.line, call.col, yield_block(e, output))
       end
 
+      @block_tag : String? = nil
+
+      private def block_name(name : String) : String
+        tag = @block_tag ||= @inliner.next_tag
+        "#{tag}#{name}"
+      end
+
       private def copy_all(es : Array(Expr)) : Array(Expr)
         es.map { |x| copy(x) }
       end
@@ -734,7 +771,7 @@ module Sparkle
         in AmpMethod then AmpMethod.new(*at(e), e.name)
         in Call      then copy_call(e)
         in FieldRead then FieldRead.new(*at(e), copy(e.recv), e.name)
-        in Index     then Index.new(*at(e), copy(e.recv), copy_all(e.args), e.bang)
+        in Index     then Index.new(*at(e), copy(e.recv), copy_all(e.args), e.bang, e.nilable)
         in Assign
           raise ParseError.new("writing a field in a yielding method is not supported yet", e.line, e.col) if e.target.is_a?(IVarRef)
           Assign.new(*at(e), copy(e.target), copy(e.value), ty(e.type))
@@ -763,6 +800,7 @@ module Sparkle
         in Recover  then Recover.new(*at(e), e.cap, stmts(e.body))
         in ArrayLit then ArrayLit.new(*at(e), copy_all(e.elems), ty(e.of_type))
         in TupleLit then TupleLit.new(*at(e), copy_all(e.items))
+        in HashLit  then HashLit.new(*at(e), copy_all(e.keys), copy_all(e.values), ty(e.key_type), ty(e.value_type))
         in RangeLit then RangeLit.new(*at(e), copy(e.from), copy(e.to), e.exclusive)
         in AsCast   then AsCast.new(*at(e), copy(e.expr), ty(e.type))
         in EnumRef  then EnumRef.new(*at(e), e.enum_name, e.member)

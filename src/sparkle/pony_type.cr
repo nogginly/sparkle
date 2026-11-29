@@ -7,9 +7,11 @@ module Sparkle
     TO_PONY = {
       "Int8" => "I8", "Int16" => "I16", "Int32" => "I32", "Int64" => "I64", "Int128" => "I128",
       "UInt8" => "U8", "UInt16" => "U16", "UInt32" => "U32", "UInt64" => "U64", "UInt128" => "U128",
-      "Float32" => "F32", "Float64" => "F64", "Nil" => "None",
+      "Float32" => "F32", "Float64" => "F64", "Nil" => "None", "Hash" => "Map",
     }
-    TO_SPARKLE = TO_PONY.map { |k, v| {v, k} }.to_h
+    # Pony types that need `use "collections"`.
+    COLLECTIONS = %w[Map HashMap Set HashSet List Range]
+    TO_SPARKLE  = TO_PONY.map { |k, v| {v, k} }.to_h
 
     def self.pony_cap(cap : String) : String
       GENERIC_CAPS.includes?(cap) ? "##{cap}" : cap

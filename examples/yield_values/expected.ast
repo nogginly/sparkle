@@ -207,9 +207,9 @@
             (=
               (var (id doubled) x)
               (seq:scope
-                (= (var (id y5_self) x) (reference (id xs)))
+                (= (var (id y9_self) x) (reference (id xs)))
                 (=
-                  (var (id y5_result) x)
+                  (var (id y9_result) x)
                   (call
                     (.
                       (qualify
@@ -224,23 +224,23 @@
                   )
                 )
                 (for
-                  (let (id y5_x) x)
-                  (seq (call (. (reference (id y5_self)) (id values)) x x x))
+                  (let (id y9_x) x)
+                  (seq (call (. (reference (id y9_self)) (id values)) x x x))
                   (seq
                     (call
-                      (. (reference (id y5_result)) (id push))
+                      (. (reference (id y9_result)) (id push))
                       (positionalargs
                         (seq
                           (seq:scope
-                            (= (var (id x) x) (reference (id y5_x)))
+                            (= (var (id y10_x) x) (reference (id y9_x)))
                             (repeat:scope
                               (seq:scope
                                 (if:scope
-                                  (seq (< (reference (id x)) 0 x))
+                                  (seq (< (reference (id y10_x)) 0 x))
                                   (seq:scope (break (seq 0)))
                                   x
                                 )
-                                (* (reference (id x)) 2 x)
+                                (* (reference (id y10_x)) 2 x)
                               )
                               (seq:scope true)
                               (seq:scope
@@ -267,7 +267,7 @@
                   )
                   x
                 )
-                (reference (id y5_result))
+                (reference (id y9_result))
               )
             )
             (call
@@ -275,27 +275,27 @@
               (positionalargs
                 (seq
                   (seq:scope
-                    (= (var (id y7_self) x) (reference (id doubled)))
+                    (= (var (id y12_self) x) (reference (id doubled)))
                     (=
-                      (var (id y7_separator) (nominal x (id String) x x x))
+                      (var (id y12_separator) (nominal x (id String) x x x))
                       " "
                     )
-                    (= (var (id y7_out) x) "")
-                    (= (var (id y7_first) x) true)
+                    (= (var (id y12_out) x) "")
+                    (= (var (id y12_first) x) true)
                     (for
-                      (let (id y7_x) x)
+                      (let (id y12_x) x)
                       (seq
-                        (call (. (reference (id y7_self)) (id values)) x x x)
+                        (call (. (reference (id y12_self)) (id values)) x x x)
                       )
                       (seq
                         (if:scope
-                          (seq (not (seq (reference (id y7_first)))))
+                          (seq (not (seq (reference (id y12_first)))))
                           (seq:scope
                             (=
-                              (reference (id y7_out))
+                              (reference (id y12_out))
                               (+
-                                (reference (id y7_out))
-                                (reference (id y7_separator))
+                                (reference (id y12_out))
+                                (reference (id y12_separator))
                                 x
                               )
                             )
@@ -303,18 +303,18 @@
                           x
                         )
                         (=
-                          (reference (id y7_out))
+                          (reference (id y12_out))
                           (+
-                            (reference (id y7_out))
-                            (call (. (reference (id y7_x)) (id string)) x x x)
+                            (reference (id y12_out))
+                            (call (. (reference (id y12_x)) (id string)) x x x)
                             x
                           )
                         )
-                        (= (reference (id y7_first)) false)
+                        (= (reference (id y12_first)) false)
                       )
                       x
                     )
-                    (reference (id y7_out))
+                    (reference (id y12_out))
                   )
                 )
               )
@@ -331,13 +331,13 @@
               )
             )
             (= (var (id total) (nominal x (id I64) x x x)) 0)
-            (= (var (id y3_self) x) (reference (id bag)))
+            (= (var (id y5_self) x) (reference (id bag)))
             (for
-              (let (id y3_x) x)
+              (let (id y5_x) x)
               (seq
                 (call
                   (.
-                    (call (. (reference (id y3_self)) (id spk_yf_items)) x x x)
+                    (call (. (reference (id y5_self)) (id spk_yf_items)) x x x)
                     (id values)
                   )
                   x
@@ -346,17 +346,17 @@
                 )
               )
               (seq
-                (= (var (id v) x) (reference (id y3_x)))
+                (= (var (id y6_v) x) (reference (id y5_x)))
                 (repeat:scope
                   (seq:scope
                     (if:scope
-                      (seq (< (reference (id v)) 0 x))
+                      (seq (< (reference (id y6_v)) 0 x))
                       (seq:scope (continue x))
                       x
                     )
                     (=
                       (reference (id total))
-                      (+ (reference (id total)) (reference (id v)) x)
+                      (+ (reference (id total)) (reference (id y6_v)) x)
                     )
                   )
                   (seq:scope true)
@@ -382,11 +382,11 @@
             (=
               (var (id got) x)
               (seq:scope
-                (= (var (id y2_self) x) (reference (id bag)))
-                (= (var (id y2_done) x) false)
+                (= (var (id y3_self) x) (reference (id bag)))
+                (= (var (id y3_done) x) false)
                 (=
                   (var
-                    (id y2_out)
+                    (id y3_out)
                     (uniontype
                       (nominal x (id I64) x x x)
                       (nominal x (id None) x x x)
@@ -395,12 +395,12 @@
                   (reference (id None))
                 )
                 (for
-                  (let (id y2_x) x)
+                  (let (id y3_x) x)
                   (seq
                     (call
                       (.
                         (call
-                          (. (reference (id y2_self)) (id spk_yf_items))
+                          (. (reference (id y3_self)) (id spk_yf_items))
                           x
                           x
                           x
@@ -413,17 +413,17 @@
                     )
                   )
                   (seq
-                    (= (var (id v) x) (reference (id y2_x)))
+                    (= (var (id y4_v) x) (reference (id y3_x)))
                     (repeat:scope
                       (seq:scope
                         (if:scope
-                          (seq (> (reference (id v)) 2 x))
+                          (seq (> (reference (id y4_v)) 2 x))
                           (seq:scope
                             (=
-                              (reference (id y2_out))
-                              (* (reference (id v)) 10 x)
+                              (reference (id y3_out))
+                              (* (reference (id y4_v)) 10 x)
                             )
-                            (= (reference (id y2_done)) true)
+                            (= (reference (id y3_done)) true)
                             (continue x)
                           )
                           x
@@ -433,7 +433,7 @@
                       x
                     )
                     (if:scope
-                      (seq (reference (id y2_done)))
+                      (seq (reference (id y3_done)))
                       (seq:scope (break x))
                       x
                     )
@@ -441,8 +441,8 @@
                   x
                 )
                 (if:scope
-                  (seq (reference (id y2_done)))
-                  (seq:scope (reference (id y2_out)))
+                  (seq (reference (id y3_done)))
+                  (seq:scope (reference (id y3_out)))
                   (seq:scope (reference (id None)))
                 )
               )
@@ -521,8 +521,8 @@
                     (if:scope
                       (seq
                         (seq:scope
-                          (= (var (id v) x) (reference (id y1_x)))
-                          (< (reference (id v)) 0 x)
+                          (= (var (id y2_v) x) (reference (id y1_x)))
+                          (< (reference (id y2_v)) 0 x)
                         )
                       )
                       (seq:scope
@@ -591,9 +591,9 @@
             (=
               (var (id labels) x)
               (seq:scope
-                (= (var (id y4_self) x) (reference (id xs)))
+                (= (var (id y7_self) x) (reference (id xs)))
                 (=
-                  (var (id y4_result) x)
+                  (var (id y7_result) x)
                   (call
                     (.
                       (qualify
@@ -608,19 +608,19 @@
                   )
                 )
                 (for
-                  (let (id y4_x) x)
-                  (seq (call (. (reference (id y4_self)) (id values)) x x x))
+                  (let (id y7_x) x)
+                  (seq (call (. (reference (id y7_self)) (id values)) x x x))
                   (seq
                     (call
-                      (. (reference (id y4_result)) (id push))
+                      (. (reference (id y7_result)) (id push))
                       (positionalargs
                         (seq
                           (seq:scope
-                            (= (var (id x) x) (reference (id y4_x)))
+                            (= (var (id y8_x) x) (reference (id y7_x)))
                             (repeat:scope
                               (seq:scope
                                 (match:scope
-                                  (seq (reference (id x)))
+                                  (seq (reference (id y8_x)))
                                   (cases:scope
                                     (case:scope
                                       1
@@ -662,7 +662,7 @@
                   )
                   x
                 )
-                (reference (id y4_result))
+                (reference (id y7_result))
               )
             )
             (call
@@ -670,27 +670,27 @@
               (positionalargs
                 (seq
                   (seq:scope
-                    (= (var (id y6_self) x) (reference (id labels)))
+                    (= (var (id y11_self) x) (reference (id labels)))
                     (=
-                      (var (id y6_separator) (nominal x (id String) x x x))
+                      (var (id y11_separator) (nominal x (id String) x x x))
                       ","
                     )
-                    (= (var (id y6_out) x) "")
-                    (= (var (id y6_first) x) true)
+                    (= (var (id y11_out) x) "")
+                    (= (var (id y11_first) x) true)
                     (for
-                      (let (id y6_x) x)
+                      (let (id y11_x) x)
                       (seq
-                        (call (. (reference (id y6_self)) (id values)) x x x)
+                        (call (. (reference (id y11_self)) (id values)) x x x)
                       )
                       (seq
                         (if:scope
-                          (seq (not (seq (reference (id y6_first)))))
+                          (seq (not (seq (reference (id y11_first)))))
                           (seq:scope
                             (=
-                              (reference (id y6_out))
+                              (reference (id y11_out))
                               (+
-                                (reference (id y6_out))
-                                (reference (id y6_separator))
+                                (reference (id y11_out))
+                                (reference (id y11_separator))
                                 x
                               )
                             )
@@ -698,18 +698,18 @@
                           x
                         )
                         (=
-                          (reference (id y6_out))
+                          (reference (id y11_out))
                           (+
-                            (reference (id y6_out))
-                            (call (. (reference (id y6_x)) (id string)) x x x)
+                            (reference (id y11_out))
+                            (call (. (reference (id y11_x)) (id string)) x x x)
                             x
                           )
                         )
-                        (= (reference (id y6_first)) false)
+                        (= (reference (id y11_first)) false)
                       )
                       x
                     )
-                    (reference (id y6_out))
+                    (reference (id y11_out))
                   )
                 )
               )

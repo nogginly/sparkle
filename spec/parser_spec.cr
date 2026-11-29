@@ -36,6 +36,28 @@ describe Parser do
     body[1].as(If).then_[0].as(Break).value.should be_nil
   end
 
+  it "parses a hash literal" do
+    h = expr("{\"a\" => 1, \"b\" => 2}").as(HashLit)
+    h.keys.size.should eq 2
+    h.values[1].as(IntLit)
+    h.key_type.should be_nil
+  end
+
+  it "parses an empty hash literal with its types" do
+    h = expr("{} of String => Int32").as(HashLit)
+    h.keys.should be_empty
+    h.key_type.should_not be_nil
+    h.value_type.should_not be_nil
+  end
+
+  it "allows a trailing comma in a hash literal" do
+    expr("{\"a\" => 1,}").as(HashLit).keys.size.should eq 1
+  end
+
+  it "still parses {a, b} as a tuple" do
+    expr("{a, b}").as(TupleLit).items.size.should eq 2
+  end
+
   it "attaches line and column to nodes" do
     e = expr("foo(1)")
     {e.line, e.col}.should eq({3, 5})

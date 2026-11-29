@@ -7,7 +7,7 @@ module Sparkle
     PRIMED   = /'([A-Za-z_][A-Za-z0-9_]*)''/
     LOCATION = /\A(\s*)(.+?):(\d+):(\d+): (.*)\z/
     CARET    = /\A\s*\^\s*\z/
-    INLINED  = /\b(?:y\d+_|spk_n\d+_)(?=[a-z_])/
+    INLINED  = /\b(?:y\d+_|spk_n\d+_)+(?=[a-z_])/
 
     # Re-prints each message of ponyc's `output` in Sparkle terms: Pony types
     # in Sparkle syntax, primed names unprimed, the enum `names` mapped back,
@@ -45,7 +45,13 @@ module Sparkle
       output.ends_with?('\n') ? text + "\n" : text
     end
 
+    # Messages ponyc gives in Pony's terms, as Sparkle says them.
+    MESSAGES = {
+      "call is not partial but the method is - a question mark is required after this call" => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
+    }
+
     private def self.text(s : String, names : Hash(String, String)) : String
+      s = MESSAGES[s]? || s
       PonyType.rewrite(s).gsub(PRIMED, "'\\1'").gsub(INLINED, "").gsub(/\b[A-Z][A-Za-z0-9_]*\b/) { |word| names[word]? || word }
     end
 

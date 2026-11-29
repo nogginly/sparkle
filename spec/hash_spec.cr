@@ -1,0 +1,124 @@
+require "./spec_helper"
+
+include Sparkle
+
+private HASH_PONYC = Driver.find_ponyc(exe_path: File.join(ROOT, "bin", "sparkle"), cwd: ROOT)
+
+private def main_source(body : String, extra : String = "") : String
+  extra + "actor Main\n  def self.new(env : Env)\n" + body.lines(chomp: false).map { |line| "    #{line}" }.join + "  end\nend\n"
+end
+
+# Checks `body` as the statements of `Main.new`, after `extra` declarations.
+private def check_main(body : String, extra : String = "") : {Int32, String}
+  dir = File.tempname("hash")
+  Dir.mkdir_p(dir)
+  File.write(File.join(dir, "main.spk"), main_source(body, extra))
+  err = IO::Memory.new
+  {Driver.check(dir, err), err.to_s}
+ensure
+  FileUtils.rm_rf(dir) if dir
+end
+
+# Builds and runs `body` as the statements of `Main.new`.
+private def run_main(body : String, extra : String = "") : {Int32, String}
+  dir = File.tempname("hash")
+  Dir.mkdir_p(dir)
+  File.write(File.join(dir, "main.spk"), main_source(body, extra))
+  err = IO::Memory.new
+  code, binary = Driver.build(dir, File.join(dir, "bin"), err)
+  return {code, err.to_s} unless code == 0
+  stdout = IO::Memory.new
+  status = Process.run(binary || raise("no binary"), output: stdout, error: err)
+  {status.exit_code, status.success? ? stdout.to_s : err.to_s}
+ensure
+  FileUtils.rm_rf(dir) if dir
+end
+
+describe "Hash" do
+  if HASH_PONYC.nil?
+    pending "builds hashes (ponyc not found)"
+  else
+    it "rejects an empty literal without its types" do
+      code, text = check_main("h = {}\n")
+      code.should eq 1
+      text.should contain "an empty hash literal needs 'of K => V'"
+    end
+
+    it "types a literal from its entries" do
+      code, output = run_main("h = {1 => \"a\"}\nif s = h[1]?\n  env.out <~ print(s + \"b\")\nend\n")
+      code.should eq(0), output
+      output.should eq "ab\n"
+    end
+
+    it "types a literal whose values are a local and a literal" do
+      code, output = run_main("n : Int64 = 5\nh = {\"a\" => n, \"b\" => 6_i64}\nenv.out <~ print(\"\#{h.size} \#{h[\"b\"]?}\")\n")
+      code.should eq(0), output
+      output.should eq "2 6\n"
+    end
+
+    it "gives the value for h[k]! and fails into rescue for a missing key" do
+      code, output = run_main(<<-'SPK')
+        h = {"a" => 1}
+        begin
+          env.out <~ print("#{h["a"]!}")
+          env.out <~ print("#{h["z"]!}")
+        rescue
+          env.out <~ print("missing")
+        end
+        SPK
+      code.should eq(0), output
+      output.should eq "1\nmissing\n"
+    end
+
+    it "rewords the error for a bare lookup that can fail" do
+      code, text = check_main("h = {\"a\" => 1}\nx = h[\"x\"]\n")
+      code.should eq 1
+      text.should contain "this call can fail: mark it with `!` to handle the failure, as in `h[k]!` or `x.first!`; for a lookup, `h[k]?` gives nil instead"
+    end
+
+    it "gives nil when deleting a missing key" do
+      code, output = run_main("h = {\"a\" => 1}\ng = h.delete(\"zz\")\nenv.out <~ print(\"\#{g.nil?} \#{h.size}\")\n")
+      code.should eq(0), output
+      output.should eq "true 1\n"
+    end
+
+    it "rejects entries into a hash" do
+      code, output = run_main("r = {\"a\" => 1, \"b\" => 60}.reject { |k, v| v > 50 }\nenv.out <~ print(\"\#{r.size} \#{r.has_key?(\"a\")}\")\n")
+      code.should eq(0), output
+      output.should eq "1 true\n"
+    end
+
+    it "takes a yielded tuple apart for a block with several parameters" do
+      extra = <<-SPK + "\n"
+        class Pairs
+          def self.new
+          end
+
+          def pairs
+            yield({1, 2})
+          end
+        end
+        SPK
+      code, output = run_main("Pairs.new.pairs do |a, b|\n  env.out <~ print(\"\#{a} \#{b}\")\nend\n", extra)
+      code.should eq(0), output
+      output.should eq "1 2\n"
+    end
+
+    it "keeps a caller's local when a block names a parameter of the same name" do
+      extra = <<-SPK + "\n"
+        class Bag
+          def self.new
+          end
+
+          def each_item
+            yield 1
+            yield 2
+          end
+        end
+        SPK
+      code, output = run_main("x : Int32 = 5\nBag.new.each_item do |x|\n  env.out <~ print(\"in \#{x}\")\nend\nenv.out <~ print(\"after \#{x}\")\n", extra)
+      code.should eq(0), output
+      output.should eq "in 1\nin 2\nafter 5\n"
+    end
+  end
+end

@@ -1,0 +1,680 @@
+(module:scope
+  (file:scope
+    (use x "spk_prelude" x)
+    (use x "collections" x)
+    (actor:scope
+      (id Main)
+      x
+      x
+      x
+      (members
+        (new:scope
+          x
+          (id create)
+          x
+          (params (param (id env) (nominal x (id Env) x x x) x))
+          x
+          x
+          x
+          (seq
+            (=
+              (var (id ages) x)
+              (call
+                (.>
+                  (call
+                    (.>
+                      (call
+                        (.
+                          (qualify
+                            (reference (id Map))
+                            (typeargs
+                              (nominal x (id String) x val x)
+                              (nominal x (id I32) x val x)
+                            )
+                          )
+                          (id create)
+                        )
+                        x
+                        x
+                        x
+                      )
+                      (id update)
+                    )
+                    (positionalargs (seq "ada") (seq 36))
+                    x
+                    x
+                  )
+                  (id update)
+                )
+                (positionalargs (seq "alan") (seq 41))
+                x
+                x
+              )
+            )
+            (=
+              (call
+                (reference (id ages))
+                (positionalargs (seq "grace"))
+                x
+                x
+              )
+              85
+            )
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs
+                (seq
+                  (+
+                    ""
+                    (call
+                      (.
+                        (call (. (reference (id ages)) (id size)) x x x)
+                        (id string)
+                      )
+                      x
+                      x
+                      x
+                    )
+                    x
+                  )
+                )
+              )
+              x
+              x
+            )
+            (match:scope
+              (seq
+                (try
+                  (seq:scope
+                    (call
+                      (reference (id ages))
+                      (positionalargs (seq "alan"))
+                      x
+                      ?
+                    )
+                  )
+                  (seq:scope (reference (id None)))
+                  x
+                )
+              )
+              (cases:scope
+                (case:scope
+                  (let (id age) (nominal x (id I32) x val x))
+                  x
+                  (seq
+                    (call
+                      (. (. (reference (id env)) (id out)) (id print))
+                      (positionalargs
+                        (seq
+                          (+
+                            "alan "
+                            (call (. (reference (id age)) (id string)) x x x)
+                            x
+                          )
+                        )
+                      )
+                      x
+                      x
+                    )
+                  )
+                )
+              )
+              (seq:scope
+                (call
+                  (. (. (reference (id env)) (id out)) (id print))
+                  (positionalargs (seq "no alan"))
+                  x
+                  x
+                )
+              )
+            )
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs
+                (seq
+                  (seq
+                    (=
+                      (let (id spk_s11_25) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (= (var (id y12_self) x) (reference (id ages)))
+                              (=
+                                (var
+                                  (id y12_key)
+                                  (nominal x (id String) x val x)
+                                )
+                                "bob"
+                              )
+                              (=
+                                (var
+                                  (id y12_default)
+                                  (nominal x (id I32) x val x)
+                                )
+                                0
+                              )
+                              (call
+                                (. (reference (id y12_self)) (id get_or_else))
+                                (positionalargs
+                                  (seq (reference (id y12_key)))
+                                  (seq (reference (id y12_default)))
+                                )
+                                x
+                                x
+                              )
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s11_49) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (= (var (id y11_self) x) (reference (id ages)))
+                              (=
+                                (var
+                                  (id y11_key)
+                                  (nominal x (id String) x val x)
+                                )
+                                "alan"
+                              )
+                              (call
+                                (. (reference (id y11_self)) (id contains))
+                                (positionalargs (seq (reference (id y11_key))))
+                                x
+                                x
+                              )
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (+
+                      (+
+                        (+
+                          (+ (reference (id spk_s11_25)) " " x)
+                          (reference (id spk_s11_49))
+                          x
+                        )
+                        " "
+                        x
+                      )
+                      (call
+                        (.
+                          (seq
+                            (match:scope
+                              (seq
+                                (try
+                                  (seq:scope
+                                    (call
+                                      (reference (id ages))
+                                      (positionalargs (seq "ada"))
+                                      x
+                                      ?
+                                    )
+                                  )
+                                  (seq:scope (reference (id None)))
+                                  x
+                                )
+                              )
+                              (cases:scope
+                                (case:scope
+                                  (let
+                                    (id spk_n1_s)
+                                    (nominal x (id I32) x val x)
+                                  )
+                                  x
+                                  (seq (reference (id spk_n1_s)))
+                                )
+                              )
+                              (seq:scope "nil")
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                      x
+                    )
+                  )
+                )
+              )
+              x
+              x
+            )
+            (= (var (id total) (nominal x (id I32) x x x)) 0)
+            (= (var (id y9_self) x) (reference (id ages)))
+            (for
+              (tuple (seq (let (id y9_key) x)) (seq (let (id y9_value) x)))
+              (seq (call (. (reference (id y9_self)) (id pairs)) x x x))
+              (seq
+                (=
+                  (var (id y9_tuple2) x)
+                  (tuple
+                    (seq (reference (id y9_key)))
+                    (seq (reference (id y9_value)))
+                  )
+                )
+                (=
+                  (var (id y10_name) x)
+                  (. (reference (id y9_tuple2)) (id _1))
+                )
+                (= (var (id y10_age) x) (. (reference (id y9_tuple2)) (id _2)))
+                (=
+                  (reference (id total))
+                  (+ (reference (id total)) (reference (id y10_age)) x)
+                )
+              )
+              x
+            )
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs
+                (seq
+                  (+
+                    ""
+                    (call (. (reference (id total)) (id string)) x x x)
+                    x
+                  )
+                )
+              )
+              x
+              x
+            )
+            (=
+              (var (id old) x)
+              (seq:scope
+                (= (var (id y7_self) x) (reference (id ages)))
+                (= (var (id y7_n) (nominal x (id USize) x x x)) 0)
+                (= (var (id y13_self) x) (reference (id y7_self)))
+                (for
+                  (tuple
+                    (seq (let (id y13_key) x))
+                    (seq (let (id y13_value) x))
+                  )
+                  (seq (call (. (reference (id y13_self)) (id pairs)) x x x))
+                  (seq
+                    (=
+                      (var (id y14_y7_x) x)
+                      (tuple
+                        (seq (reference (id y13_key)))
+                        (seq (reference (id y13_value)))
+                      )
+                    )
+                    (if:scope
+                      (seq
+                        (seq:scope
+                          (= (var (id y7_tuple1) x) (reference (id y14_y7_x)))
+                          (=
+                            (var (id y8_name) x)
+                            (. (reference (id y7_tuple1)) (id _1))
+                          )
+                          (=
+                            (var (id y8_age) x)
+                            (. (reference (id y7_tuple1)) (id _2))
+                          )
+                          (> (reference (id y8_age)) 40 x)
+                        )
+                      )
+                      (seq:scope
+                        (= (reference (id y7_n)) (+ (reference (id y7_n)) 1 x))
+                      )
+                      x
+                    )
+                  )
+                  x
+                )
+                (reference (id y7_n))
+              )
+            )
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs
+                (seq
+                  (+
+                    ""
+                    (call (. (reference (id old)) (id string)) x x x)
+                    x
+                  )
+                )
+              )
+              x
+              x
+            )
+            (=
+              (var (id gone) x)
+              (seq:scope
+                (= (var (id y6_self) x) (reference (id ages)))
+                (= (var (id y6_key) (nominal x (id String) x val x)) "ada")
+                (try
+                  (seq:scope
+                    (.
+                      (call
+                        (. (reference (id y6_self)) (id remove))
+                        (positionalargs (seq (reference (id y6_key))))
+                        x
+                        ?
+                      )
+                      (id _2)
+                    )
+                  )
+                  (seq:scope (reference (id None)))
+                  x
+                )
+              )
+            )
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs
+                (seq
+                  (seq
+                    (=
+                      (let (id spk_s20_25) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (seq
+                            (match:scope
+                              (seq (reference (id gone)))
+                              (cases:scope
+                                (case:scope
+                                  (let
+                                    (id spk_n2_s)
+                                    (nominal x (id I32) x val x)
+                                  )
+                                  x
+                                  (seq (reference (id spk_n2_s)))
+                                )
+                              )
+                              (seq:scope "nil")
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s20_33) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (call (. (reference (id ages)) (id size)) x x x)
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (+
+                      (+
+                        (+
+                          (+ (reference (id spk_s20_25)) " " x)
+                          (reference (id spk_s20_33))
+                          x
+                        )
+                        " "
+                        x
+                      )
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (= (var (id y5_self) x) (reference (id ages)))
+                              (==
+                                (call
+                                  (. (reference (id y5_self)) (id size))
+                                  x
+                                  x
+                                  x
+                                )
+                                0
+                                x
+                              )
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                      x
+                    )
+                  )
+                )
+              )
+              x
+              x
+            )
+            (=
+              (var (id empty) x)
+              (call
+                (.
+                  (qualify
+                    (reference (id Map))
+                    (typeargs
+                      (nominal x (id String) x x x)
+                      (nominal x (id I32) x x x)
+                    )
+                  )
+                  (id create)
+                )
+                x
+                x
+                x
+              )
+            )
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs
+                (seq
+                  (seq
+                    (=
+                      (let (id spk_s22_25) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (call (. (reference (id empty)) (id size)) x x x)
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (+
+                      (+ (reference (id spk_s22_25)) " " x)
+                      (call
+                        (.
+                          (seq
+                            (seq:scope
+                              (= (var (id y4_self) x) (reference (id empty)))
+                              (==
+                                (call
+                                  (. (reference (id y4_self)) (id size))
+                                  x
+                                  x
+                                  x
+                                )
+                                0
+                                x
+                              )
+                            )
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                      x
+                    )
+                  )
+                )
+              )
+              x
+              x
+            )
+            (=
+              (var (id keys) x)
+              (seq:scope
+                (= (var (id y3_self) x) (reference (id ages)))
+                (=
+                  (var (id y3_result) x)
+                  (call
+                    (.
+                      (qualify
+                        (reference (id Array))
+                        (typeargs (nominal x (id String) x val x))
+                      )
+                      (id create)
+                    )
+                    x
+                    x
+                    x
+                  )
+                )
+                (for
+                  (tuple (seq (let (id y3_key) x)) (seq (let (id y3_value) x)))
+                  (seq (call (. (reference (id y3_self)) (id pairs)) x x x))
+                  (seq
+                    (call
+                      (. (reference (id y3_result)) (id push))
+                      (positionalargs (seq (reference (id y3_key))))
+                      x
+                      x
+                    )
+                  )
+                  x
+                )
+                (reference (id y3_result))
+              )
+            )
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs
+                (seq
+                  (+
+                    ""
+                    (call
+                      (.
+                        (call (. (reference (id keys)) (id size)) x x x)
+                        (id string)
+                      )
+                      x
+                      x
+                      x
+                    )
+                    x
+                  )
+                )
+              )
+              x
+              x
+            )
+            (=
+              (var (id big) x)
+              (seq:scope
+                (= (var (id y1_self) x) (reference (id ages)))
+                (=
+                  (var (id y1_result) x)
+                  (call
+                    (.
+                      (qualify
+                        (reference (id HashMap))
+                        (typeargs
+                          (nominal x (id String) x val x)
+                          (nominal x (id I32) x val x)
+                          (nominal
+                            x
+                            (id HashEq)
+                            (typeargs (nominal x (id String) x val x))
+                            val
+                            x
+                          )
+                        )
+                      )
+                      (id create)
+                    )
+                    x
+                    x
+                    x
+                  )
+                )
+                (for
+                  (tuple (seq (let (id y1_key) x)) (seq (let (id y1_value) x)))
+                  (seq (call (. (reference (id y1_self)) (id pairs)) x x x))
+                  (seq
+                    (if:scope
+                      (seq
+                        (seq:scope
+                          (= (var (id y2_name) x) (reference (id y1_key)))
+                          (= (var (id y2_age) x) (reference (id y1_value)))
+                          (> (reference (id y2_age)) 50 x)
+                        )
+                      )
+                      (seq:scope
+                        (=
+                          (call
+                            (reference (id y1_result))
+                            (positionalargs (seq (reference (id y1_key))))
+                            x
+                            x
+                          )
+                          (reference (id y1_value))
+                        )
+                      )
+                      x
+                    )
+                  )
+                  x
+                )
+                (reference (id y1_result))
+              )
+            )
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs
+                (seq
+                  (+
+                    ""
+                    (call
+                      (.
+                        (call (. (reference (id big)) (id size)) x x x)
+                        (id string)
+                      )
+                      x
+                      x
+                      x
+                    )
+                    x
+                  )
+                )
+              )
+              x
+              x
+            )
+          )
+          x
+        )
+      )
+      x
+      x
+    )
+  )
+)

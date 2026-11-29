@@ -1,6 +1,7 @@
 require "./ast"
 require "./contracts"
 require "./pony_type"
+require "./renamer"
 
 module Sparkle
   # Narrows optionals, `T?`, to `T`, and prints `nil` (spec, *Nil*). Pony
@@ -10,7 +11,8 @@ module Sparkle
   # type without `None`, which a type-check round gives: each undecided
   # subject is lowered inside a wrapper at a position of its own (`probes`),
   # and the round reports the wrapper's type at that position (`positions`).
-  # Programs are changed in place.
+  # A hash literal without written types takes its keys' and values' types
+  # the same way. Programs are changed in place.
   class Narrowing
     PROBE_COLUMN = 900_000
     JUMPS        = {Return, Break, Next, Raise}
@@ -26,6 +28,7 @@ module Sparkle
     @decided = false
     @file = ""
     @locals = Set(String).new
+    @waiting = Set(String).new
     @assigned = Hash(String, Int32).new(0)
 
     def initialize(@files : Array(String), @programs : Array(Program))
@@ -102,8 +105,13 @@ module Sparkle
     private def stmts(list : Array(Expr)) : Array(Expr)
       result = [] of Expr
       list.each_with_index do |e, i|
-        if narrowed = guard_clause(e, list[(i + 1)..])
+        narrowed = guard_clause(e, list[(i + 1)..])
+        if narrowed.is_a?(Expr)
           result << narrowed
+          return result
+        elsif narrowed == :pending
+          result << expr(e)
+          waiting(e.as(If).cond) { result.concat(stmts(list[(i + 1)..])) }
           return result
         end
         result << expr(e)
@@ -113,11 +121,14 @@ module Sparkle
 
     # `return unless x`, or `if x.nil?` with a body that jumps away, then
     # the rest of the list: the rest, narrowed.
-    private def guard_clause(e : Expr, rest : Array(Expr)) : Expr?
+    #
+    # `:pending` while the guard's subject's type is unknown.
+    private def guard_clause(e : Expr, rest : Array(Expr)) : (Expr | Symbol)?
       return if !e.is_a?(If) || e.else_ || rest.empty?
       last = e.then_.last?
       return unless last && JUMPS.any? { |jump| last.class == jump }
-      term = single_term(e.cond, e.negate) || return
+      return if conjunction?(e.cond)
+      term = single_term(e.cond, e.negate) || return :pending
       return unless term.kind == :absent && (local = term.local) && (type = term.type)
       name = fresh(local)
       @decided = true
@@ -134,8 +145,9 @@ module Sparkle
       when Call    then call(e)
       when FieldRead
         e.name == "string" && (shown = shown_nil(e, e.recv)) ? shown : children(e)
-      when StrLit then interpolation(e)
-      else             children(e)
+      when StrLit  then interpolation(e)
+      when HashLit then hash_literal(e)
+      else              children(e)
       end
     end
 
@@ -176,14 +188,16 @@ module Sparkle
     # subjects are not nil.
     private def if_(e : If) : Expr
       if e.negate
-        if (term = single_term(e.cond, true)) && term.kind == :present
+        return plain_if(e) if conjunction?(e.cond)
+        term = single_term(e.cond, true) || return pending_if(e)
+        if term.kind == :present
           return branch(e, [term], e.then_, e.else_)
-        elsif term && term.kind == :absent && (else_ = e.else_)
+        elsif term.kind == :absent && (else_ = e.else_)
           return branch(e, [term.class.new(:present, term.expr, term.subject, term.local, term.type)], else_, e.then_)
         end
         return plain_if(e)
       end
-      terms = terms(e.cond) || return children(e)
+      terms = terms(e.cond) || return pending_if(e)
       if terms.size == 1 && terms[0].kind == :absent && (else_ = e.else_)
         term = terms[0]
         return branch(e, [Term.new(:present, term.expr, term.subject, term.local, term.type)], else_, e.then_) if term.local
@@ -191,6 +205,40 @@ module Sparkle
       narrowing = terms.select { |each| each.kind == :present && each.local }
       return plain_if(e, terms) if narrowing.empty? || !leading_assigns?(terms)
       branch(e, terms, e.then_, e.else_)
+    end
+
+    # An `if` whose condition waits: its branches wait too, for the locals
+    # the condition may narrow.
+    private def pending_if(e : If) : Expr
+      e.cond = expr(e.cond)
+      waiting(e.cond) do
+        e.then_ = stmts(e.then_)
+        e.else_ = e.else_.try { |list| stmts(list) }
+      end
+      e
+    end
+
+    # Runs the block with the locals that `cond` tests or assigns marked as
+    # waiting: no rewrite inside reads their type until `cond` is decided.
+    private def waiting(cond : Expr, &) : Nil
+      names = [] of String
+      Walk.find(cond) do |x|
+        names << x.name if x.is_a?(Ident) && @locals.includes?(x.name)
+        target = x.is_a?(Assign) ? x.target : nil
+        names << target.name if target.is_a?(Ident)
+        false
+      end
+      added = names.uniq.reject { |name| @waiting.includes?(name) }
+      @waiting.concat(added)
+      begin
+        yield
+      ensure
+        added.each { |name| @waiting.delete(name) }
+      end
+    end
+
+    private def conjunction?(cond : Expr) : Bool
+      cond.is_a?(Binary) && cond.op == "&&"
     end
 
     private def plain_if(e : If, terms : Array(Term)? = nil) : Expr
@@ -252,6 +300,14 @@ module Sparkle
 
     private def ternary(e : Ternary) : Expr
       terms = terms(e.cond)
+      unless terms
+        e.cond = expr(e.cond)
+        waiting(e.cond) do
+          e.then_ = expr(e.then_)
+          e.else_ = expr(e.else_)
+        end
+        return e
+      end
       if terms && !terms.select { |term| term.kind == :present && term.local }.empty? && leading_assigns?(terms)
         return branch(e, terms, [e.then_], [e.else_])
       end
@@ -280,7 +336,7 @@ module Sparkle
         end
       end
       e.cond = truth(e.cond)
-      e.body = stmts(e.body)
+      waiting(e.cond) { e.body = stmts(e.body) }
       e
     end
 
@@ -289,7 +345,11 @@ module Sparkle
     private def logical(e : Binary) : Expr
       return children(e) unless e.op == "&&" || e.op == "||"
       term = single_term(e.left, false)
-      return children(e) unless term
+      unless term
+        e.left = expr(e.left)
+        waiting(e.left) { e.right = expr(e.right) }
+        return e
+      end
       local = term.local
       type = term.type
       if e.op == "&&" && term.kind == :present && local && type
@@ -367,6 +427,36 @@ module Sparkle
         Case.new(part.line, part.col, expr(part), [When.new(part.line, part.col, [TypePattern.new(part.line, part.col, name, type).as(Expr)], [Ident.new(part.line, part.col, name).as(Expr)])], [StrLit.new(part.line, part.col, ["nil"] of String | Expr).as(Expr)]).as(String | Expr)
       end
       e
+    end
+
+    # A hash literal's `K` and `V`: the union of its keys' types and of its
+    # values' types, each a literal's own or read from a round.
+    private def hash_literal(e : HashLit) : Expr
+      unless e.key_type && e.value_type
+        keys = e.keys.map { |key| entry_type(key) }
+        values = e.values.map { |value| entry_type(value) }
+        if keys.all? && values.all?
+          e.key_type = union_of(e, keys.compact)
+          e.value_type = union_of(e, values.compact)
+          @decided = true
+        end
+      end
+      children(e)
+    end
+
+    private def entry_type(e : Expr) : TypeNode?
+      case e
+      when IntLit   then NamedType.new(e.line, e.col, e.suffix || "I32", cap: "val")
+      when FloatLit then NamedType.new(e.line, e.col, e.suffix || "F64", cap: "val")
+      when StrLit   then NamedType.new(e.line, e.col, "String", cap: "val")
+      when BoolLit  then NamedType.new(e.line, e.col, "Bool", cap: "val")
+      else               type_of(e).try { |printed| PonyType.parse(printed) }
+      end
+    end
+
+    private def union_of(at : Expr, types : Array(TypeNode)) : TypeNode
+      distinct = types.uniq { |type| PonyType.to_pony(type) }
+      distinct.size == 1 ? distinct[0] : UnionType.new(at.line, at.col, distinct)
     end
 
     private def literal?(e : Expr) : Bool
@@ -491,7 +581,7 @@ module Sparkle
     # The printed type of `e`, from a round; nil, with a probe asked for,
     # while it is unknown.
     private def type_of(e : Expr) : String?
-      return if @abandoned.includes?(e.object_id)
+      return if @abandoned.includes?(e.object_id) || (e.is_a?(Ident) && @waiting.includes?(e.name))
       if known = @known[e.object_id]?
         return known
       end
@@ -543,58 +633,6 @@ module Sparkle
 
     private def rename_expr(e : Expr, from : String, to : String) : Expr
       Renamer.new(from, to).expr(e)
-    end
-
-    # Renames the reads of a local until it is assigned. A loop, block or
-    # lambda that assigns it is left as it is, since it may run again after
-    # the assignment; one whose parameter has the same name hides it.
-    private class Renamer
-      @stopped = false
-
-      def initialize(@from : String, @to : String)
-      end
-
-      def expr(e : Expr) : Expr
-        return e if @stopped
-        case e
-        when Ident
-          return e.name == @from ? Ident.new(e.line, e.col, @to) : e
-        when Assign, OpAssign
-          e.value = expr(e.value)
-          target = e.target
-          if target.is_a?(Ident) && target.name == @from
-            @stopped = true
-          else
-            e.target = expr(target)
-          end
-          return e
-        when While
-          return stop(e) if assigns?(e)
-        when Lambda
-          return e if e.params.any? { |param| param.name == @from }
-          return stop(e) if assigns?(e)
-        when Call
-          if (block = e.block) && (block.params.any? { |param| param.name == @from } || assigns?(block))
-            e.recv = e.recv.try { |recv| expr(recv) }
-            e.args = e.args.map { |arg| expr(arg) }
-            @stopped = true unless block.params.any? { |param| param.name == @from }
-            return e
-          end
-        end
-        Walk.map_children(e) { |child| expr(child) }
-        e
-      end
-
-      private def stop(e : Expr) : Expr
-        @stopped = true
-        e
-      end
-
-      private def assigns?(e : Expr) : Bool
-        !Walk.find(e) do |x|
-          (x.is_a?(Assign) || x.is_a?(OpAssign)) && (target = x.is_a?(Assign) ? x.target : x.as(OpAssign).target).is_a?(Ident) && target.as(Ident).name == @from
-        end.nil?
-      end
     end
   end
 end
