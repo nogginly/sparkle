@@ -74,7 +74,8 @@ module Sparkle
   node TypePattern, Expr, name : String, type : TypeNode
   node PredicatePattern, Expr, name : String
   node TuplePattern, Expr, items : Array(Expr)
-  node When, Node, patterns : Array(Expr), body : Array(Expr)
+  # `guard`, made by `Narrowing`, is a condition the pattern must also meet.
+  node When, Node, patterns : Array(Expr), body : Array(Expr), guard : Expr? = nil
   node Case, Expr, subject : Expr, whens : Array(When), else_ : Array(Expr)?, exhaustive : Bool = false
   node Begin, Expr, body : Array(Expr), rescue_body : Array(Expr)?, ensure_body : Array(Expr)?
   node Raise, Expr

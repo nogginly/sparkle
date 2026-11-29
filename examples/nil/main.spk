@@ -1,0 +1,64 @@
+class Queue
+  @n : Int64 = 3
+
+  def ref pop? : Int64?
+    if @n > 0
+      @n -= 1
+      @n
+    else
+      nil
+    end
+  end
+end
+
+class Box
+  @v : Int64? = 3
+
+  def show : String
+    if v = @v
+      "v=#{v + 1}"
+    else
+      "empty"
+    end
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    a : Int64? = 4
+    b : String? = "hi"
+    c : Int64? = nil
+    if a
+      env.out <~ print("a+1=#{a + 1}")
+    end
+    if a && b && a > 1
+      env.out <~ print("#{b}#{a}")
+    end
+    if c.nil?
+      env.out <~ print("c is nil")
+    else
+      env.out <~ print("c=#{c + 1}")
+    end
+    unless a.nil?
+      env.out <~ print("a*2=#{a * 2}")
+    end
+    q = Queue.new
+    while v = q.pop?
+      env.out <~ print("popped #{v + 0}")
+    end
+    ok = c.nil? || c > 2
+    big = a && a > 3
+    n = c || 7
+    env.out <~ print("#{ok} #{big} #{n + 1}")
+    t = a.try { |x| x + 100 }
+    env.out <~ print("#{t} [#{c}] #{c.string}")
+    env.out <~ print(label(a))
+    env.out <~ print(label(c))
+    env.out <~ print(Box.new.show)
+  end
+
+  def label(x : Int64?) : String
+    return "none" unless x
+    "#{x + 1}"
+  end
+end

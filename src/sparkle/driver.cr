@@ -2,6 +2,7 @@ require "./parser"
 require "./rules"
 require "./lowerer"
 require "./inliner"
+require "./narrowing"
 require "./contracts"
 require "./packages"
 require "./diagnostics"
@@ -121,7 +122,7 @@ module Sparkle
     # each package it requires into one `packages` adds, before the
     # packages that require it, so their `use`s can name its key. Yields
     # the index of each file before lowering it.
-    private def self.lower_units(packages : Ponyc::Packages, units : Array(PackageSet::Unit), files : Array(String), sources : Array(String), programs : Array(Program), calls : Hash(String, Set({Int32, Int32})), primed : Hash(String, Set(String)), predicates : Rules::Predicates, stub : Inliner? = nil, & : Int32 -> Nil) : Nil
+    private def self.lower_units(packages : Ponyc::Packages, units : Array(PackageSet::Unit), files : Array(String), sources : Array(String), programs : Array(Program), calls : Hash(String, Set({Int32, Int32})), primed : Hash(String, Set(String)), predicates : Rules::Predicates, stub : Inliner? = nil, narrowing : Hash(UInt64, {Int32, Int32}) = {} of UInt64 => {Int32, Int32}, & : Int32 -> Nil) : Nil
       keys = {} of String => String
       units.each_with_index do |unit, position|
         tree = if position == units.size - 1
@@ -137,6 +138,7 @@ module Sparkle
           yield i
           lowerer = Lowerer.new(tree, calls[files[i]]? || Set({Int32, Int32}).new, primed, predicates).packages(requires, implicit)
           stub.try { |inliner| lowerer.stub(inliner.names, inliner.plain, inliner.probes) }
+          lowerer.narrowing(narrowing)
           lowerer.lower(programs[i], files[i], sources[i])
         end
       end
@@ -239,12 +241,14 @@ module Sparkle
       handled = Set({String, Int32, Int32}).new
       clean = false
       inliner = Inliner.new(files, programs)
+      narrowing = Narrowing.new(files, programs)
+      narrowing.apply({} of {String, Int32, Int32} => String)
       finished = !inliner.yielding?
       MAX_ROUNDS.times do
         sites = finished ? [] of Inliner::Site : inliner.sites
         receivers = sites.select(&.call.recv).map { |site| {site.file, site.call.name_line, site.call.name_col} }.to_set
-        report = session.check(receivers) do |packages|
-          lower_units(packages, units, files, sources, programs, calls, primed, predicates, finished ? nil : inliner) { |i| yield i }
+        report = session.check(receivers, narrowing.positions) do |packages|
+          lower_units(packages, units, files, sources, programs, calls, primed, predicates, finished ? nil : inliner, narrowing.probes) { |i| yield i }
         end
         found, types, handled = report.errors, report.types, report.handled
         inliner.probed(report.probes)
@@ -270,6 +274,7 @@ module Sparkle
           finished = true
           grown = true
         end
+        grown = true if narrowing.apply(report.expressions)
         break unless grown
       end
       Rounds.new(calls, inliner, handled, clean)

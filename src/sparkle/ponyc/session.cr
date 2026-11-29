@@ -32,9 +32,12 @@ module Sparkle::Ponyc
     # as `Bag ref` or `Box[String val] ref`, the positions of the calls
     # that reach a message handler (Pony's behaviour), and the printed type
     # of each local whose name starts with `spk_probe_`.
-    def check(receivers : Set({String, Int32, Int32}), & : Packages -> Nil) : Report
+    #
+    # `expressions` are positions whose node's printed type is reported in
+    # `Report#expressions`: the first node at each, outermost first.
+    def check(receivers : Set({String, Int32, Int32}), expressions : Set({String, Int32, Int32}) = Set({String, Int32, Int32}).new, & : Packages -> Nil) : Report
       report = Report.new
-      round(LibPonyc.spk_pass_expr, ->(package : LibPonyc::Ast) { inspect_calls(package, receivers, report) }) { |packages| yield packages }
+      round(LibPonyc.spk_pass_expr, ->(package : LibPonyc::Ast) { inspect_calls(package, receivers, expressions, report) }) { |packages| yield packages }
       report.errors.concat(Ponyc.errors(@opt))
       report
     end
@@ -45,6 +48,7 @@ module Sparkle::Ponyc
       getter types = {} of {String, Int32, Int32} => String
       getter handled = Set({String, Int32, Int32}).new
       getter probes = {} of String => String
+      getter expressions = {} of {String, Int32, Int32} => String
     end
 
     # Runs every pass but code generation on the packages built by the block;
@@ -63,7 +67,7 @@ module Sparkle::Ponyc
     # `inspect` read each of those packages, and removes them again.
     # After the expression pass a call is `(call (funref receiver name) ...)`,
     # or `(call (beref receiver name) ...)` for a message handler.
-    private def inspect_calls(ast : LibPonyc::Ast, receivers : Set({String, Int32, Int32}), report : Report) : Nil
+    private def inspect_calls(ast : LibPonyc::Ast, receivers : Set({String, Int32, Int32}), expressions : Set({String, Int32, Int32}), report : Report) : Nil
       types = report.types
       handled = report.handled
       child = LibPonyc.ast_child(ast)
@@ -73,6 +77,14 @@ module Sparkle::Ponyc
           name = String.new(LibPonyc.ast_name(LibPonyc.ast_child(child)))
           type = LibPonyc.ast_type(child)
           report.probes[name] = String.new(LibPonyc.ast_print_type(type, LibPonyc.spk_opt_strtab(@opt))) if name.starts_with?("spk_probe_") && !type.null?
+        end
+        unless expressions.empty?
+          file = LibPonyc.spk_ast_file(child)
+          at = {file.null? ? "" : String.new(file), LibPonyc.ast_line(child).to_i32, LibPonyc.ast_pos(child).to_i32}
+          if expressions.includes?(at) && !report.expressions.has_key?(at)
+            type = LibPonyc.ast_type(child)
+            report.expressions[at] = String.new(LibPonyc.ast_print_type(type, LibPonyc.spk_opt_strtab(@opt))) unless type.null?
+          end
         end
         if id == Tk::CALL.value
           file = LibPonyc.spk_ast_file(child)
@@ -85,7 +97,7 @@ module Sparkle::Ponyc
             types[at] = String.new(LibPonyc.ast_print_type(type, LibPonyc.spk_opt_strtab(@opt))) unless type.null?
           end
         end
-        inspect_calls(child, receivers, report)
+        inspect_calls(child, receivers, expressions, report)
         child = LibPonyc.ast_sibling(child)
       end
     end

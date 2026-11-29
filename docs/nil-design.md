@@ -88,7 +88,7 @@ flowchart TD
 4. **`&&` and `||` narrow their right side**, in conditions and as values. As a value, `x && c` is a `Bool` (`false` when `x` is nil), where Crystal gives `nil`. Pony's `&&` needs `Bool`s, and a `Bool` is what such code almost always wants.
 5. **Assigning a narrowed local** in its region ends the narrowing there: reads after the assignment see the local itself, as optional. Crystal re-types the local to what was assigned. That is rare, and an error from `ponyc` points at the read; write a new name instead (`y = 10`). It is a real loss from Crystal: narrowing again after each such assignment, from the assigned value's type, costs one more round, and is the first thing to add when real code needs it.
 6. **Helpers**: `x || default` and `x.try { … }`; no `not_nil!`, which is bad form in Crystal too: narrow with `if`, a guard clause or `case`. They are lowered as rules, not written in the prelude, because `T?` is a union, and a union has no methods to reopen.
-7. **Printing**: `nil` interpolates as `nil`, and `x.to_s` is `"nil"` for `nil`. Crystal prints `""`, which hides a missing value; Sparkle keeps it visible, and `x || "-"` says what a missing value means where that matters.
+7. **Printing**: `nil` interpolates as `nil`, and `x.string` is `"nil"` for `nil`; Sparkle has no `to_s` until step 6's `String` work. Crystal prints `""`, which hides a missing value; Sparkle keeps it visible, and `x || "-"` says what a missing value means where that matters.
 
 ## Not covered
 
@@ -110,3 +110,5 @@ Proposed order, one change:
 8. The skill page, `limits.md`, and the prelude's `min?` and `max?` rewritten without their `case` workaround.
 
 The `implementer` can take the specs, the docs and the prelude.
+
+Built as proposed, in `src/sparkle/narrowing.cr`; the rules as built are in [step1-spec.md](step1-spec.md), *Nil*. The `implementer` wrote the specs, the example, the skill pages and the prelude's `min?` and `max?`.

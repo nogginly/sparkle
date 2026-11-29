@@ -749,7 +749,7 @@ module Sparkle
         in TypePattern      then TypePattern.new(*at(e), @tag + e.name, ty(e.type))
         in PredicatePattern then PredicatePattern.new(*at(e), e.name)
         in TuplePattern     then TuplePattern.new(*at(e), copy_all(e.items))
-        in Case             then Case.new(*at(e), copy(e.subject), e.whens.map { |branch| When.new(*at(branch), copy_all(branch.patterns), stmts(branch.body)) }, e.else_.try { |blk| stmts(blk) }, e.exhaustive)
+        in Case             then Case.new(*at(e), copy(e.subject), e.whens.map { |branch| When.new(*at(branch), copy_all(branch.patterns), stmts(branch.body), branch.guard.try { |guard| copy(guard) }) }, e.else_.try { |blk| stmts(blk) }, e.exhaustive)
         in Begin            then Begin.new(*at(e), stmts(e.body), e.rescue_body.try { |blk| stmts(blk) }, e.ensure_body.try { |blk| stmts(blk) })
         in Raise            then Raise.new(*at(e))
         in Yield            then yield_value(e)

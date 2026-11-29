@@ -7,11 +7,11 @@ module Sparkle
     PRIMED   = /'([A-Za-z_][A-Za-z0-9_]*)''/
     LOCATION = /\A(\s*)(.+?):(\d+):(\d+): (.*)\z/
     CARET    = /\A\s*\^\s*\z/
-    INLINED  = /\by\d+_(?=[a-z_])/
+    INLINED  = /\b(?:y\d+_|spk_n\d+_)(?=[a-z_])/
 
     # Re-prints each message of ponyc's `output` in Sparkle terms: Pony types
     # in Sparkle syntax, primed names unprimed, the enum `names` mapped back,
-    # and the prefixes of inlined names (`y1_x`) dropped. A location in code
+    # and the prefixes of inlined and narrowed names (`y1_x`, `spk_n1_x`) dropped. A location in code
     # copied by the `Inliner` is moved to the yielding method's own line, from
     # `origins`, quoting it from `sources`, with a note giving the call. Other
     # locations, excerpts and caret lines pass through untouched.

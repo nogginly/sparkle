@@ -66,6 +66,19 @@ ada 1
 
 `def first!` is a method that can fail, and the compiler forces the caller to handle it, see [errors](errors.md). In Crystal, `!` is only a naming habit. `def empty?` is an ordinary predicate, as in Crystal.
 
+## `nil`
+
+| Crystal | Sparkle |
+|---|---|
+| `if x` on any value | A condition is a `Bool` or an optional (`T?`); any other type is an error, and so is a `Bool?`: write `x == true` |
+| `"#{nil}"` prints nothing | `nil` prints `nil` |
+| `x && c` is `nil` when `x` is `nil` | `x && c` is a `Bool`, `false` when `x` is `nil` |
+| `if @v` narrows the field | It does not: write `if v = @v`, which narrows `v` |
+| Assigning a narrowed `x` retypes it | Not supported: write a new name |
+| `x.not_nil!` | None: narrow with `if x`, `x || default` or `x.try { }` |
+
+See [types](types.md) for examples.
+
 ## Capabilities
 
 ```crystal

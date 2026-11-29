@@ -1,0 +1,600 @@
+require "./ast"
+require "./contracts"
+require "./pony_type"
+
+module Sparkle
+  # Narrows optionals, `T?`, to `T`, and prints `nil` (spec, *Nil*). Pony
+  # narrows only in a `match`, so each narrowing becomes a `Case` whose
+  # pattern binds the value under a new name, `spk_n<k>_x`, and the reads of
+  # `x` in the narrowed region are renamed. The pattern needs the subject's
+  # type without `None`, which a type-check round gives: each undecided
+  # subject is lowered inside a wrapper at a position of its own (`probes`),
+  # and the round reports the wrapper's type at that position (`positions`).
+  # Programs are changed in place.
+  class Narrowing
+    PROBE_COLUMN = 900_000
+    JUMPS        = {Return, Break, Next, Raise}
+
+    # The probe position of each undecided subject, by the subject's object id.
+    getter probes = {} of UInt64 => {Int32, Int32}
+
+    @subjects = {} of {String, Int32, Int32} => UInt64
+    @known = {} of UInt64 => String
+    @abandoned = Set(UInt64).new
+    @fresh = 0
+    @column = PROBE_COLUMN
+    @decided = false
+    @file = ""
+    @locals = Set(String).new
+    @assigned = Hash(String, Int32).new(0)
+
+    def initialize(@files : Array(String), @programs : Array(Program))
+    end
+
+    # The probe positions whose types the next round must report.
+    def positions : Set({String, Int32, Int32})
+      @subjects.keys.to_set
+    end
+
+    # Whether a site still waits for its subject's type.
+    def pending? : Bool
+      !@subjects.empty?
+    end
+
+    # Reads the types a round reported at the probe positions, rewrites
+    # every site whose subject's type is known, and gives each other site a
+    # probe. Returns whether any site was rewritten.
+    def apply(types : Hash({String, Int32, Int32}, String)) : Bool
+      @subjects.each do |pos, id|
+        type = types[pos]? || next
+        @known[id] = type unless type.includes?("<type error>") || type.includes?("to_infer")
+      end
+      @subjects.clear
+      @probes.clear
+      @decided = false
+      @programs.each_with_index do |program, i|
+        @file = @files[i]
+        program.items.each do |item|
+          next unless item.is_a?(TypeDecl)
+          next if Rules.inline_only?(item)
+          item.methods.each do |method|
+            body = method.body || next
+            locals(method)
+            method.body = stmts(body)
+          end
+        end
+      end
+      @decided
+    end
+
+    # Leaves the sites still undecided as they are, for ponyc to report.
+    def give_up : Nil
+      @probes.each_key { |id| @abandoned << id }
+      @subjects.clear
+      @probes.clear
+    end
+
+    # What a condition's term tests: `plain` is a `Bool`; `present` and
+    # `absent` test `subject` for nil, binding it as `local` when it is one.
+    private record Term, kind : Symbol, expr : Expr, subject : Expr? = nil, local : String? = nil, type : TypeNode? = nil
+
+    private def locals(m : Method) : Nil
+      @locals = m.params.map(&.name).to_set
+      @assigned = Hash(String, Int32).new(0)
+      (m.body || [] of Expr).each do |stmt|
+        Walk.find(stmt) do |e|
+          case e
+          when Assign, OpAssign
+            target = e.target
+            if target.is_a?(Ident)
+              @locals << target.name
+              @assigned[target.name] += 1
+            end
+          when Lambda      then e.params.each { |param| @locals << param.name }
+          when Call        then e.block.try { |blk| blk.params.each { |param| @locals << param.name } }
+          when TypePattern then @locals << e.name
+          end
+          false
+        end
+      end
+    end
+
+    private def stmts(list : Array(Expr)) : Array(Expr)
+      result = [] of Expr
+      list.each_with_index do |e, i|
+        if narrowed = guard_clause(e, list[(i + 1)..])
+          result << narrowed
+          return result
+        end
+        result << expr(e)
+      end
+      result
+    end
+
+    # `return unless x`, or `if x.nil?` with a body that jumps away, then
+    # the rest of the list: the rest, narrowed.
+    private def guard_clause(e : Expr, rest : Array(Expr)) : Expr?
+      return if !e.is_a?(If) || e.else_ || rest.empty?
+      last = e.then_.last?
+      return unless last && JUMPS.any? { |jump| last.class == jump }
+      term = single_term(e.cond, e.negate) || return
+      return unless term.kind == :absent && (local = term.local) && (type = term.type)
+      name = fresh(local)
+      @decided = true
+      Case.new(e.line, e.col, Ident.new(e.line, e.col, local), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], stmts(rename(rest, local, name)))], stmts(e.then_))
+    end
+
+    private def expr(e : Expr) : Expr
+      case e
+      when If      then if_(e)
+      when Ternary then ternary(e)
+      when While   then while_(e)
+      when Binary  then logical(e)
+      when Unary   then not_(e)
+      when Call    then call(e)
+      when FieldRead
+        e.name == "string" && (shown = shown_nil(e, e.recv)) ? shown : children(e)
+      when StrLit then interpolation(e)
+      else             children(e)
+      end
+    end
+
+    # `e` with the expressions and statement lists inside it rewritten.
+    private def children(e : Expr) : Expr
+      case e
+      when If
+        e.cond = expr(e.cond)
+        e.then_ = stmts(e.then_)
+        e.else_ = e.else_.try { |list| stmts(list) }
+      when While
+        e.cond = expr(e.cond)
+        e.body = stmts(e.body)
+      when Case
+        e.subject = expr(e.subject)
+        e.whens.each do |branch|
+          branch.body = stmts(branch.body)
+        end
+        e.else_ = e.else_.try { |list| stmts(list) }
+      when Begin
+        e.body = stmts(e.body)
+        e.rescue_body = e.rescue_body.try { |list| stmts(list) }
+        e.ensure_body = e.ensure_body.try { |list| stmts(list) }
+      when Lambda, Sequence, RunOnce, Recover
+        e.body = stmts(e.body)
+      when Call
+        e.recv = e.recv.try { |recv| expr(recv) }
+        e.args = e.args.map { |arg| expr(arg) }
+        e.named.each { |arg| arg.value = expr(arg.value) }
+        e.block.try { |blk| blk.body = stmts(blk.body) }
+      else
+        Walk.map_children(e) { |child| expr(child) }
+      end
+      e
+    end
+
+    # `if` and `unless`, narrowed in the branch where the condition says the
+    # subjects are not nil.
+    private def if_(e : If) : Expr
+      if e.negate
+        if (term = single_term(e.cond, true)) && term.kind == :present
+          return branch(e, [term], e.then_, e.else_)
+        elsif term && term.kind == :absent && (else_ = e.else_)
+          return branch(e, [term.class.new(:present, term.expr, term.subject, term.local, term.type)], else_, e.then_)
+        end
+        return plain_if(e)
+      end
+      terms = terms(e.cond) || return children(e)
+      if terms.size == 1 && terms[0].kind == :absent && (else_ = e.else_)
+        term = terms[0]
+        return branch(e, [Term.new(:present, term.expr, term.subject, term.local, term.type)], else_, e.then_) if term.local
+      end
+      narrowing = terms.select { |each| each.kind == :present && each.local }
+      return plain_if(e, terms) if narrowing.empty? || !leading_assigns?(terms)
+      branch(e, terms, e.then_, e.else_)
+    end
+
+    private def plain_if(e : If, terms : Array(Term)? = nil) : Expr
+      e.cond = terms ? conjunction(e, terms) : truth(e.cond)
+      e.then_ = stmts(e.then_)
+      e.else_ = e.else_.try { |list| stmts(list) }
+      e
+    end
+
+    # A `Case` that runs `yes` with the terms' subjects narrowed, and `no`
+    # otherwise. Several subjects are matched as a tuple; the plain terms
+    # become the pattern's guard.
+    private def branch(at : Expr, terms : Array(Term), yes : Array(Expr), no : Array(Expr)?) : Expr
+      subjects = [] of Expr
+      patterns = [] of Expr
+      guards = [] of Term
+      renames = [] of {String, String}
+      terms.each do |term|
+        local = term.local
+        type = term.type
+        if term.kind == :present && local && type
+          name = term.expr.is_a?(Assign) && @assigned[local] == 1 ? local : fresh(local)
+          subjects << subject_of(term, local, name, at)
+          patterns << TypePattern.new(at.line, at.col, name, type)
+          renames << {local, name} unless name == local
+        else
+          guards << term
+        end
+      end
+      @decided = true
+      guard = guards.empty? ? nil : renames.reduce(conjunction(at, guards)) { |cond, (from, to)| rename_expr(cond, from, to) }
+      body = renames.reduce(yes) { |list, (from, to)| rename(list, from, to) }
+      subject = subjects.size == 1 ? subjects[0] : TupleLit.new(at.line, at.col, subjects)
+      pattern = patterns.size == 1 ? patterns[0] : TuplePattern.new(at.line, at.col, patterns)
+      Case.new(at.line, at.col, expr(subject), [When.new(at.line, at.col, [pattern] of Expr, stmts(body), guard.try { |cond| expr(cond) })], no.try { |list| stmts(list) })
+    end
+
+    # What a narrowing term matches: the local; for `v = expr`, `expr`
+    # itself when `v` is bound by the pattern, or else the assignment.
+    private def subject_of(term : Term, local : String, name : String, at : Node) : Expr
+      assign = term.expr
+      return Ident.new(at.line, at.col, local) unless assign.is_a?(Assign)
+      name == local ? assign.value : assign
+    end
+
+    # Whether every `v = expr` term comes before every other term, so that
+    # matching the subjects first keeps the order of evaluation.
+    private def leading_assigns?(terms : Array(Term)) : Bool
+      seen_other = false
+      terms.each do |term|
+        if term.expr.is_a?(Assign) && term.kind == :present
+          return false if seen_other
+        else
+          seen_other = true
+        end
+      end
+      true
+    end
+
+    private def ternary(e : Ternary) : Expr
+      terms = terms(e.cond)
+      if terms && !terms.select { |term| term.kind == :present && term.local }.empty? && leading_assigns?(terms)
+        return branch(e, terms, [e.then_], [e.else_])
+      end
+      if terms && terms.size == 1 && terms[0].kind == :absent && terms[0].local
+        term = terms[0]
+        return branch(e, [Term.new(:present, term.expr, term.subject, term.local, term.type)], [e.else_], [e.then_])
+      end
+      e.cond = terms ? conjunction(e, terms) : truth(e.cond)
+      e.then_ = expr(e.then_)
+      e.else_ = expr(e.else_)
+      e
+    end
+
+    # `while x` and `while v = expr`: a loop that matches its subject on
+    # every turn, and leaves at the first nil.
+    private def while_(e : While) : Expr
+      unless e.inverted
+        term = single_term(e.cond, false)
+        if term && term.kind == :present && (local = term.local) && (type = term.type)
+          name = term.expr.is_a?(Assign) && @assigned[local] == 1 ? local : fresh(local)
+          subject = subject_of(term, local, name, e)
+          body = name == local ? e.body : rename(e.body, local, name)
+          @decided = true
+          matched = Case.new(e.line, e.col, expr(subject), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], stmts(body))], [Break.new(e.line, e.col).as(Expr)])
+          return While.new(e.line, e.col, BoolLit.new(e.line, e.col, true), [matched.as(Expr)])
+        end
+      end
+      e.cond = truth(e.cond)
+      e.body = stmts(e.body)
+      e
+    end
+
+    # `x && c`, narrowed in `c`; `x.nil? || c`, narrowed in `c`; and
+    # `x || d`, the value of `x` or else `d`.
+    private def logical(e : Binary) : Expr
+      return children(e) unless e.op == "&&" || e.op == "||"
+      term = single_term(e.left, false)
+      return children(e) unless term
+      local = term.local
+      type = term.type
+      if e.op == "&&" && term.kind == :present && local && type
+        return narrowed_value(e, local, type, e.right, BoolLit.new(e.line, e.col, false))
+      elsif e.op == "||" && term.kind == :absent && local && type
+        return narrowed_value(e, local, type, e.right, BoolLit.new(e.line, e.col, true))
+      elsif e.op == "||" && term.kind == :present && (subject = term.subject) && type
+        name = fresh(local || "value")
+        @decided = true
+        return Case.new(e.line, e.col, expr(subject), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], [Ident.new(e.line, e.col, name).as(Expr)])], [expr(e.right)])
+      end
+      e.left = truth(e.left)
+      e.right = truth(e.right)
+      e
+    end
+
+    private def narrowed_value(at : Expr, local : String, type : TypeNode, value : Expr, otherwise : Expr) : Expr
+      name = fresh(local)
+      @decided = true
+      Case.new(at.line, at.col, Ident.new(at.line, at.col, local), [When.new(at.line, at.col, [TypePattern.new(at.line, at.col, name, type).as(Expr)], [expr(rename_expr(value, local, name))])], [otherwise] of Expr)
+    end
+
+    # `!x` on an optional is `x.nil?`.
+    private def not_(e : Unary) : Expr
+      if e.op == "!" && (term = single_term(e.operand, false)) && term.kind == :present && (subject = term.subject)
+        return Call.new(e.line, e.col, expr(subject), "nil?", [] of Expr, [] of NamedArg, nil, false, e.line, e.col)
+      end
+      children(e)
+    end
+
+    # `x.try { |v| … }` runs the block when `x` is not nil, and is nil
+    # otherwise.
+    private def call(e : Call) : Expr
+      recv = e.recv
+      if recv && e.name == "try" && e.args.size <= 1 && (e.block || e.args[0]?.is_a?(AmpMethod))
+        type = optional(recv) || return children(e)
+        name, body = try_body(e)
+        @decided = true
+        return Case.new(e.line, e.col, expr(recv), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], stmts(body))], [NilLit.new(e.line, e.col).as(Expr)])
+      end
+      if recv && e.name == "string" && e.args.empty? && e.block.nil? && (shown = shown_nil(e, recv))
+        return shown
+      end
+      children(e)
+    end
+
+    # `x.string` on an optional: `"nil"` when `x` is nil.
+    private def shown_nil(e : Expr, recv : Expr) : Expr?
+      type = optional(recv) || return
+      name = fresh("s")
+      @decided = true
+      shown = Call.new(e.line, e.col, Ident.new(e.line, e.col, name), "string", [] of Expr, [] of NamedArg, nil, true, e.line, e.col)
+      Case.new(e.line, e.col, expr(recv), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], [shown.as(Expr)])], [StrLit.new(e.line, e.col, ["nil"] of String | Expr).as(Expr)])
+    end
+
+    private def try_body(e : Call) : {String, Array(Expr)}
+      if block = e.block
+        param = block.params[0]? || raise ParseError.new("`try` needs a block that takes the value", e.name_line, e.name_col)
+        {param.name, block.body}
+      else
+        amp = e.args[0].as(AmpMethod)
+        name = fresh("value")
+        {name, [Call.new(e.line, e.col, Ident.new(e.line, e.col, name), amp.name, [] of Expr, [] of NamedArg, nil, false, e.line, e.col).as(Expr)]}
+      end
+    end
+
+    # Each interpolated part that may be nil prints `nil` when it is.
+    private def interpolation(e : StrLit) : Expr
+      e.parts = e.parts.map do |part|
+        next part unless part.is_a?(Expr)
+        type = literal?(part) ? nil : optional(part)
+        next expr(part).as(String | Expr) unless type
+        name = fresh("s")
+        @decided = true
+        Case.new(part.line, part.col, expr(part), [When.new(part.line, part.col, [TypePattern.new(part.line, part.col, name, type).as(Expr)], [Ident.new(part.line, part.col, name).as(Expr)])], [StrLit.new(part.line, part.col, ["nil"] of String | Expr).as(Expr)]).as(String | Expr)
+      end
+      e
+    end
+
+    private def literal?(e : Expr) : Bool
+      e.is_a?(IntLit) || e.is_a?(FloatLit) || e.is_a?(StrLit) || e.is_a?(CharLit) || e.is_a?(BoolLit)
+    end
+
+    # The terms of a condition joined by `&&`, or nil while one waits for
+    # its subject's type.
+    private def terms(cond : Expr) : Array(Term)?
+      parts = [] of Expr
+      flatten(cond, parts)
+      found = parts.map { |part| term(part) }
+      return if found.any?(Nil)
+      found.compact
+    end
+
+    private def flatten(e : Expr, into : Array(Expr)) : Nil
+      if e.is_a?(Binary) && e.op == "&&"
+        flatten(e.left, into)
+        flatten(e.right, into)
+      elsif e.is_a?(Paren) && e.expr.is_a?(Binary) && e.expr.as(Binary).op == "&&"
+        flatten(e.expr, into)
+      else
+        into << e
+      end
+    end
+
+    # The one term of `cond`, inverted when `negate` is set; nil while it
+    # waits, or when `cond` joins several.
+    private def single_term(cond : Expr, negate : Bool) : Term?
+      return if cond.is_a?(Binary) && cond.op == "&&"
+      term = term(cond) || return
+      return term unless negate
+      case term.kind
+      when :present then Term.new(:absent, term.expr, term.subject, term.local, term.type)
+      when :absent  then Term.new(:present, term.expr, term.subject, term.local, term.type)
+      else               Term.new(:plain, Unary.new(cond.line, cond.col, "!", term.expr))
+      end
+    end
+
+    # What one term tests; nil while its subject's type is unknown.
+    private def term(e : Expr) : Term?
+      while e.is_a?(Paren) && !e.expr.is_a?(Binary)
+        e = e.expr
+      end
+      case e
+      when Unary
+        return Term.new(:plain, e) unless e.op == "!"
+        inner = term(e.operand) || return
+        case inner.kind
+        when :present then Term.new(:absent, e, inner.subject, inner.local, inner.type)
+        when :absent  then Term.new(:present, e, inner.subject, inner.local, inner.type)
+        else               Term.new(:plain, e)
+        end
+      when Call
+        recv = e.recv
+        if e.name == "nil?" && e.args.empty? && recv
+          type = optional(recv)
+          return Term.new(:plain, e) if type.nil? && @known.has_key?(recv.object_id)
+          return unless type
+          return Term.new(:absent, e, recv, local_name(recv), type)
+        end
+        maybe(e, e, nil)
+      when Assign
+        target = e.target
+        return Term.new(:plain, e) unless target.is_a?(Ident)
+        maybe(e, e.value, target.name)
+      when Ident                     then maybe(e, e, local_name(e))
+      when IVarRef, FieldRead, Index then maybe(e, e, nil)
+      else                                Term.new(:plain, e)
+      end
+    end
+
+    # A term whose `subject` may be a `Bool` or an optional, by its type.
+    private def maybe(e : Expr, subject : Expr, local : String?) : Term?
+      printed = type_of(subject) || return
+      return Term.new(:plain, e) if bool?(printed)
+      type = without_nil(printed)
+      if type.is_a?(NamedType) && type.name == "Bool"
+        raise ParseError.new("a `Bool?` condition is ambiguous: compare it, as in `x == true`", subject.line, subject.col)
+      end
+      unless type
+        what = subject.is_a?(Ident) ? "`#{subject.name}`" : "this value"
+        raise ParseError.new("a condition needs a `Bool` or an optional, and #{what} is `#{shown(printed)}`", subject.line, subject.col)
+      end
+      Term.new(:present, e, subject, local, type)
+    end
+
+    private def local_name(e : Expr) : String?
+      e.is_a?(Ident) && @locals.includes?(e.name) ? e.name : nil
+    end
+
+    # The terms joined by `&&`, each made a `Bool`.
+    private def conjunction(at : Expr, terms : Array(Term)) : Expr
+      tests = terms.map { |term| test(term) }
+      tests.reduce { |left, right| Binary.new(at.line, at.col, "&&", left, right) }
+    end
+
+    private def test(term : Term) : Expr
+      subject = term.subject
+      case term.kind
+      when :present
+        subject ? Unary.new(subject.line, subject.col, "!", Call.new(subject.line, subject.col, expr(subject), "nil?", [] of Expr, [] of NamedArg, nil, false, subject.line, subject.col)) : expr(term.expr)
+      else
+        expr(term.expr)
+      end
+    end
+
+    # A condition made a `Bool`: an optional becomes a test for nil.
+    private def truth(cond : Expr) : Expr
+      found = terms(cond) || return expr(cond)
+      conjunction(cond, found)
+    end
+
+    # The type of `e` without `Nil`, when `e` is optional; nil when it is
+    # not, or while its type is unknown.
+    private def optional(e : Expr) : TypeNode?
+      printed = type_of(e) || return
+      without_nil(printed)
+    end
+
+    # The printed type of `e`, from a round; nil, with a probe asked for,
+    # while it is unknown.
+    private def type_of(e : Expr) : String?
+      return if @abandoned.includes?(e.object_id)
+      if known = @known[e.object_id]?
+        return known
+      end
+      @column += 1
+      pos = {e.line, @column}
+      @probes[e.object_id] = pos
+      @subjects[{@file, *pos}] = e.object_id
+      nil
+    end
+
+    private def bool?(printed : String) : Bool
+      printed.starts_with?("Bool ") || printed == "Bool"
+    end
+
+    private def without_nil(printed : String) : TypeNode?
+      type = PonyType.parse(printed)
+      return unless type.is_a?(UnionType)
+      rest = type.types.reject { |each| each.is_a?(NamedType) && each.name == "None" }.map do |each|
+        each.is_a?(NamedType) ? NamedType.new(each.line, each.col, each.name, each.args, each.cap, nil).as(TypeNode) : each
+      end
+      return if rest.size == type.types.size || rest.empty?
+      rest.size == 1 ? rest[0] : UnionType.new(type.line, type.col, rest)
+    end
+
+    private def shown(printed : String) : String
+      PonyType.parse(printed).try { |type| PonyType.to_sparkle(Narrowing.capless(type)) } || printed
+    end
+
+    # `type` with the capabilities of its named types left out, as an error
+    # message shows it.
+    protected def self.capless(type : TypeNode) : TypeNode
+      case type
+      when NamedType then NamedType.new(type.line, type.col, type.name, type.args.map { |arg| capless(arg) })
+      when UnionType then UnionType.new(type.line, type.col, type.types.map { |each| capless(each) })
+      when TupleType then TupleType.new(type.line, type.col, type.types.map { |each| capless(each) })
+      else                type
+      end
+    end
+
+    private def fresh(name : String) : String
+      @fresh += 1
+      "spk_n#{@fresh}_#{name}"
+    end
+
+    private def rename(list : Array(Expr), from : String, to : String) : Array(Expr)
+      renamer = Renamer.new(from, to)
+      list.map { |e| renamer.expr(e) }
+    end
+
+    private def rename_expr(e : Expr, from : String, to : String) : Expr
+      Renamer.new(from, to).expr(e)
+    end
+
+    # Renames the reads of a local until it is assigned. A loop, block or
+    # lambda that assigns it is left as it is, since it may run again after
+    # the assignment; one whose parameter has the same name hides it.
+    private class Renamer
+      @stopped = false
+
+      def initialize(@from : String, @to : String)
+      end
+
+      def expr(e : Expr) : Expr
+        return e if @stopped
+        case e
+        when Ident
+          return e.name == @from ? Ident.new(e.line, e.col, @to) : e
+        when Assign, OpAssign
+          e.value = expr(e.value)
+          target = e.target
+          if target.is_a?(Ident) && target.name == @from
+            @stopped = true
+          else
+            e.target = expr(target)
+          end
+          return e
+        when While
+          return stop(e) if assigns?(e)
+        when Lambda
+          return e if e.params.any? { |param| param.name == @from }
+          return stop(e) if assigns?(e)
+        when Call
+          if (block = e.block) && (block.params.any? { |param| param.name == @from } || assigns?(block))
+            e.recv = e.recv.try { |recv| expr(recv) }
+            e.args = e.args.map { |arg| expr(arg) }
+            @stopped = true unless block.params.any? { |param| param.name == @from }
+            return e
+          end
+        end
+        Walk.map_children(e) { |child| expr(child) }
+        e
+      end
+
+      private def stop(e : Expr) : Expr
+        @stopped = true
+        e
+      end
+
+      private def assigns?(e : Expr) : Bool
+        !Walk.find(e) do |x|
+          (x.is_a?(Assign) || x.is_a?(OpAssign)) && (target = x.is_a?(Assign) ? x.target : x.as(OpAssign).target).is_a?(Ident) && target.as(Ident).name == @from
+        end.nil?
+      end
+    end
+  end
+end
