@@ -10,7 +10,7 @@ TOOLS_PONYC ?= .tools/ponyc
 PREFIX ?= $(HOME)/.local/sparkle
 SPARKLE_VERSION = $(shell sed -n 's/^version: *//p' shard.yml)
 
-.PHONY: ponyc ponyc-source ameba build test lint install uninstall clean distclean
+.PHONY: ponyc ponyc-source ponyc-source-install ameba build test lint install uninstall clean distclean
 
 build:
 	@mkdir -p bin
@@ -55,6 +55,23 @@ ponyc-source:
 	cd $(PONYC_DIR) && cmake -P lib/build-libs.cmake
 	cd $(PONYC_DIR) && cmake --preset release
 	cd $(PONYC_DIR) && cmake --build --preset release
+	$(MAKE) ponyc-source-install
+
+# Installs the ponyc that `ponyc-source` built into .tools/ponyc, laid out as
+# the prebuilt release is, so that `make build` finds it. A build from a git
+# checkout names its version directory with the commit, as 0.78.2-c7a0a0462.
+ponyc-source-install:
+	rm -rf $(TOOLS_PONYC) $(TOOLS_PONYC)-install
+	cmake --install $(PONYC_DIR)/build/build_release --prefix $(CURDIR)/$(TOOLS_PONYC)-install
+	mkdir -p $(TOOLS_PONYC)
+	@set -- $(TOOLS_PONYC)-install/lib/pony/$(PONYC_VERSION)*/; \
+	if [ $$# -ne 1 ] || [ ! -d "$$1" ]; then \
+		echo "expected one ponyc $(PONYC_VERSION) in $(TOOLS_PONYC)-install/lib/pony, found: $$*"; exit 1; \
+	fi; \
+	cp -R "$$1". $(TOOLS_PONYC)/
+	rm -rf $(TOOLS_PONYC)-install
+	echo "$(PONYC_VERSION)" > $(TOOLS_PONYC)/VERSION-installed
+	@echo "installed ponyc $(PONYC_VERSION), built from source, in $(TOOLS_PONYC)"
 
 clean:
 	rm -rf bin/sparkle bin/ponyc_shim.o .sparkle
