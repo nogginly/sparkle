@@ -26,6 +26,26 @@ describe Parser do
     expr("yield(x)").as(Yield).args[0].as(Ident).name.should eq "x"
   end
 
+  it "parses Crystal's exhaustive case, with in on every branch" do
+    body = Parser.parse("actor A\n  def f\n    case x\n    in 1, 2 then a\n    in .red?\n      b\n    end\n  end\nend\n").items[0].as(TypeDecl).methods[0].body || raise "no body"
+    c = body[0].as(Case)
+    c.exhaustive.should be_true
+    c.whens.size.should eq 2
+    c.whens[0].patterns.size.should eq 2
+    c.whens[1].patterns[0].should be_a(PredicatePattern)
+  end
+
+  it "refuses case x in with when branches, a mix of in and when, and else after in" do
+    wrap = ->(src : String) { "actor A\n  def f\n    #{src}\n  end\nend\n" }
+    expect_raises(ParseError, /write `in` on each branch/) { Parser.parse(wrap.call("case x in\n    when 1 then a\n    end")) }
+    expect_raises(ParseError, /not both/) { Parser.parse(wrap.call("case x\n    in 1 then a\n    when 2 then b\n    end")) }
+    expect_raises(ParseError, /no `else`/) { Parser.parse(wrap.call("case x\n    in 1 then a\n    else b\n    end")) }
+  end
+
+  it "says to write the capability first after a type" do
+    expect_raises(ParseError, /write the capability first: `val Array\(Int32\)`/) { Parser.parse("class A\n  @x : Array(Int32) val = [1]\nend\n") }
+  end
+
   it "parses next and break with and without a value" do
     expr("next").as(Next).value.should be_nil
     expr("next 1").as(Next).value.should be_a(IntLit)

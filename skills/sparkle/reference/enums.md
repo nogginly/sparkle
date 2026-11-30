@@ -98,10 +98,10 @@ end
 
 primitive Next
   def after(l : Light) : Light
-    case l in
-    when .red? then Light::Green
-    when Light::Green then Light::Amber
-    when .amber? then Light::Red
+    case l
+    in .red? then Light::Green
+    in Light::Green then Light::Amber
+    in .amber? then Light::Red
     end
   end
 end
@@ -117,8 +117,8 @@ end
 Green
 ```
 
-- `when Light::Red` and `when .red?` both match one member. `.red?` finds the enum in the package that has a member `Red`. It is an error when no enum, or two enums, have one: write `Light::Red`.
-- `case x in` means the cases must cover every member. Leave one out and the compiler says `match marked \exhaustive\ is not exhaustive`. Write no `else`.
+- `in Light::Red` and `in .red?` both match one member, as `when` does. `.red?` finds the enum in the package that has a member `Red`. It is an error when no enum, or two enums, have one: write `Light::Red`.
+- `in` on every branch, instead of `when`, means the branches must cover every member, as in Crystal. Leave one out and the compiler says so. Write no `else`, and do not mix `in` and `when`.
 - Use `x.red?` for a one-off question, `case` to handle every member.
 
 ## In error messages

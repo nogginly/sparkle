@@ -38,6 +38,7 @@ module Sparkle
         else
           out << "#{indent}#{m[2]}:#{m[3]}:#{m[4]}: #{text(m[5], names)}"
           out << lines[i + 1] << lines[i + 2] if excerpt
+          out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.usize.times`" if m[2].ends_with?("collections/range.pony")
         end
         i += excerpt ? 3 : 1
       end
@@ -48,6 +49,7 @@ module Sparkle
     # Messages ponyc gives in Pony's terms, as Sparkle says them.
     MESSAGES = {
       "call is not partial but the method is - a question mark is required after this call" => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
+      "match marked \\exhaustive\\ is not exhaustive"                                       => "this `case` has `in` branches, so they must cover every case, and they do not",
     }
 
     private def self.text(s : String, names : Hash(String, String)) : String

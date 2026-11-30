@@ -88,7 +88,7 @@ A name that Pony reserves is renamed behind the scenes: a variable called `val` 
 | `for (i, x) in xs.pairs() do … end` | `xs.each_with_index do \|x, i\| … end` |
 | `for i in Range[USize](0, n) do … end` | `n.times do \|i\| … end` |
 | `match x \| 1 => … \| let s: String => … end` | `case x when 1 … when s : String … end` |
-| `match \exhaustive\ x` | `case x in` |
+| `match \exhaustive\ x` | `case x` with `in` on every branch |
 | `try … else … then … end` | `begin … rescue … ensure … end` |
 | `error` | `raise` |
 | `recover iso … end` | `recover iso do … end` |
