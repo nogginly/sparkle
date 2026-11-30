@@ -71,6 +71,7 @@ Measured by the user with `run.sh`: one thread, and the default of 18. Wall time
 | bank_transaction (contracts) | 0.44 s (0.31) | 0.68 s (2.37) |
 | bank_transaction (pony) | 0.77 s (0.32) | 0.68 s (2.41) |
 | dining_philosophers | 2.06 s (1.20) | 10.36 s (173.3) |
+| sleeping_barber | 0.76 s (0.30) | 1.31 s (12.5) |
 | cigarette_smokers | 1.31 s (0.38) | 1.96 s (26.2) |
 | bounded_buffer | 0.75 s (0.32) | 4.56 s (66.9) |
 | concurrent_dictionary | 0.75 s (0.28) | 1.96 s (27.9) |
@@ -80,7 +81,7 @@ Measured by the user with `run.sh`: one thread, and the default of 18. Wall time
 - **Contracts and Sparkle cost nothing measurable**: the three bank transactions use the same CPU, 0.29 to 0.32 s; their wall times differ by whole steps of the runtime's clock, not by work.
 - **No benchmark gains from threads**, as in batch 1. Dining philosophers is the worst: refused philosophers retry at once, and on 18 threads that spinning costs 173 s of CPU.
 - **Logistic map has ten independent series, yet does not gain**: each step is a round trip between two actors, so the work is message-bound, as ping-pong is.
-- **Sleeping barber was left out**: in this run its work depended on the thread count. It has since been changed and is to be measured again (see [NOTES.md](NOTES.md)).
+- **Sleeping barber was measured again** after it changed, at the sizes now in `run.sh`. A copy that counts turned-away customers found none on 18 threads, so the work is the same as on one thread, and the extra CPU is idle threads spinning (see [NOTES.md](NOTES.md)).
 
 ### Threads, on an NVIDIA DGX Spark
 
