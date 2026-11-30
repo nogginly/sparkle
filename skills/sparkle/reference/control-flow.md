@@ -162,4 +162,4 @@ FizzBuzz
 
 `_` matches anything. A name in a tuple pattern compares with that variable; to bind, write the type: `when {a : String, b : UInt32}`.
 
-For enums, `case x in` checks every member is handled: see [enums](enums.md).
+For enums, `in` on every branch in place of `when` checks that every member is handled, as in Crystal: see [enums](enums.md).

@@ -629,7 +629,7 @@ describe "translation rules" do
             end
 
         PONY
-      rule in_main("case x in\nwhen 1\n  a\nend"), <<-'PONY'
+      rule in_main("case x\nin 1\n  a\nend"), <<-'PONY'
         actor Main
           new create(env: Env) =>
             match \exhaustive\ x()
@@ -936,7 +936,7 @@ describe "translation rules" do
             var c = ColourGreen
 
         PONY
-      rule in_main("c = Colour::Green\ncase c in\nwhen Colour::Red then 1\nend"), <<-'PONY'
+      rule in_main("c = Colour::Green\ncase c\nin Colour::Red then 1\nend"), <<-'PONY'
         actor Main
           new create(env: Env) =>
             var c = ColourGreen
@@ -973,7 +973,7 @@ describe "translation rules" do
     end
 
     it "maps when .red? as the member's pattern" do
-      src = "enum Light\n  Red\nend\nactor Main\n  def self.new(env : Env)\n    case Light::Red in\n    when .red? then 1\n    end\n  end\nend\n"
+      src = "enum Light\n  Red\nend\nactor Main\n  def self.new(env : Env)\n    case Light::Red\n    in .red? then 1\n    end\n  end\nend\n"
       rule src, <<-'PONY'
         primitive LightRed
           fun value(): I32 => 0

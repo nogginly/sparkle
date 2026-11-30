@@ -6,7 +6,7 @@ module Sparkle
   # Recursive-descent parser producing a `Program`. Raises `ParseError`.
   class Parser
     TYPE_KINDS  = %w[class actor struct primitive trait interface module]
-    TERMINATORS = %w[end else elsif when rescue ensure]
+    TERMINATORS = %w[end else elsif when in rescue ensure]
     BINARY_PREC = {
       "||" => 1, "&&" => 2,
       "==" => 3, "!=" => 3, "<" => 3, "<=" => 3, ">" => 3, ">=" => 3, "is" => 3, "isnt" => 3,
@@ -413,6 +413,14 @@ module Sparkle
     # --- types -----------------------------------------------------------
 
     def parse_type : TypeNode
+      type = parse_type_union
+      if tok.kind.ident? && ALL_CAPS.includes?(tok.text)
+        error("write the capability first: `#{tok.text} #{PonyType.to_sparkle(type)}`", tok)
+      end
+      type
+    end
+
+    private def parse_type_union : TypeNode
       first = parse_type_isect
       return first unless tok.op?("|")
       types = [first]
@@ -1074,14 +1082,17 @@ module Sparkle
       If.new(start.line, start.col, cond, body, else_body, negate, is_elsif)
     end
 
+    # `case x` with `when` branches, or Crystal's exhaustive form with `in`
+    # on every branch.
     private def parse_case : Expr
       t = advance
       subject = parse_expr
-      exhaustive = accept_kw("in")
-      whens = [] of When
-      else_body = nil
+      error("write `in` on each branch, as Crystal does: `case x`, then `in Red`") if tok.kw?("in")
       skip_separators
-      while tok.kw?("when")
+      word = tok.kw?("in") ? "in" : "when"
+      other = word == "in" ? "when" : "in"
+      whens = [] of When
+      while tok.kw?(word)
         w = advance
         pats = [parse_pattern]
         while accept_op(",")
@@ -1090,9 +1101,16 @@ module Sparkle
         end
         accept_kw("then")
         whens << When.new(w.line, w.col, pats, parse_stmts)
+        error("a `case` uses `when` on every branch, or `in` on every branch, not both") if tok.kw?(other)
       end
-      error("expected 'when' but found #{tok}") if whens.empty?
-      else_body = parse_stmts if accept_kw("else")
+      error("expected 'when' or 'in' but found #{tok}") if whens.empty?
+      exhaustive = word == "in"
+      else_body = nil
+      if tok.kw?("else")
+        error("a `case` with `in` branches covers every case, so it has no `else`") if exhaustive
+        advance
+        else_body = parse_stmts
+      end
       expect_kw("end")
       Case.new(t.line, t.col, subject, whens, else_body, exhaustive)
     end

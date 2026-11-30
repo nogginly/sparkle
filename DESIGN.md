@@ -156,7 +156,7 @@ Pony has no `enum`. Each member becomes a `primitive`, prefixed with the enum's 
 
 ### Dropped on purpose
 
-Range types (`Int(1..10)`). An exhaustive `case … in` over an enum covers the need.
+Range types (`Int(1..10)`). An exhaustive `case` with `in` branches over an enum covers the need.
 
 ## Roadmap
 

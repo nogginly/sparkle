@@ -16,10 +16,10 @@ actor Main
   end
 
   def after(l : Light) : Light
-    case l in
-    when .red? then Light::Green
-    when Light::Amber then Light::Red
-    when .green? then Light::Amber
+    case l
+    in .red? then Light::Green
+    in Light::Amber then Light::Red
+    in .green? then Light::Amber
     end
   end
 end

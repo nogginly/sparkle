@@ -10,12 +10,12 @@ end
 primitive Colours
   def complement(a : Colour, b : Colour) : Colour
     return a if a == b
-    case a in
-    when Colour::Red
+    case a
+    in Colour::Red
       b == Colour::Yellow ? Colour::Blue : Colour::Yellow
-    when Colour::Yellow
+    in Colour::Yellow
       b == Colour::Red ? Colour::Blue : Colour::Red
-    when Colour::Blue
+    in Colour::Blue
       b == Colour::Red ? Colour::Yellow : Colour::Red
     end
   end

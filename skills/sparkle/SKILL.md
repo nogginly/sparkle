@@ -61,7 +61,7 @@ Read the page for the feature at hand.
 | [control-flow](reference/control-flow.md) | `if`, `unless`, `while`, `until`, `loop`, `case` |
 | [blocks](reference/blocks.md) | Loops over collections, lambdas, `&.name` |
 | [collections](reference/collections.md) | `map`, `select`, `reduce`, `min?`, `join` and the rest on `Array` |
-| [enums](reference/enums.md) | `enum`, members, predicates, exhaustive `case … in` |
+| [enums](reference/enums.md) | `enum`, members, predicates, exhaustive `case` with `in` |
 | [contracts](reference/contracts.md) | `expects`, `guarantees`, `maintains`, `old`, `result`, release builds |
 | [errors](reference/errors.md) | Partial methods (`!`), `raise`, `begin … rescue … ensure` |
 | [packages](reference/packages.md) | `require` of a directory, the library, the prelude, names |
