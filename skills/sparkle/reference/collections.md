@@ -16,7 +16,26 @@
 | `first?` | the first element, or `nil` when empty |
 | `min?`, `max?` | the smallest or largest element, or `nil` when empty |
 | `join(separator)` | each element's `string`, separated |
+| `shift?`, `pop?` | removes and returns the first or last element, or `nil` when empty |
 | `delete_at!(i)` | removes and returns the element at `i`; partial, fails past the end |
+
+`shift!` and `pop!` are the partial forms: they fail when the array is empty. `a[i] = v` can fail too, so write `a[i]! = v`.
+
+```crystal
+queue = [1, 2, 3]
+while job = queue.shift?
+  env.out <~ print("job #{job}")
+end
+empty = [] of Int64
+env.out <~ print("#{empty.pop?}")
+```
+
+```text
+job 1
+job 2
+job 3
+nil
+```
 
 ```crystal
 xs = [3, 1, 4, 1, 5]

@@ -5,6 +5,11 @@ a*2=8
 popped 2
 popped 1
 popped 0
+job 1
+job 2
+nil
+at 1
+at 2
 true true 8
 104 [nil] nil
 5

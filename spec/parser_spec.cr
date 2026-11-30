@@ -211,4 +211,10 @@ describe Parser do
       pair.forall.should be_empty
     end
   end
+
+  it "says a keyword cannot name a method" do
+    expect_raises(ParseError, "`next` is a keyword, so it cannot name a method: choose another name") { Parser.parse("class A\n  def next\n    1\n  end\nend\n") }
+    expect_raises(ParseError, "`next` is a keyword, so it cannot name a method: choose another name") { Parser.parse("actor A\n  on next\n  end\nend\n") }
+    expect_raises(ParseError, "`end` is a keyword") { Parser.parse("class A\n  def end\n  end\nend\n") }
+  end
 end

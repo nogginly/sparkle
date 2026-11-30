@@ -73,7 +73,7 @@ describe "Hash" do
     it "rewords the error for a bare lookup that can fail" do
       code, text = check_main("h = {\"a\" => 1}\nx = h[\"x\"]\n")
       code.should eq 1
-      text.should contain "this call can fail: mark it with `!` to handle the failure, as in `h[k]!` or `x.first!`; for a lookup, `h[k]?` gives nil instead"
+      text.should contain "this call can fail: mark it with `!` to handle the failure, as in `h[k]!`, `a[i]! = v` or `x.first!`; for a lookup, `h[k]?` gives nil instead"
     end
 
     it "gives nil when deleting a missing key" do
