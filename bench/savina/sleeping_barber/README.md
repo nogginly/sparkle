@@ -16,6 +16,7 @@ flowchart LR
 
 - **Actors.** A `Factory` that sends customers in one per message, with some work between arrivals; a `WaitingRoom`; a `Barber`, who works for a while on each haircut; and one `Customer` actor per customer.
 - **Ends** when every customer has had a haircut. The factory then asks the barber for the number of haircuts.
+- **Two regimes.** When customers arrive faster than the barber cuts, the room fills and a jam sets in: every return is one more message for the waiting room, which delays the barber further. How soon that happens depends on the cost of a message, which varies with the number of threads, so the work done varies too. The test runs this regime at its default size, with arrivals twice as fast as haircuts, to check that turned-away customers are all served in the end. `run.sh` times the other regime, arrivals five times slower than haircuts, where the room does not fill, so the work is the same on any number of threads.
 - **Prints** `haircuts: N`. How many customers were turned away depends on timing, so it is not printed. Defaults: 1,000 customers, 10 chairs.
 
 ## What it exercises

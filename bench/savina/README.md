@@ -37,7 +37,7 @@ Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes 
 | [big](big/README.md) | many-to-many messaging, sharing a `val` list of actors | works | 0.51 s (0.64 s) | 0.90 s (0.32 s) |
 | [bank_transaction](bank_transaction/README.md) | a request-reply protocol between peers, with contracts | works | 1.06 s (1.28 s) | 1.84 s (0.64 s) |
 | [dining_philosophers](dining_philosophers/README.md) | contention for a shared resource held by one actor, retries | works | 0.99 s (1.28 s) | 29.9 s (8.32 s) |
-| [sleeping_barber](sleeping_barber/README.md) | a bounded queue in one actor, turning work away | works; workaround for review | 0.71 s (1.28 s) | 1.02 s (0.64 s) |
+| [sleeping_barber](sleeping_barber/README.md) | a bounded queue in one actor, turning work away | works | 0.83 s (1.27 s) | 2.92 s (1.28 s) |
 | [cigarette_smokers](cigarette_smokers/README.md) | one coordinator choosing who runs next | works | 0.84 s (1.28 s) | 13.3 s (4.48 s) |
 | [bounded_buffer](bounded_buffer/README.md) | flow control between producers and consumers | works; workaround for review | 0.87 s (1.28 s) | 14.3 s (3.84 s) |
 | [concurrent_dictionary](concurrent_dictionary/README.md) | many clients of one `Hash` actor, request-reply | works | 0.74 s (1.27 s) | 10.8 s (3.84 s) |
@@ -71,7 +71,6 @@ Measured by the user with `run.sh`: one thread, and the default of 18. Wall time
 | bank_transaction (contracts) | 0.44 s (0.31) | 0.68 s (2.37) |
 | bank_transaction (pony) | 0.77 s (0.32) | 0.68 s (2.41) |
 | dining_philosophers | 2.06 s (1.20) | 10.36 s (173.3) |
-| sleeping_barber | 0.33 s (0.26) | 0.17 s (1.46) |
 | cigarette_smokers | 1.31 s (0.38) | 1.96 s (26.2) |
 | bounded_buffer | 0.75 s (0.32) | 4.56 s (66.9) |
 | concurrent_dictionary | 0.75 s (0.28) | 1.96 s (27.9) |
@@ -81,7 +80,7 @@ Measured by the user with `run.sh`: one thread, and the default of 18. Wall time
 - **Contracts and Sparkle cost nothing measurable**: the three bank transactions use the same CPU, 0.29 to 0.32 s; their wall times differ by whole steps of the runtime's clock, not by work.
 - **No benchmark gains from threads**, as in batch 1. Dining philosophers is the worst: refused philosophers retry at once, and on 18 threads that spinning costs 173 s of CPU.
 - **Logistic map has ten independent series, yet does not gain**: each step is a round trip between two actors, so the work is message-bound, as ping-pong is.
-- **Sleeping barber is not comparable across thread counts.** It is the only one faster on 18 threads, because it does less work there: on one thread, far more customers find the room full and come back (see [NOTES.md](NOTES.md)).
+- **Sleeping barber was left out**: in this run its work depended on the thread count. It has since been changed and is to be measured again (see [NOTES.md](NOTES.md)).
 
 ### Threads, on an NVIDIA DGX Spark
 

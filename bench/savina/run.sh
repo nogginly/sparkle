@@ -29,7 +29,7 @@ sizes() {
     big) echo "120 20000" ;;
     bank_transaction) echo "1000 500000" ;;
     dining_philosophers) echo "20 300000" ;;
-    sleeping_barber) echo "3500 1000 1000 1000" ;;
+    sleeping_barber) echo "80000 1000 5000 1000" ;;
     cigarette_smokers) echo "600000 1000" ;;
     bounded_buffer) echo "50 40 40 80000 25" ;;
     concurrent_dictionary) echo "20 100000 1000 10" ;;
