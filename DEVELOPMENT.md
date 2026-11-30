@@ -58,7 +58,8 @@ Command                          | Description
 `make ameba`                     | Install shards and build `bin/ameba`, unless `shards check` passes and `bin/ameba` exists
 `crystal tool format`            | Format all source code
 `make ponyc`                     | Install the prebuilt `ponyc` into `.tools/`
-`make ponyc-source`              | Build `ponyc` from the submodule (about an hour)
+`make ponyc-source`              | Build `ponyc` from the submodule (about an hour) and install it in `.tools/ponyc`
+`make ponyc-source-install`      | Install an already built `ponyc` from the submodule in `.tools/ponyc`
 `make install [PREFIX=DIR]`      | Install `sparkle` with the Pony library it builds against into one directory, `~/.local/sparkle` by default; see below
 `make uninstall [PREFIX=DIR]`    | Remove that directory
 `make clean`                     | Remove `bin/sparkle` and `.sparkle/`; keeps `bin/ameba`
