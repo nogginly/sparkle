@@ -13,15 +13,18 @@ cd "$root"
 # Savina's sizes, scaled up so that each run takes about a second of CPU on
 # one thread: at the paper's own sizes the start and stop of the runtime
 # outweigh the work.
-declare -A sizes=(
-  [ping_pong]="4000000"
-  [counting]="20000000"
-  [thread_ring]="100 10000000"
-  [fork_join_throughput]="60 300000"
-  [fork_join_creation]="400000"
-  [chameneos]="2000000"
-  [big]="120 20000"
-)
+sizes() {
+  case $1 in
+    ping_pong) echo "4000000" ;;
+    counting) echo "20000000" ;;
+    thread_ring) echo "100 10000000" ;;
+    fork_join_throughput) echo "60 300000" ;;
+    fork_join_creation) echo "400000" ;;
+    chameneos) echo "2000000" ;;
+    big) echo "120 20000" ;;
+    *) return 1 ;;
+  esac
+}
 order=(ping_pong counting thread_ring fork_join_throughput fork_join_creation chameneos big)
 ponyc=${SPARKLE_PONYC:-$root/.tools/ponyc/bin/ponyc}
 runs=5
@@ -59,11 +62,11 @@ if ((${#names[@]} == 0)); then
 fi
 
 for name in "${names[@]}"; do
-  if [[ -z ${sizes[$name]:-} ]]; then
+  if ! size=$(sizes "$name"); then
     echo "unknown benchmark: $name" >&2
     exit 1
   fi
-  read -r -a args <<<"${sizes[$name]}"
+  read -r -a args <<<"$size"
   dir=bench/savina/$name
 
   bin/sparkle build "$dir" --release >/dev/null
