@@ -62,6 +62,9 @@ describe "end to end" do
     examples.each do |spk|
       pending "runs examples/#{File.basename(File.dirname(spk))} (ponyc not found)"
     end
+    Dir.glob(File.join(ROOT, "bench", "savina", "*", "main.spk")).sort.each do |spk|
+      pending "runs bench/savina/#{File.basename(File.dirname(spk))} (ponyc not found)"
+    end
     pending "reports errors at the Sparkle line (ponyc not found)"
   else
     examples.each do |spk|
@@ -76,6 +79,15 @@ describe "end to end" do
         tree_code, tree = Dir.cd(ROOT) { Sparkle::Driver.tree_text(relative, tree_err) }
         tree_code.should eq(0), tree_err.to_s
         golden(File.join(dir, "expected.ast"), tree || "")
+      end
+    end
+
+    Dir.glob(File.join(ROOT, "bench", "savina", "*", "main.spk")).sort.each do |spk|
+      dir = File.dirname(spk)
+      it "runs bench/savina/#{File.basename(dir)}" do
+        code, stdout, err = build_and_run(File.join("bench", "savina", File.basename(dir), "main.spk"))
+        code.should eq(0), err
+        stdout.should eq File.read(File.join(dir, "expected.out"))
       end
     end
 

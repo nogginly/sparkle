@@ -1,0 +1,59 @@
+# Savina ping-pong: two actors exchange a message back and forth, N times.
+
+actor Pong
+  @count : UInt64 = 0
+
+  def self.new
+  end
+
+  on ping(sender : Ping)
+    @count += 1
+    sender <~ pong
+  end
+
+  on report(env : Env)
+    env.out <~ print("pongs: #{@count}")
+  end
+end
+
+actor Ping
+  @left : UInt64
+  @pong : Pong
+  @env : Env
+
+  def self.new(env : Env, n : UInt64, pong : Pong)
+    @env = env
+    @left = n
+    @pong = pong
+  end
+
+  on start
+    @pong <~ ping(self)
+  end
+
+  on pong
+    @left -= 1
+    if @left > 0
+      @pong <~ ping(self)
+    else
+      @pong <~ report(@env)
+    end
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    n = size(env, 10_000)
+    Ping.new(env, n, Pong.new) <~ start
+  end
+
+  def size(env : Env, fallback : UInt64) : UInt64
+    arg = env.args[1]?
+    return fallback unless arg
+    begin
+      arg.u64!
+    rescue
+      fallback
+    end
+  end
+end

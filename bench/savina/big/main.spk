@@ -1,0 +1,88 @@
+# Savina big: N actors each ping M random others, who pong back.
+
+require "random"
+
+actor Big
+  @id : USize
+  @pings : USize
+  @sink : Sink
+  @peers : val Array(Big) = [] of Big
+  @pongs : USize = 0
+
+  def self.new(id : USize, pings : USize, sink : Sink)
+    @id = id
+    @pings = pings
+    @sink = sink
+  end
+
+  on start(peers : val Array(Big))
+    @peers = peers
+    rand = Rand.new(@id.u64 + 1, 0)
+    @pings.times do |i|
+      begin
+        @peers[rand.int(@peers.size.u64).usize]! <~ ping(self)
+      rescue
+        @sink <~ lost
+      end
+    end
+  end
+
+  on ping(sender : Big)
+    sender <~ pong
+  end
+
+  on pong
+    @pongs += 1
+    @sink <~ done(@pongs) if @pongs == @pings
+  end
+end
+
+actor Sink
+  @env : Env
+  @actors : USize
+  @done : USize = 0
+  @pongs : USize = 0
+
+  def self.new(env : Env, actors : USize)
+    @env = env
+    @actors = actors
+  end
+
+  on done(pongs : USize)
+    @done += 1
+    @pongs += pongs
+    @env.out <~ print("actors: #{@done} pongs: #{@pongs}") if @done == @actors
+  end
+
+  on lost
+    @env.out <~ print("a ping was lost")
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    n = size(env, 1, 120)
+    pings = size(env, 2, 1_000)
+    sink = Sink.new(env, n)
+    peers = recover val do
+      list = [] of Big
+      n.times do |i|
+        list << Big.new(i, pings, sink)
+      end
+      list
+    end
+    peers.each do |peer|
+      peer <~ start(peers)
+    end
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

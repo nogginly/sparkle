@@ -19,15 +19,18 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - `main` also has values from jumps (#44): `next v`, `break v` and `return v` carry values in yielding methods. A used `yield` whose block has `next v` becomes `repeat … break v … until true else _SpkContract.absurd[T]() end`, with `T` the declared block type; a used call with `break v` or `return v` keeps the value in `y<n>out : (R | None)`, `R` the declared return type, and its value is `if done then <kept> else <rest> end`. `_SpkContract` now always has `absurd[T](): T` and is added once per package (`Tree#support?`). The prelude's `find`, `any?`, `all?` and friends return early. Rules in the spec's *yield* section; example `examples/yield_values`. The `implementer` wrote the specs, example, prelude rewrite and doc updates.
 - `main` also has narrowing (#46): optionals narrow and `nil` prints `nil` ([docs/nil-design.md](docs/nil-design.md), spec *Nil*); `src/sparkle/narrowing.cr` rewrites conditions into `match`es, reading each subject's type at a probe position (a `SEQ` at column 900000 up, `Report#expressions`). It also types hash literals.
 - `main` also has `Hash` (#48), unordered, over Pony's `Map` ([docs/hash-design.md](docs/hash-design.md), spec *Hash*), and fresh block-parameter names per inlined copy (`src/sparkle/renamer.cr`).
-- `print-collections`: `"#{x}"` and `x.string` print an `Array`, a `Hash` and a tuple as Crystal does (spec *Nil*, *Printing collections*), built by `Narrowing#shown` from the round's type. Not escaped: a quote inside a `String` element. Example `examples/printing`.
+- `main` also prints collections (#49): `"#{x}"` and `x.string` show an `Array`, a `Hash` and a tuple as Crystal does (`Narrowing#shown`).
+- `savina-plan` (#50): [docs/savina-plan.md](docs/savina-plan.md), with the user's decisions: benchmarks in `bench/savina/`, a README per benchmark for people, batch 1 then a review, Pony twins compared line by line, and a failure is logged and reviewed with the user case by case.
+- `savina-batch1` (stacked on #50): the seven micro benchmarks, each with `main.spk`, `README.md` and `expected.out`, run by the e2e spec; `run.sh` times them in CPU time at scaled-up sizes; a Pony twin for ping-pong. `bench/savina/NOTES.md` holds the friction log for the user's review. Also fixes a lexer bug from #48 (a line ending in `h[k]?` joined the next).
 - Left in step 2: `break` in a block whose `yield` value is used (`map { break … }`): it would have to abandon the expression around the `yield`.
 - Left in step 3: clauses on yielding, abstract and `tag` methods; `maintains` in traits, interfaces and primitives; an `old` type error points its note at the generated primitive.
 - Still not lowered: a NUL escape in a string, and statements after a jump in the same block.
 
 ## What's next
 
-1. The user reviews `print-collections`.
-2. Savina benchmarks (micro first) in `bench/savina/`, with `bench/savina/NOTES.md` as the friction log; a few hand-written Pony versions for comparison.
-3. A TCP echo spike, before the user writes the mini Redis or chat server from outside the repository.
+1. The user reviews #50 and `savina-batch1`, and goes through `bench/savina/NOTES.md`, deciding each entry.
+2. Timings: on the best of five runs, Sparkle's ping-pong and the Pony twin are level; chain-shaped benchmarks burn CPU on four threads in both (Pony's scheduler).
+3. Batch 2 (concurrency), with a Pony twin for bank transaction.
+4. A TCP echo spike, before the user writes the mini Redis or chat server from outside the repository.
 
 Dropped for now, maybe for good: calls without parentheses. Deferred: methods inside an `enum`, flag enums, enum base types, destructuring assignment, a default type for chars, field-level invariants, constrained types.

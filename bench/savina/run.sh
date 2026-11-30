@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Times each Savina benchmark at the paper's full size: best of five runs on
+# one scheduler thread, and best of five on the default thread count. It
+# reports CPU time (user plus system), and wall time beside it: on some
+# virtual machines wall time is coarse, and a Pony program's start and stop
+# alone can take tens of milliseconds.
+# Usage: bench/savina/run.sh [benchmark ...]
+#
+# THREADS lists the scheduler thread counts to time, "all" meaning the
+# runtime's default (one per core); it defaults to "1 all". FLAGS adds
+# runtime options to every run, such as --ponynoblock. For example:
+#   THREADS="1 2 4 6 18" FLAGS=--ponynoblock bench/savina/run.sh ping_pong
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$root"
+
+# Savina's sizes, scaled up so that each run takes about a second of CPU on
+# one thread: at the paper's own sizes the start and stop of the runtime
+# outweigh the work.
+sizes() {
+  case $1 in
+    ping_pong) echo "4000000" ;;
+    counting) echo "20000000" ;;
+    thread_ring) echo "100 10000000" ;;
+    fork_join_throughput) echo "60 300000" ;;
+    fork_join_creation) echo "400000" ;;
+    chameneos) echo "2000000" ;;
+    big) echo "120 20000" ;;
+    *) return 1 ;;
+  esac
+}
+order=(ping_pong counting thread_ring fork_join_throughput fork_join_creation chameneos big)
+ponyc=${SPARKLE_PONYC:-$root/.tools/ponyc/bin/ponyc}
+runs=5
+threads=${THREADS:-1 all}
+read -r -a flags <<<"${FLAGS:-}"
+
+# best_time BINARY ARGS...: "cpu wall" for the run with the least CPU time
+# (user plus system, in seconds) over $runs runs.
+best_time() {
+  local best="" best_wall="" t cpu wall i
+  local TIMEFORMAT="%U %S %R"
+  for ((i = 0; i < runs; i++)); do
+    t=$({ time "$@" >/dev/null; } 2>&1)
+    read -r user sys wall <<<"$t"
+    cpu=$(awk -v u="$user" -v s="$sys" 'BEGIN { printf "%.3f", u + s }')
+    if [[ -z $best ]] || awk -v a="$cpu" -v b="$best" 'BEGIN { exit !(a < b) }'; then
+      best=$cpu
+      best_wall=$wall
+    fi
+  done
+  echo "$best $best_wall"
+}
+
+report() {
+  # report LABEL BINARY SIZE...
+  local label=$1 binary=$2
+  shift 2
+  local line="" count cpu wall
+  for count in $threads; do
+    local option=()
+    [[ $count == all ]] || option=("--ponymaxthreads=$count")
+    read -r cpu wall <<<"$(best_time "$binary" "$@" ${flags[@]+"${flags[@]}"} ${option[@]+"${option[@]}"})"
+    line+=$(printf '  %s: %s s cpu (%s s wall)' "$count" "$cpu" "$wall")
+  done
+  printf '%-22s%s\n' "$label" "$line"
+}
+
+names=("$@")
+if ((${#names[@]} == 0)); then
+  names=("${order[@]}")
+fi
+
+for name in "${names[@]}"; do
+  if ! size=$(sizes "$name"); then
+    echo "unknown benchmark: $name" >&2
+    exit 1
+  fi
+  read -r -a args <<<"$size"
+  dir=bench/savina/$name
+
+  bin/sparkle build "$dir" --release >/dev/null
+  report "$name" ".sparkle/bin/$name" "${args[@]}"
+
+  if [[ -f $dir/pony/main.pony ]]; then
+    mkdir -p ".sparkle/pony"
+    log=$("$ponyc" -b "${name}_pony" -o ".sparkle/pony" "$dir/pony" 2>&1) || {
+      echo "$log" >&2
+      exit 1
+    }
+    report "$name (pony)" ".sparkle/pony/${name}_pony" "${args[@]}"
+  fi
+done

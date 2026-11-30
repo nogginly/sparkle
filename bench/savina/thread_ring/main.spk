@@ -1,0 +1,53 @@
+# Savina thread ring: a token goes round a ring of N actors for R hops.
+
+actor Node
+  @id : USize
+  @env : Env
+  @next : Node? = nil
+
+  def self.new(env : Env, id : USize)
+    @env = env
+    @id = id
+  end
+
+  on link(next_node : Node)
+    @next = next_node
+  end
+
+  on token(hops : USize)
+    if hops == 0
+      @env.out <~ print("stopped at #{@id}")
+    elsif n = @next
+      n <~ token(hops - 1)
+    end
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    nodes = size(env, 1, 100)
+    hops = size(env, 2, 10_003)
+    ring = [] of Node
+    nodes.times do |i|
+      ring << Node.new(env, i)
+    end
+    begin
+      ring.each_with_index do |node, i|
+        node <~ link(ring[(i + 1) % nodes]!)
+      end
+      ring[0]! <~ token(hops)
+    rescue
+      env.out <~ print("empty ring")
+    end
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

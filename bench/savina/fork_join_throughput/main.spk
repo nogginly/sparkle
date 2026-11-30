@@ -1,0 +1,65 @@
+# Savina fork-join throughput: N messages to each of K workers, each doing a little arithmetic.
+
+actor Worker
+  @seen : USize = 0
+  @expected : USize
+  @sink : Sink
+  @total : Float64 = 0.0
+
+  def self.new(expected : USize, sink : Sink)
+    @expected = expected
+    @sink = sink
+  end
+
+  on work(theta : Float64)
+    s = theta.sin
+    @total += s * s
+    @seen += 1
+    @sink <~ finished(@seen) if @seen == @expected
+  end
+end
+
+actor Sink
+  @env : Env
+  @workers : USize
+  @done : USize = 0
+  @messages : USize = 0
+
+  def self.new(env : Env, workers : USize)
+    @env = env
+    @workers = workers
+  end
+
+  on finished(seen : USize)
+    @done += 1
+    @messages += seen
+    @env.out <~ print("workers: #{@done} messages: #{@messages}") if @done == @workers
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    workers = size(env, 1, 8)
+    messages = size(env, 2, 10_000)
+    sink = Sink.new(env, workers)
+    pool = [] of Worker
+    workers.times do |i|
+      pool << Worker.new(messages, sink)
+    end
+    messages.times do |m|
+      pool.each do |worker|
+        worker <~ work(37.2)
+      end
+    end
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end
