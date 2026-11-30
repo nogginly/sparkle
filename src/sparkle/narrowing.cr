@@ -321,18 +321,15 @@ module Sparkle
       e
     end
 
-    # `while x` and `while v = expr`: a loop that matches its subject on
-    # every turn, and leaves at the first nil.
+    # `while x`, `while v = expr` and `while x && c`: a loop that matches
+    # its subjects on every turn, and leaves when one is nil or a plain term
+    # is false.
     private def while_(e : While) : Expr
       unless e.inverted
-        term = single_term(e.cond, false)
-        if term && term.kind == :present && (local = term.local) && (type = term.type)
-          name = term.expr.is_a?(Assign) && @assigned[local] == 1 ? local : fresh(local)
-          subject = subject_of(term, local, name, e)
-          body = name == local ? e.body : rename(e.body, local, name)
-          @decided = true
-          matched = Case.new(e.line, e.col, expr(subject), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], stmts(body))], [Break.new(e.line, e.col).as(Expr)])
-          return While.new(e.line, e.col, BoolLit.new(e.line, e.col, true), [matched.as(Expr)])
+        terms = terms(e.cond)
+        if terms && terms.any? { |term| term.kind == :present && term.local } && leading_assigns?(terms)
+          looped = branch(e, terms, e.body, [Break.new(e.line, e.col).as(Expr)])
+          return While.new(e.line, e.col, BoolLit.new(e.line, e.col, true), [looped] of Expr)
         end
       end
       e.cond = truth(e.cond)

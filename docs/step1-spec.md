@@ -147,10 +147,11 @@ All other type names pass through unchanged, so every Pony stdlib type is usable
 | `f(x: 1)` | `f(where x = 1)` | named arguments |
 | `Message.new(payload: s)`, where some `def self.new(payload …)` in the package has its `payload` primed | `Message.create(where payload' = s)` | a named argument is primed when a Sparkle method of the same Pony name, anywhere in the package, primes that parameter *(typeless: matched by method name, not by receiver type)* |
 | `a[i]` / `a[i]!` | `a(i)` / `a(i)?` | |
-| `a[i] = v` / `a[i]! = v` | `a(i) = v` / `a(i)? = v` | |
+| `a[i] = v` / `a[i]! = v` | `a(i) = v` / `a(i)? = v` | `Array`'s update can fail, so it needs `a[i]! = v`; the error points at the line |
+| `a.shift?`, `a.pop?` | `try a.shift()? else None end` | from the prelude: the first or last element, removed, or `nil` when empty; `shift!` and `pop!` are Pony's partial `shift` and `pop` |
 | `x.name = v` | `x.set_name(v)` | |
 | `x.first!` / `x.parse!(s)` | `x.first()?` / `x.parse(s)?` | `!` is Pony's partial-call `?` |
-| `x.empty?` | `x.is_empty()` | |
+| `x.empty?` | `x.is_empty()` | a name ending in `?` is `is_` and the name; errors print it back as `empty?` |
 | `x.as!(T)` | `(x as T)` | |
 | `x.nil?` | `(x is None)` | narrows `x` in the branches it decides; see *Nil* below |
 | `counter <~ add(3)` / `self <~ tick` | `counter.add(3)` / `this.tick()` | posts a message; see *Messages* below | |
@@ -167,6 +168,7 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 | `unless x.nil? … end` | as `if x` | `x` in the branch |
 | `if v = expr` | `match expr \| let v: T => …` | `v`, which exists only in the branch, as any local first assigned in one |
 | `while v = expr`, `while x` | `while true do match expr \| let v: T => … else break end end` | `v` or `x` in the body, each turn |
+| `while x && c` | `while true do match x \| let x1: T if c1 => … else break end end` | `x` in `c` and in the body, each turn; as `if`, any `v = expr` terms first |
 | `return unless x`, then more statements | `match x \| let x1: T => <the rest> else return end` | `x` in the rest of the block; also for `next`, `break` and `raise`, and for `if x.nil?` with a body that ends in one |
 | `x && c`, as a value | `match x \| let x1: T => c else false end` | `x` in `c` |
 | `x.nil? \|\| c`, as a value | `match x \| let x1: T => c else true end` | `x` in `c` |
@@ -177,7 +179,7 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 
 - **Conditions** take a `Bool` or an optional: an optional is true when it is not `nil`. Anything else is an error, `a condition needs a Bool or an optional, and n is Int64`, and so is a `Bool?`, whose `false` would read as present: compare it, `x == true`.
 - **Only locals and parameters narrow.** `if @v` tests the field and leaves it optional, as in Crystal, since a call in the branch could change it: write `if v = @v`. A call or a field read in a condition is tested for `nil`, not narrowed.
-- **Assigning a narrowed local** ends its narrowing: reads after the assignment read the local itself, still optional. A loop, block or lambda in the region that assigns it is not narrowed at all, since it may run again after the assignment. Crystal re-types the local; here an error from `ponyc` points at the read. Write a new name instead.
+- **Assigning a narrowed local** ends its narrowing: reads after the assignment read the local itself, still optional. A loop, block or lambda inside the region that assigns it is not narrowed at all, since it may run again after the assignment. Crystal re-types the local; here an error from `ponyc` points at the read. Write a new name instead. A `while` whose own condition narrows the local is different: the condition matches it afresh each turn, so `while current && current.value < v` … `current = current.following` narrows `current` in the body up to the assignment, including in its value.
 - **Order.** A `v = expr` term in an `&&` chain must come before the other terms, so that matching the subjects first keeps left-to-right order; otherwise it is tested, not narrowed.
 - **`x && c` as a value** is a `Bool`, `false` when `x` is `nil`, where Crystal gives `nil`.
 - **Rounds.** A narrowing waits for its subject's type. Until it is known, the subject is lowered inside a sequence at a position of its own, column 900000 up, whose type the round reports; the condition is left as written meanwhile. A subject that is itself narrowed, or copied out of a yielding method, waits one more round. A subject never typed is left as written, and `ponyc` reports it.
@@ -534,6 +536,10 @@ fun box _spk_maintains(spk_after: String) =>
 
 1. **Positions.** Every lowered node carries the `.spk` file, line and column it came from, so `ponyc` reports errors at the Sparkle line and quotes it.
 2. **Diagnostics.** Pony type expressions inside messages are re-printed in Sparkle syntax, including in notes that point into the Pony stdlib (`Array[String val] ref` → `ref Array(val String)`, `(String val | None val)` → `val String?`). A primed name loses its prime, and an enum member's Pony name is printed as Sparkle's: `ColourRed` → `Colour::Red`.
+   - A method name `is_x` prints as `x?`.
+   - A method that changes its object without `def ref` is named: "this method changes the object, so it must be declared `def ref add_one`", at its `def` line; writing a field in one says "this writes a field, so the method must be declared `def ref`".
+   - An accessor that returns a field holding a `ref` object, `def following : Node? = @following`, gets a note with the result type to write, `def following : this->Node?`: a `def` without `ref` sees its fields as `box`.
+   - A keyword cannot name a method (`on next`, `def end`): "`next` is a keyword, so it cannot name a method: choose another name". Crystal allows it; Sparkle may later.
 3. **Capability statistics.** `sparkle caps` reports, per file, how many capability annotations were written, by position (type declaration, `def`, type, `recover`) and by capability.
 
 ## 6. CLI

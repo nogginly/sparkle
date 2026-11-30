@@ -30,12 +30,11 @@ class SortedList
   def ref add(value : USize) : Bool
     previous : Node? = nil
     current = @head
-    while node = current
-      return false if node.value == value
-      break if node.value > value
-      previous = node
-      current = node.following
+    while current && current.value < value
+      previous = current
+      current = current.following
     end
+    return false if current && current.value == value
     added = Node.new(value, current)
     if last = previous
       last.following = added
@@ -48,19 +47,18 @@ class SortedList
 
   def includes?(value : USize) : Bool
     current = @head
-    while node = current
-      return node.value == value if node.value >= value
-      current = node.following
+    while current && current.value < value
+      current = current.following
     end
-    false
+    !current.nil? && current.value == value
   end
 
   def sum : USize
     total : USize = 0
     current = @head
-    while node = current
-      total += node.value
-      current = node.following
+    while current
+      total += current.value
+      current = current.following
     end
     total
   end

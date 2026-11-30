@@ -295,7 +295,7 @@ module Sparkle
       kind = m.kind == "be" ? Tk::BE : (constructor ? Tk::NEW : Tk::FUN)
       cap = m.cap
       cap ||= "ref" if !constructor && m.kind != "be" && Rules.mutating_name?(m.name)
-      cap_node = cap ? @tree.node(capability(m, cap), at(m)) : none
+      cap_node = cap ? @tree.node(capability(m, cap), at(m)) : @tree.node(Tk::NONE, at(m))
       name_at = {m.name_line, m.name_col}
       @scope = Set(String).new
       params = m.params.map do |param|
@@ -643,7 +643,7 @@ module Sparkle
       when Index
         ordered(target.recv, target.args + [e.value], receiver(target.recv)) do |recv|
           args = target.args.map { |arg| @tree.node(Tk::SEQ, at(arg), [expr(arg)]) }
-          partial = target.bang ? @tree.node(Tk::QUESTION, at(target)) : none
+          partial = @tree.node(target.bang ? Tk::QUESTION : Tk::NONE, at(target))
           read = @tree.node(Tk::CALL, at(target), [recv, args.empty? ? none : @tree.node(Tk::POSITIONALARGS, at(target), args), none, partial])
           @tree.node(Tk::ASSIGN, at(e), [read, expr(e.value)])
         end
@@ -957,7 +957,7 @@ module Sparkle
     # `recv[args]`, or `recv[args]!` when partial.
     private def index(e : Index) : Node
       args = e.args.map { |arg| @tree.node(Tk::SEQ, at(arg), [expr(arg)]) }
-      partial = e.bang || e.nilable ? @tree.node(Tk::QUESTION, at(e)) : none
+      partial = @tree.node(e.bang || e.nilable ? Tk::QUESTION : Tk::NONE, at(e))
       call = ordered(e.recv, e.args, receiver(e.recv)) do |recv|
         @tree.node(Tk::CALL, at(e), [recv, args.empty? ? none : @tree.node(Tk::POSITIONALARGS, at(e), args), none, partial])
       end

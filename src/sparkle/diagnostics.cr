@@ -8,6 +8,7 @@ module Sparkle
     LOCATION = /\A(\s*)(.+?):(\d+):(\d+): (.*)\z/
     CARET    = /\A\s*\^\s*\z/
     INLINED  = /\b(?:y\d+_|spk_n\d+_)+(?=[a-z_])/
+    QUERY    = /\bis_([a-z][a-z0-9_]*)\b/
 
     # Re-prints each message of ponyc's `output` in Sparkle terms: Pony types
     # in Sparkle syntax, primed names unprimed, the enum `names` mapped back,
@@ -36,8 +37,12 @@ module Sparkle
           end
           out << "#{indent}    in the copy inlined at #{origin.call_file}:#{origin.call_line}:#{origin.call_col}"
         else
-          out << "#{indent}#{m[2]}:#{m[3]}:#{m[4]}: #{text(m[5], names)}"
+          message = m[5] == BOX_CHANGE && excerpt ? box_change(lines[i + 1]) : text(m[5], names)
+          out << "#{indent}#{m[2]}:#{m[3]}:#{m[4]}: #{message}"
           out << lines[i + 1] << lines[i + 2] if excerpt
+          if excerpt && m[5].starts_with?("function return type: ") && box_field?(lines, i + 3)
+            viewpoint_hint(lines[i + 1]).try { |hint| out << "#{indent}    #{hint}" }
+          end
           out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.usize.times`" if m[2].ends_with?("collections/range.pony")
         end
         i += excerpt ? 3 : 1
@@ -46,15 +51,46 @@ module Sparkle
       output.ends_with?('\n') ? text + "\n" : text
     end
 
+    BOX_CHANGE = "you are trying to change state in a box function; this would be possible in a ref function"
+    DEF_NAME   = /\bdef\s+(?:self\.)?([A-Za-z_][A-Za-z0-9_]*[?!=]?)/
+
+    # The note on a method that changes its object, naming the method from
+    # the quoted `source` line.
+    private def self.box_change(source : String) : String
+      name = DEF_NAME.match(source).try(&.[1])
+      fix = name ? "`def ref #{name}`" : "`def ref`"
+      "this method changes the object, so it must be declared #{fix}"
+    end
+
+    ACCESSOR = /\bdef\s+([A-Za-z_][A-Za-z0-9_]*[?!]?)\s*:\s*(.+?)\s*(?:=\s.*)?\z/
+
+    # Whether the rest of this error, from line `from`, says a `box` was
+    # given where a `ref` was wanted.
+    private def self.box_field?(lines : Array(String), from : Int32) : Bool
+      lines[from..].each do |line|
+        break if line.starts_with?("Error:")
+        return true if line.includes?("box is not a subcap of ref")
+      end
+      false
+    end
+
+    # For an accessor whose result is a field seen as `box`: how to write
+    # its result type, from the quoted `source` line of the method.
+    private def self.viewpoint_hint(source : String) : String?
+      m = ACCESSOR.match(source.strip) || return
+      "a `def` without `ref` sees its fields as `box`, read-only: to return one, give the caller the same access as it has to the object, `def #{m[1]} : this->#{m[2]}`"
+    end
+
     # Messages ponyc gives in Pony's terms, as Sparkle says them.
     MESSAGES = {
-      "call is not partial but the method is - a question mark is required after this call" => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
-      "match marked \\exhaustive\\ is not exhaustive"                                       => "this `case` has `in` branches, so they must cover every case, and they do not",
+      "call is not partial but the method is - a question mark is required after this call"                    => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!`, `a[i]! = v` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
+      "cannot write to a field in a box function. If you are trying to change state in a function use fun ref" => "this writes a field, so the method must be declared `def ref`",
+      "match marked \\exhaustive\\ is not exhaustive"                                                          => "this `case` has `in` branches, so they must cover every case, and they do not",
     }
 
     private def self.text(s : String, names : Hash(String, String)) : String
       s = MESSAGES[s]? || s
-      PonyType.rewrite(s).gsub(PRIMED, "'\\1'").gsub(INLINED, "").gsub(/\b[A-Z][A-Za-z0-9_]*\b/) { |word| names[word]? || word }
+      PonyType.rewrite(s).gsub(PRIMED, "'\\1'").gsub(INLINED, "").gsub(QUERY, "\\1?").gsub(/\b[A-Z][A-Za-z0-9_]*\b/) { |word| names[word]? || word }
     end
 
     # Whitespace that places a caret under column `col` of `src`.
