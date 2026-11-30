@@ -163,3 +163,18 @@ end
 ```text
 args: 1
 ```
+
+## Threads
+
+A program runs on one scheduler thread per core by default, and actors move between threads to share the work. Moving costs: on Pony 0.78.2, a message handed to an actor on another thread takes about 25 times as long as one to an actor on the same thread (about 0.8 µs against 30 ns, measured on an 18-core Apple M5 Pro). Idle threads also spin while they look for work, so CPU use grows with the thread count even when nothing runs in parallel.
+
+- **Many small messages, little work in each** (a chain such as ping-pong, or a token round a ring): fewer threads are faster. On one thread such a program can run ten times as fast in wall time, at a fraction of the CPU.
+- **Real work per message** (a computation, parsing a chunk): more threads should help once the work outweighs the hand-off; how much work that takes is not yet measured.
+
+Choose the number when running the program, with the runtime's own option, after `--`:
+
+```bash
+sparkle run app -- --ponymaxthreads=1
+```
+
+`--ponymaxthreads=N` caps the threads; `--ponynoblock` turns off the cycle detector's messages, which shortens a one-thread run further. The measurements are in the Savina benchmarks of Sparkle's repository, `bench/savina/README.md`.
