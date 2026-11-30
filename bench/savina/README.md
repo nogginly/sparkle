@@ -37,7 +37,7 @@ Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes 
 | [big](big/README.md) | many-to-many messaging, sharing a `val` list of actors | works | 0.51 s (0.64 s) | 0.90 s (0.32 s) |
 | [bank_transaction](bank_transaction/README.md) | a request-reply protocol between peers, with contracts | works | 1.06 s (1.28 s) | 1.84 s (0.64 s) |
 | [dining_philosophers](dining_philosophers/README.md) | contention for a shared resource held by one actor, retries | works | 0.99 s (1.28 s) | 29.9 s (8.32 s) |
-| [sleeping_barber](sleeping_barber/README.md) | a bounded queue in one actor, turning work away | works | 0.83 s (1.27 s) | 2.92 s (1.28 s) |
+| [sleeping_barber](sleeping_barber/README.md) | a bounded queue in one actor, turning work away | works; workaround for review | 0.83 s (1.27 s) | 2.92 s (1.28 s) |
 | [cigarette_smokers](cigarette_smokers/README.md) | one coordinator choosing who runs next | works | 0.84 s (1.28 s) | 13.3 s (4.48 s) |
 | [bounded_buffer](bounded_buffer/README.md) | flow control between producers and consumers | works; workaround for review | 0.87 s (1.28 s) | 14.3 s (3.84 s) |
 | [concurrent_dictionary](concurrent_dictionary/README.md) | many clients of one `Hash` actor, request-reply | works | 0.74 s (1.27 s) | 10.8 s (3.84 s) |
