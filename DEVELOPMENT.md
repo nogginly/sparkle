@@ -43,6 +43,7 @@ Host  | Note
 ------|--------------------------------------------------------------------------------------------------------------------------------
 macOS | Needs Xcode or its Command Line Tools (`xcode-select --install`), new enough to read the Pony release's LLVM bitcode: Xcode 26 for Pony 0.78.2. An older one fails to link `bin/sparkle` with "Invalid bitcode version"
 Linux | Pony publishes builds per distribution. Set `PONYC_DISTRO` (for example `ubuntu24.04`) if yours is not detected or has no build
+Linux with Homebrew's Crystal | `bin/sparkle` needs Crystal's garbage collector, `libgc.so.1`, which Homebrew keeps in its own prefix. Without it, `bin/sparkle` stops with "error while loading shared libraries: libgc.so.1". Add `export LD_LIBRARY_PATH="$(brew --prefix)/lib:$LD_LIBRARY_PATH"` to your shell's profile
 
 On any other host, use `make ponyc-source`.
 
