@@ -49,11 +49,12 @@ actor Consumer
 end
 
 actor Manager
-  maintains @buffer.size <= @capacity
+  maintains @buffer.size + @promised <= @capacity
 
   @env : Env
   @capacity : USize
   @producers : USize = 0
+  @promised : USize = 0
   @consumers : Array(Consumer) = [] of Consumer
   @buffer : Array(USize) = [] of USize
   @idle : Array(Consumer) = [] of Consumer
@@ -71,26 +72,25 @@ actor Manager
   on start(producers : USize, consumers : USize, items : USize, work : USize)
     @producers = producers
     producers.times do |i|
-      Producer.new(i, items, work, self) <~ produce
+      @waiting << Producer.new(i, items, work, self)
     end
     consumers.times do |i|
       consumer = Consumer.new(work, self)
       @consumers << consumer
       @idle << consumer
     end
+    release
   end
 
   on data(item : USize, producer : Producer)
+    @promised -= 1
     begin
       @idle.shift! <~ take(item)
     rescue
       @buffer << item
     end
-    if @buffer.size < @capacity
-      producer <~ produce
-    else
-      @waiting << producer
-    end
+    @waiting << producer
+    release
   end
 
   on available(consumer : Consumer)
@@ -101,14 +101,13 @@ actor Manager
       finish
       return
     end
-    begin
-      @waiting.shift! <~ produce
-    rescue
-    end
+    release
   end
 
   on exhausted
+    @promised -= 1
     @exhausted += 1
+    release
     finish
   end
 
@@ -118,6 +117,19 @@ actor Manager
     @sum += sum
     if @stopped == @consumers.size
       @env.out <~ print("items: #{@count} sum: #{@sum}")
+    end
+  end
+
+  # Lets waiting producers make one item each, while the items buffered and
+  # the items promised fit in the buffer.
+  def ref release
+    while @buffer.size + @promised < @capacity
+      begin
+        @waiting.shift! <~ produce
+        @promised += 1
+      rescue
+        return
+      end
     end
   end
 

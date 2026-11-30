@@ -14,6 +14,7 @@ flowchart LR
 ```
 
 - **Actors.** P `Producer`s, C `Consumer`s and one `Manager`. The manager keeps the buffer, the consumers waiting for an item, and the producers waiting for room.
+- **The bound counts promises.** A producer told to produce has an item on its way, so the manager counts those too: items buffered plus items promised never pass B. Counting only the buffer lets it overshoot by up to P, which the manager's `maintains` caught when many threads ran.
 - **Each item** costs some work to make and some to use.
 - **Ends** when every producer has made its items and every consumer is idle with the buffer empty. The consumers then report how many items they used and their sum.
 - **Prints** `items: P×I sum: S`. Which consumer gets which item depends on timing, but the items themselves do not, so the sum is the same on every run. Defaults: a buffer of 50, 40 producers and 40 consumers, 100 items each.

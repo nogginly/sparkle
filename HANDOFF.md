@@ -21,15 +21,17 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - `main` also has `Hash` (#48), unordered, over Pony's `Map` ([docs/hash-design.md](docs/hash-design.md), spec *Hash*), and fresh block-parameter names per inlined copy (`src/sparkle/renamer.cr`).
 - `main` also prints collections (#49): `"#{x}"` and `x.string` show an `Array`, a `Hash` and a tuple as Crystal does (`Narrowing#shown`).
 - `main` also has the Savina plan and batch 1 (#50, #51): seven micro benchmarks in `bench/savina/`, each with a README for people and `expected.out` run by the e2e spec; `run.sh` (THREADS, FLAGS) reports CPU time; a Pony twin for ping-pong; `NOTES.md`, the friction log. Measured on three machines (cloud x86-64, the user's M5 Pro and DGX Spark): Sparkle and Pony are level; Pony 0.78.2's scheduler makes message-bound programs many times slower on more threads, and wall time on Linux comes in ~0.318 s steps. An upstream ponyc issue is drafted for the user, not posted. `make ponyc-source` now installs into `.tools/ponyc` (#52).
-- `friction-batch1`: the user's decisions on batch 1's log. Crystal's exhaustive `case` only (`case x` / `in A`); `case x in` with `when` is an error, as are mixing `in` and `when` and `else` after `in`. A type followed by a capability says to write it first. A `times` or range on a non-`USize` gets a note naming `n.usize.times`.
+- `main` also has the user's decisions on batch 1's log (#53). Crystal's exhaustive `case` only (`case x` / `in A`); `case x in` with `when` is an error, as are mixing `in` and `when` and `else` after `in`. A type followed by a capability says to write it first. A `times` or range on a non-`USize` gets a note naming `n.usize.times`.
+- `savina-batch2`: eight concurrency benchmarks, written by the main session; `expected.out`, `run.sh` sizes, the README table and the Pony twin of bank transaction by the `implementer`. All run and are tested. Bank transaction, with contracts, is level with its Pony twin, contracts on or off. The bounded buffer's `maintains` caught a race in the benchmark's own protocol, now fixed. `NOTES.md` (*Batch 2*) has rows marked *for review*, each worked around so the benchmark runs: keywords as method names (`next`), `shift?`/`pop?`, a missing location on a failing `a[i] = v`, `def ref` on an actor's helper, `this->` for an accessor of a `ref` field, and a loop that assigns a narrowed local.
 - Left in step 2: `break` in a block whose `yield` value is used (`map { break … }`): it would have to abandon the expression around the `yield`.
 - Left in step 3: clauses on yielding, abstract and `tag` methods; `maintains` in traits, interfaces and primitives; an `old` type error points its note at the generated primitive.
 - Still not lowered: a NUL escape in a string, and statements after a jump in the same block.
 
 ## What's next
 
-1. The user reviews `friction-batch1`.
-2. Savina batch 2 (concurrency): bank transaction, dining philosophers, sleeping barber, cigarette smokers, bounded buffer, concurrent dictionary, sorted linked list, logistic map; a Pony twin for bank transaction; a review of the log after it.
+1. The user reviews `savina-batch2` and decides each row of `NOTES.md` marked *for review*.
+2. Those decisions, as a friction branch, as after batch 1.
 3. A TCP echo spike, before the user writes the mini Redis or chat server from outside the repository.
+4. Savina batch 3 (parallelism), with a Pony twin for trapezoid.
 
 Dropped for now, maybe for good: calls without parentheses. Deferred: methods inside an `enum`, flag enums, enum base types, destructuring assignment, a default type for chars, field-level invariants, constrained types.
