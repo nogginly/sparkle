@@ -5,6 +5,11 @@
 # virtual machines wall time is coarse, and a Pony program's start and stop
 # alone can take tens of milliseconds.
 # Usage: bench/savina/run.sh [benchmark ...]
+#
+# THREADS lists the scheduler thread counts to time, "all" meaning the
+# runtime's default (one per core); it defaults to "1 all". FLAGS adds
+# runtime options to every run, such as --ponynoblock. For example:
+#   THREADS="1 2 4 6 18" FLAGS=--ponynoblock bench/savina/run.sh ping_pong
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -28,6 +33,8 @@ sizes() {
 order=(ping_pong counting thread_ring fork_join_throughput fork_join_creation chameneos big)
 ponyc=${SPARKLE_PONYC:-$root/.tools/ponyc/bin/ponyc}
 runs=5
+threads=${THREADS:-1 all}
+read -r -a flags <<<"${FLAGS:-}"
 
 # best_time BINARY ARGS...: "cpu wall" for the run with the least CPU time
 # (user plus system, in seconds) over $runs runs.
@@ -50,10 +57,14 @@ report() {
   # report LABEL BINARY SIZE...
   local label=$1 binary=$2
   shift 2
-  local one_cpu one_wall all_cpu all_wall
-  read -r one_cpu one_wall <<<"$(best_time "$binary" "$@" --ponymaxthreads=1)"
-  read -r all_cpu all_wall <<<"$(best_time "$binary" "$@")"
-  printf '%-22s 1 thread: %s s cpu (%s s wall)  all threads: %s s cpu (%s s wall)\n' "$label" "$one_cpu" "$one_wall" "$all_cpu" "$all_wall"
+  local line="" count cpu wall
+  for count in $threads; do
+    local option=()
+    [[ $count == all ]] || option=("--ponymaxthreads=$count")
+    read -r cpu wall <<<"$(best_time "$binary" "$@" ${flags[@]+"${flags[@]}"} ${option[@]+"${option[@]}"})"
+    line+=$(printf '  %s: %s s cpu (%s s wall)' "$count" "$cpu" "$wall")
+  done
+  printf '%-22s%s\n' "$label" "$line"
 }
 
 names=("$@")
