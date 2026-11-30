@@ -1,0 +1,101 @@
+# Savina logistic map: S series each iterate x = r·x·(1 − x) for N terms,
+# asking a rate actor of their own to compute every term.
+
+actor RateComputer
+  @rate : Float64
+
+  def self.new(rate : Float64)
+    @rate = rate
+  end
+
+  on compute(term : Float64, series : Series)
+    series <~ next_term(@rate * term * (1.0 - term))
+  end
+end
+
+actor Series
+  @id : USize
+  @left : USize
+  @term : Float64
+  @computer : RateComputer
+  @master : Master
+
+  def self.new(id : USize, terms : USize, start : Float64, rate : Float64, master : Master)
+    @id = id
+    @left = terms
+    @term = start
+    @computer = RateComputer.new(rate)
+    @master = master
+  end
+
+  on start
+    step
+  end
+
+  on next_term(term : Float64)
+    @term = term
+    step
+  end
+
+  def ref step
+    if @left == 0
+      @master <~ result(@id, @term)
+    else
+      @left -= 1
+      @computer <~ compute(@term, self)
+    end
+  end
+end
+
+actor Master
+  @env : Env
+  @terms : USize
+  @results : Array(Float64) = [] of Float64
+  @reported : USize = 0
+
+  def self.new(env : Env, series : USize, terms : USize)
+    @env = env
+    @terms = terms
+    series.times do |i|
+      @results << 0.0
+    end
+  end
+
+  on start
+    @results.size.times do |i|
+      first = 0.0025 * (i + 1).f64
+      rate = 3.46 + (0.0025 * i.f64)
+      Series.new(i, @terms, first, rate, self) <~ start
+    end
+  end
+
+  on result(id : USize, term : Float64)
+    begin
+      @results[id]! = term
+    rescue
+      @env.out <~ print("no series #{id}")
+    end
+    @reported += 1
+    if @reported == @results.size
+      @env.out <~ print("series: #{@reported} terms: #{@terms} sum: #{@results.sum}")
+    end
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    series = size(env, 1, 10)
+    terms = size(env, 2, 1_000)
+    Master.new(env, series, terms) <~ start
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

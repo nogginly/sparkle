@@ -27,10 +27,20 @@ sizes() {
     fork_join_creation) echo "400000" ;;
     chameneos) echo "2000000" ;;
     big) echo "120 20000" ;;
+    bank_transaction) echo "1000 500000" ;;
+    dining_philosophers) echo "20 300000" ;;
+    sleeping_barber) echo "80000 1000 5000 1000" ;;
+    cigarette_smokers) echo "600000 1000" ;;
+    bounded_buffer) echo "50 40 40 80000 25" ;;
+    concurrent_dictionary) echo "20 100000 1000 10" ;;
+    sorted_list) echo "20 40000 1000 10 1" ;;
+    logistic_map) echo "10 600000" ;;
     *) return 1 ;;
   esac
 }
-order=(ping_pong counting thread_ring fork_join_throughput fork_join_creation chameneos big)
+order=(ping_pong counting thread_ring fork_join_throughput fork_join_creation chameneos big bank_transaction dining_philosophers sleeping_barber cigarette_smokers bounded_buffer concurrent_dictionary sorted_list logistic_map)
+# Benchmarks also timed with every contract checked.
+contracts_too=(bank_transaction)
 ponyc=${SPARKLE_PONYC:-$root/.tools/ponyc/bin/ponyc}
 runs=5
 threads=${THREADS:-1 all}
@@ -79,6 +89,11 @@ for name in "${names[@]}"; do
   fi
   read -r -a args <<<"$size"
   dir=bench/savina/$name
+
+  if [[ " ${contracts_too[*]} " == *" $name "* ]]; then
+    bin/sparkle build "$dir" --release --contracts=all >/dev/null
+    report "$name (contracts)" ".sparkle/bin/$name" "${args[@]}"
+  fi
 
   bin/sparkle build "$dir" --release >/dev/null
   report "$name" ".sparkle/bin/$name" "${args[@]}"

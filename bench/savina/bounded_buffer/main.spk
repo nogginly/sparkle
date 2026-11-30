@@ -1,0 +1,173 @@
+# Savina bounded buffer: producers and consumers trade items through a
+# manager that holds at most B of them.
+
+actor Producer
+  @id : USize
+  @items : USize
+  @work : USize
+  @manager : Manager
+  @made : USize = 0
+
+  def self.new(id : USize, items : USize, work : USize, manager : Manager)
+    @id = id
+    @items = items
+    @work = work
+    @manager = manager
+  end
+
+  on produce
+    if @made == @items
+      @manager <~ exhausted
+    else
+      @made += 1
+      @manager <~ data(Work.busy(@work) % 1_000 + (@id * @items) + @made, self)
+    end
+  end
+end
+
+actor Consumer
+  @work : USize
+  @manager : Manager
+  @sum : USize = 0
+  @count : USize = 0
+
+  def self.new(work : USize, manager : Manager)
+    @work = work
+    @manager = manager
+  end
+
+  on take(item : USize)
+    @sum += item
+    @count += 1
+    Work.busy(@work)
+    @manager <~ available(self)
+  end
+
+  on stop
+    @manager <~ total(@count, @sum)
+  end
+end
+
+actor Manager
+  maintains @buffer.size + @promised <= @capacity
+
+  @env : Env
+  @capacity : USize
+  @producers : USize = 0
+  @promised : USize = 0
+  @consumers : Array(Consumer) = [] of Consumer
+  @buffer : Array(USize) = [] of USize
+  @idle : Array(Consumer) = [] of Consumer
+  @waiting : Array(Producer) = [] of Producer
+  @exhausted : USize = 0
+  @stopped : USize = 0
+  @count : USize = 0
+  @sum : USize = 0
+
+  def self.new(env : Env, capacity : USize)
+    @env = env
+    @capacity = capacity
+  end
+
+  on start(producers : USize, consumers : USize, items : USize, work : USize)
+    @producers = producers
+    producers.times do |i|
+      @waiting << Producer.new(i, items, work, self)
+    end
+    consumers.times do |i|
+      consumer = Consumer.new(work, self)
+      @consumers << consumer
+      @idle << consumer
+    end
+    release
+  end
+
+  on data(item : USize, producer : Producer)
+    @promised -= 1
+    begin
+      @idle.shift! <~ take(item)
+    rescue
+      @buffer << item
+    end
+    @waiting << producer
+    release
+  end
+
+  on available(consumer : Consumer)
+    begin
+      consumer <~ take(@buffer.shift!)
+    rescue
+      @idle << consumer
+      finish
+      return
+    end
+    release
+  end
+
+  on exhausted
+    @promised -= 1
+    @exhausted += 1
+    release
+    finish
+  end
+
+  on total(count : USize, sum : USize)
+    @stopped += 1
+    @count += count
+    @sum += sum
+    if @stopped == @consumers.size
+      @env.out <~ print("items: #{@count} sum: #{@sum}")
+    end
+  end
+
+  # Lets waiting producers make one item each, while the items buffered and
+  # the items promised fit in the buffer.
+  def ref release
+    while @buffer.size + @promised < @capacity
+      begin
+        @waiting.shift! <~ produce
+        @promised += 1
+      rescue
+        return
+      end
+    end
+  end
+
+  def finish
+    return unless @exhausted == @producers && @idle.size == @consumers.size
+    @consumers.each do |consumer|
+      consumer <~ stop
+    end
+  end
+end
+
+primitive Work
+  def busy(steps : USize) : USize
+    x : USize = 1
+    steps.times do |i|
+      x = (x * 31) + i
+    end
+    x
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    capacity = size(env, 1, 50)
+    producers = size(env, 2, 40)
+    consumers = size(env, 3, 40)
+    items = size(env, 4, 100)
+    work = size(env, 5, 100)
+    Manager.new(env, capacity) <~ start(producers, consumers, items, work)
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

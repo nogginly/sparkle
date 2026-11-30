@@ -1,0 +1,107 @@
+# Savina dining philosophers: N philosophers share N forks, one between each
+# pair, and an arbitrator hands them out until each has eaten M times.
+
+actor Philosopher
+  @id : USize
+  @meals : USize
+  @arbitrator : Arbitrator
+  @eaten : USize = 0
+  @denied : USize = 0
+
+  def self.new(id : USize, meals : USize, arbitrator : Arbitrator)
+    @id = id
+    @meals = meals
+    @arbitrator = arbitrator
+  end
+
+  on start
+    @arbitrator <~ hungry(self, @id)
+  end
+
+  on denied
+    @denied += 1
+    @arbitrator <~ hungry(self, @id)
+  end
+
+  on eat
+    @eaten += 1
+    @arbitrator <~ done(@id)
+    if @eaten < @meals
+      @arbitrator <~ hungry(self, @id)
+    else
+      @arbitrator <~ finished(@eaten)
+    end
+  end
+end
+
+actor Arbitrator
+  maintains @taken.size == @count
+
+  @env : Env
+  @count : USize
+  @taken : Array(Bool) = [] of Bool
+  @finished : USize = 0
+  @meals : USize = 0
+
+  def self.new(env : Env, count : USize)
+    @env = env
+    @count = count
+    count.times do |i|
+      @taken << false
+    end
+  end
+
+  on hungry(philosopher : Philosopher, id : USize)
+    left = id
+    right = (id + 1) % @count
+    begin
+      if @taken[left]! || @taken[right]!
+        philosopher <~ denied
+      else
+        @taken[left]! = true
+        @taken[right]! = true
+        philosopher <~ eat
+      end
+    rescue
+      @env.out <~ print("no fork #{left} or #{right}")
+    end
+  end
+
+  on done(id : USize)
+    begin
+      @taken[id]! = false
+      @taken[(id + 1) % @count]! = false
+    rescue
+      @env.out <~ print("no fork #{id}")
+    end
+  end
+
+  on finished(meals : USize)
+    @finished += 1
+    @meals += meals
+    if @finished == @count
+      @env.out <~ print("philosophers: #{@finished} meals: #{@meals}")
+    end
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    count = size(env, 1, 20)
+    meals = size(env, 2, 1_000)
+    arbitrator = Arbitrator.new(env, count)
+    count.times do |i|
+      Philosopher.new(i, meals, arbitrator) <~ start
+    end
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

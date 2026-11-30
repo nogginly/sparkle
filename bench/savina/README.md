@@ -24,7 +24,7 @@ bench/savina/run.sh ping_pong big
 
 ## Benchmarks
 
-Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes as in `run.sh`. The hand-written Pony ping-pong took 0.60 s (1.27 s) on one thread and 59.3 s (22.4 s) on four.
+Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes as in `run.sh`. The hand-written Pony ping-pong took 0.60 s (1.27 s) on one thread and 59.3 s (22.4 s) on four. The hand-written Pony bank transaction took 1.01 s (1.28 s) on one thread and 1.73 s (0.64 s) on four; Sparkle's with every contract checked (`--contracts=all`) took 1.05 s (1.28 s) and 1.72 s (0.64 s): the three are level. A status of "workaround for review" points to a row in [NOTES.md](NOTES.md).
 
 | Benchmark | Stresses | Status | 1 thread: CPU (wall) | 4 threads: CPU (wall) |
 |---|---|---|---|---|
@@ -35,6 +35,14 @@ Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes 
 | [fork_join_creation](fork_join_creation/README.md) | creating and collecting actors, many-to-one | works | 0.92 s (1.28 s) | 4.01 s (1.92 s) |
 | [chameneos](chameneos/README.md) | contention on one actor, pairing through a third party | works | 0.69 s (1.27 s) | 10.9 s (3.84 s) |
 | [big](big/README.md) | many-to-many messaging, sharing a `val` list of actors | works | 0.51 s (0.64 s) | 0.90 s (0.32 s) |
+| [bank_transaction](bank_transaction/README.md) | a request-reply protocol between peers, with contracts | works | 1.06 s (1.28 s) | 1.84 s (0.64 s) |
+| [dining_philosophers](dining_philosophers/README.md) | contention for a shared resource held by one actor, retries | works | 0.99 s (1.28 s) | 29.9 s (8.32 s) |
+| [sleeping_barber](sleeping_barber/README.md) | a bounded queue in one actor, turning work away | works; workaround for review | 0.83 s (1.27 s) | 2.92 s (1.28 s) |
+| [cigarette_smokers](cigarette_smokers/README.md) | one coordinator choosing who runs next | works | 0.84 s (1.28 s) | 13.3 s (4.48 s) |
+| [bounded_buffer](bounded_buffer/README.md) | flow control between producers and consumers | works; workaround for review | 0.87 s (1.28 s) | 14.3 s (3.84 s) |
+| [concurrent_dictionary](concurrent_dictionary/README.md) | many clients of one `Hash` actor, request-reply | works | 0.74 s (1.27 s) | 10.8 s (3.84 s) |
+| [sorted_list](sorted_list/README.md) | many clients of one actor with a linked structure | works; workaround for review | 0.73 s (1.27 s) | 4.70 s (2.56 s) |
+| [logistic_map](logistic_map/README.md) | request-reply pairs with real arithmetic | works | 0.93 s (1.27 s) | 2.19 s (1.28 s) |
 
 ### Threads, on an 18-core Apple M5 Pro
 
@@ -52,6 +60,28 @@ Measured by the user on an Apple M5 Pro (6 Super and 12 Performance cores), Pony
 - **Idle threads spin** rather than sleep: CPU time grows with the thread count while the wall time stays flat or grows.
 - **Sparkle and the hand-written Pony are level** at every thread count, so this is Pony's runtime, which Sparkle inherits.
 - **The one-thread floor.** On one thread, wall time is about three times CPU time, on every machine: the runtime's steps, below. `--ponynoblock`, which turns off actors' messages to the cycle detector, halves it here (ping-pong: 0.34 s wall, 0.17 s CPU).
+
+### Batch 2, on the M5 Pro
+
+Measured by the user with `run.sh`: one thread, and the default of 18. Wall time, best of five by CPU (CPU time in brackets):
+
+| | 1 thread | 18 threads |
+|---|---|---|
+| bank_transaction | 0.34 s (0.29) | 0.35 s (2.37) |
+| bank_transaction (contracts) | 0.44 s (0.31) | 0.68 s (2.37) |
+| bank_transaction (pony) | 0.77 s (0.32) | 0.68 s (2.41) |
+| dining_philosophers | 2.06 s (1.20) | 10.36 s (173.3) |
+| sleeping_barber | 0.76 s (0.30) | 1.31 s (12.5) |
+| cigarette_smokers | 1.31 s (0.38) | 1.96 s (26.2) |
+| bounded_buffer | 0.75 s (0.32) | 4.56 s (66.9) |
+| concurrent_dictionary | 0.75 s (0.28) | 1.96 s (27.9) |
+| sorted_list | 1.40 s (0.37) | 1.30 s (17.9) |
+| logistic_map | 1.41 s (0.38) | 1.31 s (6.27) |
+
+- **Contracts and Sparkle cost nothing measurable**: the three bank transactions use the same CPU, 0.29 to 0.32 s; their wall times differ by whole steps of the runtime's clock, not by work.
+- **No benchmark gains from threads**, as in batch 1. Dining philosophers is the worst: refused philosophers retry at once, and on 18 threads that spinning costs 173 s of CPU.
+- **Logistic map has ten independent series, yet does not gain**: each step is a round trip between two actors, so the work is message-bound, as ping-pong is.
+- **Sleeping barber was measured again** after it changed, at the sizes now in `run.sh`. A copy that counts turned-away customers found none on 18 threads, so the work is the same as on one thread, and the extra CPU is idle threads spinning (see [NOTES.md](NOTES.md)).
 
 ### Threads, on an NVIDIA DGX Spark
 
