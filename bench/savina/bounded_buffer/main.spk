@@ -123,12 +123,9 @@ actor Manager
   # the items promised fit in the buffer.
   def ref release
     while @buffer.size + @promised < @capacity
-      if producer = @waiting.shift?
-        producer <~ produce
-        @promised += 1
-      else
-        return
-      end
+      producer = @waiting.shift? || return
+      producer <~ produce
+      @promised += 1
     end
   end
 

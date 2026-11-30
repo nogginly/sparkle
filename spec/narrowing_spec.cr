@@ -103,5 +103,20 @@ describe Narrowing do
       code.should eq(0), text
       text.should eq "at 1\nat 2\nn 3\nn 2\nn 1\n"
     end
+
+    it "reports a condition's type once a bare method call is settled, not as a function" do
+      code, text = run_main("xs = [1, 2].map { |x| x * 2 }\nn = xs.size\nif n\n  env.out <~ print(\"x\")\nend\n")
+      code.should_not eq(0)
+      text.should contain "a condition needs a `Bool` or an optional, and `n` is `USize`"
+      text.should contain "main.spk:5:"
+    end
+
+    it "gives x || d for any optional x, evaluated once, with a jump as d" do
+      box = "class Box\n  @inner : Int64? = nil\n\n  def maybe : Int64? = nil\n\n  def ref take(queue : Array(Int64)) : Int64\n    job = queue.shift? || return -1\n    job\n  end\n\n  def inner_or(d : Int64) : Int64 = @inner || d\nend\n\n"
+      body = "queue = [1, 2] of Int64\na = queue.first? || 5\nb = Box.new.maybe || 6\nbox = Box.new\nc = box.take(queue)\nd = box.take([] of Int64)\nenv.out <~ print(\"\#{a} \#{b} \#{c} \#{d} \#{box.inner_or(9)} \#{queue.size}\")\n[3, 4].each do |x|\n  y = queue.shift? || next\n  env.out <~ print(\"\#{x} \#{y}\")\nend\n"
+      code, text = run_main(body, box)
+      code.should eq(0), text
+      text.should eq "1 6 1 -1 9 1\n3 2\n"
+    end
   end
 end

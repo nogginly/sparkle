@@ -172,7 +172,7 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 | `return unless x`, then more statements | `match x \| let x1: T => <the rest> else return end` | `x` in the rest of the block; also for `next`, `break` and `raise`, and for `if x.nil?` with a body that ends in one |
 | `x && c`, as a value | `match x \| let x1: T => c else false end` | `x` in `c` |
 | `x.nil? \|\| c`, as a value | `match x \| let x1: T => c else true end` | `x` in `c` |
-| `x \|\| d`, `x` optional | `match x \| let x1: T => x1 else d end` | the value is `T` when `d` is a `T` |
+| `x \|\| d`, `x` optional | `match x \| let x1: T => x1 else d end` | the value is `T` when `d` is a `T`, or when `d` is `return`, `next`, `break` or `raise`, as in `job = queue.shift? \|\| return`. `x` may be any optional: a local, a call (an inlined one included), a field or `h[k]?`; it is evaluated once |
 | `x.try { \|v\| e }`, `x.try(&.name)` | `match x \| let v: T => e else None end` | `v` in the block |
 | `"#{x}"`, `x.string`, `x` optional | `match x \| let s: T => s else "nil" end` | `nil` prints `nil` |
 | `x ? a : b` | as `if` | as `if` |

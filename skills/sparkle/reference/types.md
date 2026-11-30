@@ -188,6 +188,7 @@ at 2
 ```
 
 - Narrowing works for `if`, `unless`, `while`, `&&`, `||`, `x || default`, `x.try { }` and the rest of a block after a guard clause such as `return unless x`.
+- `x || default` takes any optional on the left, a call or field included, and evaluates it once. The default may be a jump, to leave when the value is missing: `job = queue.shift? || return`, `y = h[k]? || next`.
 - A condition is a `Bool` or an optional. Any other type is an error, and so is a `Bool?`: write `x == true`.
 - Only locals and parameters narrow. For a field, copy it: `if v = @v`.
 - `nil` prints as `nil` in `"#{x}"`.
