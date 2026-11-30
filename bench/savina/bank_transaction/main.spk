@@ -1,0 +1,101 @@
+# Savina bank transaction: a teller moves money between accounts chosen at
+# random, and the total stays the same.
+
+require "random"
+
+actor Account
+  maintains @balance >= 0
+
+  @balance : Int64
+
+  def self.new(balance : Int64)
+    @balance = balance
+  end
+
+  on transfer(amount : Int64, to : Account, teller : Teller)
+    expects amount > 0, amount <= @balance
+    @balance -= amount
+    to <~ deposit(amount, self, teller)
+  end
+
+  on deposit(amount : Int64, from : Account, teller : Teller)
+    expects amount > 0
+    @balance += amount
+    from <~ settled(teller)
+  end
+
+  on settled(teller : Teller)
+    teller <~ completed
+  end
+
+  on report(teller : Teller)
+    teller <~ balance(@balance)
+  end
+end
+
+actor Teller
+  @env : Env
+  @transactions : USize
+  @accounts : Array(Account) = [] of Account
+  @completed : USize = 0
+  @reports : USize = 0
+  @total : Int64 = 0
+
+  def self.new(env : Env, transactions : USize)
+    @env = env
+    @transactions = transactions
+  end
+
+  on start(count : USize, balance : Int64)
+    count.times do |i|
+      @accounts << Account.new(balance)
+    end
+    rand = Rand.new(42, 0)
+    @transactions.times do |i|
+      from = rand.int(count.u64).usize
+      to = rand.int(count.u64 - 1).usize
+      to += 1 if to >= from
+      amount = rand.int(1_000).i64 + 1
+      begin
+        @accounts[from]! <~ transfer(amount, @accounts[to]!, self)
+      rescue
+        @env.out <~ print("no such account")
+      end
+    end
+  end
+
+  on completed
+    @completed += 1
+    return unless @completed == @transactions
+    @accounts.each do |account|
+      account <~ report(self)
+    end
+  end
+
+  on balance(amount : Int64)
+    @reports += 1
+    @total += amount
+    if @reports == @accounts.size
+      @env.out <~ print("transactions: #{@completed} total: #{@total}")
+    end
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    accounts = size(env, 1, 100)
+    transactions = size(env, 2, 10_000)
+    teller = Teller.new(env, transactions)
+    teller <~ start(accounts, transactions.i64 * 1_000)
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

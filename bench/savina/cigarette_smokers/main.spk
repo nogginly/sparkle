@@ -1,0 +1,110 @@
+# Savina cigarette smokers: an arbiter puts two of three ingredients on the
+# table, and the smoker who holds the third makes a cigarette and smokes it.
+
+require "random"
+
+actor Smoker
+  @arbiter : Arbiter
+  @work : USize
+  @smoked : USize = 0
+  @checksum : USize = 0
+
+  def self.new(arbiter : Arbiter, work : USize)
+    @arbiter = arbiter
+    @work = work
+  end
+
+  on smoke
+    @smoked += 1
+    @arbiter <~ started
+    @checksum += Work.busy(@work)
+  end
+
+  on stop(id : USize)
+    @arbiter <~ stopped(id, @smoked)
+  end
+end
+
+actor Arbiter
+  @env : Env
+  @rounds : USize
+  @work : USize
+  @rand : Rand
+  @smokers : Array(Smoker) = [] of Smoker
+  @started : USize = 0
+  @counts : Array(USize) = [0, 0, 0] of USize
+  @stopped : USize = 0
+
+  def self.new(env : Env, rounds : USize, work : USize)
+    @env = env
+    @rounds = rounds
+    @work = work
+    @rand = Rand.new(7, 0)
+  end
+
+  on start
+    3.times do |i|
+      @smokers << Smoker.new(self, @work)
+    end
+    notify
+  end
+
+  on started
+    @started += 1
+    if @started < @rounds
+      notify
+    else
+      @smokers.each_with_index do |smoker, i|
+        smoker <~ stop(i)
+      end
+    end
+  end
+
+  on stopped(id : USize, smoked : USize)
+    @stopped += 1
+    begin
+      @counts[id]! = smoked
+    rescue
+      @env.out <~ print("no smoker #{id}")
+    end
+    if @stopped == @smokers.size
+      @env.out <~ print("rounds: #{@started} smoked: #{@counts.join(" ")}")
+    end
+  end
+
+  def ref notify
+    begin
+      @smokers[@rand.int(3).usize]! <~ smoke
+    rescue
+      @env.out <~ print("no smoker")
+    end
+  end
+end
+
+primitive Work
+  def busy(steps : USize) : USize
+    x : USize = 1
+    steps.times do |i|
+      x = (x * 31) + i
+    end
+    x
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    rounds = size(env, 1, 1_000)
+    work = size(env, 2, 1_000)
+    Arbiter.new(env, rounds, work) <~ start
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

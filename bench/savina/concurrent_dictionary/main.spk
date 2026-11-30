@@ -1,0 +1,107 @@
+# Savina concurrent dictionary: workers read and write one hash held by a
+# single actor, each waiting for the answer before its next request.
+
+require "random"
+
+actor Dictionary
+  @map : Hash(USize, USize) = {} of USize => USize
+
+  on write(key : USize, value : USize, worker : Worker)
+    @map[key] = value
+    worker <~ answer(value)
+  end
+
+  on read(key : USize, worker : Worker)
+    worker <~ answer(@map[key]?)
+  end
+
+  on report(env : Env, operations : USize)
+    env.out <~ print("operations: #{operations} size: #{@map.size}")
+  end
+end
+
+actor Worker
+  @dictionary : Dictionary
+  @master : Master
+  @left : USize
+  @keys : USize
+  @writes : USize
+  @rand : Rand
+  @found : USize = 0
+
+  def self.new(id : USize, operations : USize, keys : USize, writes : USize, dictionary : Dictionary, master : Master)
+    @dictionary = dictionary
+    @master = master
+    @left = operations
+    @keys = keys
+    @writes = writes
+    @rand = Rand.new(id.u64 + 1, 0)
+  end
+
+  on start
+    request
+  end
+
+  on answer(value : USize?)
+    @found += 1 if value
+    request
+  end
+
+  def ref request
+    if @left == 0
+      @master <~ done
+      return
+    end
+    @left -= 1
+    key = @rand.int(@keys.u64).usize
+    if @rand.int(100).usize < @writes
+      @dictionary <~ write(key, key * 2, self)
+    else
+      @dictionary <~ read(key, self)
+    end
+  end
+end
+
+actor Master
+  @env : Env
+  @workers : USize
+  @operations : USize
+  @dictionary : Dictionary
+  @done : USize = 0
+
+  def self.new(env : Env, workers : USize, operations : USize, dictionary : Dictionary)
+    @env = env
+    @workers = workers
+    @operations = operations
+    @dictionary = dictionary
+  end
+
+  on done
+    @done += 1
+    @dictionary <~ report(@env, @workers * @operations) if @done == @workers
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    workers = size(env, 1, 20)
+    operations = size(env, 2, 1_000)
+    keys = size(env, 3, 1_000)
+    writes = size(env, 4, 10)
+    dictionary = Dictionary.new
+    master = Master.new(env, workers, operations, dictionary)
+    workers.times do |i|
+      Worker.new(i, operations, keys, writes, dictionary, master) <~ start
+    end
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

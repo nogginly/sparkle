@@ -1,0 +1,140 @@
+# Savina sleeping barber: customers arrive at a shop with a small waiting
+# room. A full room turns them away, and they come back later; the barber
+# sleeps when the room is empty.
+
+actor Factory
+  @env : Env
+  @customers : USize
+  @spacing : USize
+  @left : USize = 0
+  @returns : USize = 0
+  @room : WaitingRoom
+  @barber : Barber
+
+  def self.new(env : Env, customers : USize, spacing : USize, room : WaitingRoom, barber : Barber)
+    @env = env
+    @customers = customers
+    @spacing = spacing
+    @room = room
+    @barber = barber
+  end
+
+  on start
+    @customers.times do |i|
+      @room <~ enter(Customer.new(self))
+      Work.busy(@spacing)
+    end
+  end
+
+  on returned(customer : Customer)
+    @returns += 1
+    @room <~ enter(customer)
+  end
+
+  on left
+    @left += 1
+    @barber <~ report(@env) if @left == @customers
+  end
+end
+
+actor WaitingRoom
+  maintains @queue.size <= @capacity
+
+  @capacity : USize
+  @barber : Barber
+  @queue : Array(Customer) = [] of Customer
+  @asleep : Bool = true
+
+  def self.new(capacity : USize, barber : Barber)
+    @capacity = capacity
+    @barber = barber
+  end
+
+  on enter(customer : Customer)
+    if @asleep
+      @asleep = false
+      @barber <~ cut(customer, self)
+    elsif @queue.size == @capacity
+      customer <~ full
+    else
+      @queue << customer
+    end
+  end
+
+  on ready
+    begin
+      @barber <~ cut(@queue.shift!, self)
+    rescue
+      @asleep = true
+    end
+  end
+end
+
+actor Barber
+  @work : USize
+  @haircuts : USize = 0
+  @checksum : USize = 0
+
+  def self.new(work : USize)
+    @work = work
+  end
+
+  on cut(customer : Customer, room : WaitingRoom)
+    @checksum += Work.busy(@work)
+    @haircuts += 1
+    customer <~ done
+    room <~ ready
+  end
+
+  on report(env : Env)
+    env.out <~ print("haircuts: #{@haircuts}")
+  end
+end
+
+actor Customer
+  @factory : Factory
+
+  def self.new(factory : Factory)
+    @factory = factory
+  end
+
+  on full
+    @factory <~ returned(self)
+  end
+
+  on done
+    @factory <~ left
+  end
+end
+
+primitive Work
+  def busy(steps : USize) : USize
+    x : USize = 1
+    steps.times do |i|
+      x = (x * 31) + i
+    end
+    x
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    customers = size(env, 1, 1_000)
+    capacity = size(env, 2, 10)
+    spacing = size(env, 3, 500)
+    work = size(env, 4, 1_000)
+    barber = Barber.new(work)
+    room = WaitingRoom.new(capacity, barber)
+    Factory.new(env, customers, spacing, room, barber) <~ start
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

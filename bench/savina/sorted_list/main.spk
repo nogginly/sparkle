@@ -1,0 +1,177 @@
+# Savina sorted linked list: workers insert into, search and measure one
+# sorted list held by a single actor, each waiting for the answer before its
+# next request.
+
+require "random"
+
+class Node
+  @value : USize
+  @following : Node?
+
+  def self.new(value : USize, following : Node?)
+    @value = value
+    @following = following
+  end
+
+  def value : USize = @value
+  def following : this->Node? = @following
+
+  def ref following=(node : Node?)
+    @following = node
+  end
+end
+
+class SortedList
+  @size : USize = 0
+  @head : Node? = nil
+
+  def size : USize = @size
+
+  def ref add(value : USize) : Bool
+    previous : Node? = nil
+    current = @head
+    while node = current
+      return false if node.value == value
+      break if node.value > value
+      previous = node
+      current = node.following
+    end
+    added = Node.new(value, current)
+    if last = previous
+      last.following = added
+    else
+      @head = added
+    end
+    @size += 1
+    true
+  end
+
+  def includes?(value : USize) : Bool
+    current = @head
+    while node = current
+      return node.value == value if node.value >= value
+      current = node.following
+    end
+    false
+  end
+
+  def sum : USize
+    total : USize = 0
+    current = @head
+    while node = current
+      total += node.value
+      current = node.following
+    end
+    total
+  end
+end
+
+actor ListKeeper
+  @list : SortedList = SortedList.new
+
+  on add(value : USize, worker : Worker)
+    worker <~ answer(@list.add(value))
+  end
+
+  on includes(value : USize, worker : Worker)
+    worker <~ answer(@list.includes?(value))
+  end
+
+  on size(worker : Worker)
+    worker <~ answer(@list.size > 0)
+  end
+
+  on report(env : Env, operations : USize)
+    env.out <~ print("operations: #{operations} size: #{@list.size} sum: #{@list.sum}")
+  end
+end
+
+actor Worker
+  @keeper : ListKeeper
+  @master : Master
+  @left : USize
+  @keys : USize
+  @writes : USize
+  @sizes : USize
+  @rand : Rand
+
+  def self.new(id : USize, operations : USize, keys : USize, writes : USize, sizes : USize, keeper : ListKeeper, master : Master)
+    @keeper = keeper
+    @master = master
+    @left = operations
+    @keys = keys
+    @writes = writes
+    @sizes = sizes
+    @rand = Rand.new(id.u64 + 1, 0)
+  end
+
+  on start
+    request
+  end
+
+  on answer(found : Bool)
+    request
+  end
+
+  def ref request
+    if @left == 0
+      @master <~ done
+      return
+    end
+    @left -= 1
+    key = @rand.int(@keys.u64).usize
+    choice = @rand.int(100).usize
+    if choice < @writes
+      @keeper <~ add(key, self)
+    elsif choice < @writes + @sizes
+      @keeper <~ size(self)
+    else
+      @keeper <~ includes(key, self)
+    end
+  end
+end
+
+actor Master
+  @env : Env
+  @workers : USize
+  @operations : USize
+  @keeper : ListKeeper
+  @done : USize = 0
+
+  def self.new(env : Env, workers : USize, operations : USize, keeper : ListKeeper)
+    @env = env
+    @workers = workers
+    @operations = operations
+    @keeper = keeper
+  end
+
+  on done
+    @done += 1
+    @keeper <~ report(@env, @workers * @operations) if @done == @workers
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    workers = size(env, 1, 20)
+    operations = size(env, 2, 500)
+    keys = size(env, 3, 1_000)
+    writes = size(env, 4, 10)
+    sizes = size(env, 5, 1)
+    keeper = ListKeeper.new
+    master = Master.new(env, workers, operations, keeper)
+    workers.times do |i|
+      Worker.new(i, operations, keys, writes, sizes, keeper, master) <~ start
+    end
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end
