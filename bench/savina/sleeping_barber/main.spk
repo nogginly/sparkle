@@ -6,8 +6,8 @@ actor Factory
   @env : Env
   @customers : USize
   @spacing : USize
+  @sent : USize = 0
   @left : USize = 0
-  @returns : USize = 0
   @room : WaitingRoom
   @barber : Barber
 
@@ -19,15 +19,15 @@ actor Factory
     @barber = barber
   end
 
-  on start
-    @customers.times do |i|
-      @room <~ enter(Customer.new(self))
-      Work.busy(@spacing)
-    end
+  on arrive
+    return if @sent == @customers
+    @sent += 1
+    @room <~ enter(Customer.new(self))
+    Work.busy(@spacing)
+    self <~ arrive
   end
 
   on returned(customer : Customer)
-    @returns += 1
     @room <~ enter(customer)
   end
 
@@ -125,7 +125,7 @@ actor Main
     work = size(env, 4, 1_000)
     barber = Barber.new(work)
     room = WaitingRoom.new(capacity, barber)
-    Factory.new(env, customers, spacing, room, barber) <~ start
+    Factory.new(env, customers, spacing, room, barber) <~ arrive
   end
 
   def size(env : Env, at : USize, fallback : USize) : USize

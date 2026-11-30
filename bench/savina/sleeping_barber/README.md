@@ -4,7 +4,8 @@ A barber's shop with a waiting room of C chairs. Customers arrive one after anot
 
 ```mermaid
 flowchart LR
-    F["Factory"] -- "enter(customer)" --> W["Waiting room"]
+    F["Factory"] -- "arrive" --> F
+    F -- "enter(customer)" --> W["Waiting room"]
     W -- "cut(customer)" --> B["Barber"]
     W -- "full" --> C["Customer"]
     C -- "returned" --> F
@@ -13,7 +14,7 @@ flowchart LR
     C -- "left" --> F
 ```
 
-- **Actors.** A `Factory` that sends customers in, with some work between arrivals; a `WaitingRoom`; a `Barber`, who works for a while on each haircut; and one `Customer` actor per customer.
+- **Actors.** A `Factory` that sends customers in one per message, with some work between arrivals; a `WaitingRoom`; a `Barber`, who works for a while on each haircut; and one `Customer` actor per customer.
 - **Ends** when every customer has had a haircut. The factory then asks the barber for the number of haircuts.
 - **Prints** `haircuts: N`. How many customers were turned away depends on timing, so it is not printed. Defaults: 1,000 customers, 10 chairs.
 
