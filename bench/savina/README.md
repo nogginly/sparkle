@@ -61,6 +61,28 @@ Measured by the user on an Apple M5 Pro (6 Super and 12 Performance cores), Pony
 - **Sparkle and the hand-written Pony are level** at every thread count, so this is Pony's runtime, which Sparkle inherits.
 - **The one-thread floor.** On one thread, wall time is about three times CPU time, on every machine: the runtime's steps, below. `--ponynoblock`, which turns off actors' messages to the cycle detector, halves it here (ping-pong: 0.34 s wall, 0.17 s CPU).
 
+### Batch 2, on the M5 Pro
+
+Measured by the user with `run.sh`: one thread, and the default of 18. Wall time, best of five by CPU (CPU time in brackets):
+
+| | 1 thread | 18 threads |
+|---|---|---|
+| bank_transaction | 0.34 s (0.29) | 0.35 s (2.37) |
+| bank_transaction (contracts) | 0.44 s (0.31) | 0.68 s (2.37) |
+| bank_transaction (pony) | 0.77 s (0.32) | 0.68 s (2.41) |
+| dining_philosophers | 2.06 s (1.20) | 10.36 s (173.3) |
+| sleeping_barber | 0.33 s (0.26) | 0.17 s (1.46) |
+| cigarette_smokers | 1.31 s (0.38) | 1.96 s (26.2) |
+| bounded_buffer | 0.75 s (0.32) | 4.56 s (66.9) |
+| concurrent_dictionary | 0.75 s (0.28) | 1.96 s (27.9) |
+| sorted_list | 1.40 s (0.37) | 1.30 s (17.9) |
+| logistic_map | 1.41 s (0.38) | 1.31 s (6.27) |
+
+- **Contracts and Sparkle cost nothing measurable**: the three bank transactions use the same CPU, 0.29 to 0.32 s; their wall times differ by whole steps of the runtime's clock, not by work.
+- **No benchmark gains from threads**, as in batch 1. Dining philosophers is the worst: refused philosophers retry at once, and on 18 threads that spinning costs 173 s of CPU.
+- **Logistic map has ten independent series, yet does not gain**: each step is a round trip between two actors, so the work is message-bound, as ping-pong is.
+- **Sleeping barber is not comparable across thread counts.** It is the only one faster on 18 threads, because it does less work there: on one thread, far more customers find the room full and come back (see [NOTES.md](NOTES.md)).
+
 ### Threads, on an NVIDIA DGX Spark
 
 Measured by the user on a DGX Spark (GB10, 20 arm64 cores, Linux), Pony 0.78.2, with `THREADS="1 2 4 10 20"`. Wall time, best of five (CPU time in brackets):
