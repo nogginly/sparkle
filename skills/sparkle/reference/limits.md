@@ -17,6 +17,8 @@ What Sparkle does not do, and what to write instead.
 | Reopening a type | Declare it once |
 | Methods, flags or a base type inside an `enum` | Put the methods on a `primitive` |
 | Destructuring: `(a, b) = pair` | Read `pair._1` and `pair._2` |
+| `Math::PI` and other constants of `Math` | `Math.pi`, a method |
+| An inlined method called on an `iso` local, as `part.empty?`, fails: the copy cannot hold the `iso` twice | Write `part.size == 0` |
 | Contract clauses on a method that yields, an abstract method or a `tag` method; `maintains` in a trait, interface or primitive | Check in the callers, or in a method that does not yield |
 
 ## Typeless translation
@@ -27,7 +29,7 @@ Sparkle translates before it knows types. These follow, each with its way out.
 |---|---|
 | `x = 0` is an `Int32`, so it will not compare with a `USize` | `x : USize = 0` |
 | `'a'` has no type of its own | `c : UInt8 = 'a'` |
-| `a << b` is always `a.push(b)` | For integer shifts use `a.shl(b)` |
+| `a << b` is a shift when the left side is an integer literal or has an integer type, and a push otherwise; a left side whose type cannot be found is pushed to | Write `a.shl(b)` for a shift |
 | Ranges and `times` count in `USize` | Convert: `i.u32` |
 | `x.name` is a field read unless the type has a method `name`; a chain `a.b.c` costs one type-check round per bare link | Parentheses force a call: `x.name()` |
 | A bare `x.name` is decided once per place in the code, so generic code used with two types cannot read a field for one and call a method for the other | Write `x.name()` or `x.@name` |

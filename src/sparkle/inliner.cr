@@ -310,8 +310,8 @@ module Sparkle
     private def collect(body : Array(Expr), names : Set(String), file : String, owner : String, found : Array(Site)) : Nil
       body.each_with_index do |e, i|
         if site?(e, names, file)
-          setter = i == body.size - 1 ? ->(x : Expr) { body[i] = x; nil } : nil
-          found << Site.new(file, e.as(Call), body, i, owner, @chains[e]? || [] of Method, setter)
+          tail = i == body.size - 1 ? ->(x : Expr) { body[i] = x; nil } : nil
+          found << Site.new(file, e.as(Call), body, i, owner, @chains[e]? || [] of Method, tail)
         end
         slots(e) do |child, setter|
           if site?(child, names, file)

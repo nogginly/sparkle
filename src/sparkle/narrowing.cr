@@ -371,10 +371,6 @@ module Sparkle
       Case.new(e.line, e.col, e.left, [When.new(e.line, e.col, [pattern.as(Expr)], [compared.as(Expr)])], [BoolLit.new(e.line, e.col, e.op == "!=").as(Expr)])
     end
 
-    private def literal?(e : Expr) : Bool
-      e.is_a?(IntLit) || e.is_a?(FloatLit) || e.is_a?(StrLit) || e.is_a?(BoolLit) || e.is_a?(CharLit)
-    end
-
     INTEGER = /\A[IU](?:8|16|32|64|128|Size|Long)\b/
 
     # `a << b`: a shift when `a` is an integer, by its type from a round, and

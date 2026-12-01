@@ -106,7 +106,7 @@ module Sparkle
       s = MESSAGES[s]? || s
       s = s.sub(LITERAL_MEMBER) do
         name = $~[1] == "values" ? "each" : $~[1]
-        "this literal's type is not known when `#{name}` is looked up: give it a type first, as in `xs = [1, 2] of Int64`, then call `xs.#{name}`"
+        "this literal's type is not known when `#{name}` is looked up: give it a type first, as in `xs = [1, 2] of Int64` or `n : Int64 = 1`, then call `xs.#{name}`"
       end
       PonyType.rewrite(s).gsub(PRIMED, "'\\1'").gsub(INLINED, "").gsub(QUERY, "\\1?").gsub(/\b[A-Z][A-Za-z0-9_]*\b/) { |word| names[word]? || word }
     end

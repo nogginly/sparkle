@@ -28,6 +28,30 @@ describe Driver do
     text.lines[2].should eq "  ^"
   end
 
+  it "reports a path that does not exist, for check, build and translate" do
+    missing = File.join(Dir.tempdir, "sparkle-spec-#{Process.pid}-missing")
+    message = "sparkle: #{missing}: no such file or directory\n"
+    err = IO::Memory.new
+    Driver.check(missing, err).should eq 1
+    err.to_s.should eq message
+    err = IO::Memory.new
+    Driver.build(missing, nil, err)[0].should eq 1
+    err.to_s.should eq message
+    err = IO::Memory.new
+    Driver.tree_text(missing, err)[0].should eq 1
+    err.to_s.should eq message
+  end
+
+  it "reports a path that does not exist from the command line, for every command" do
+    binary = File.join(ROOT, "bin", "sparkle")
+    %w[check build run translate].each do |command|
+      err = IO::Memory.new
+      status = Process.run(binary, [command, "/nonexistent"], error: err)
+      status.exit_code.should eq 1
+      err.to_s.should eq "sparkle: /nonexistent: no such file or directory\n"
+    end
+  end
+
   it "primes named arguments across the files of a package" do
     RULE_HOME || pending!("ponyc not found")
     dir = File.join(Dir.tempdir, "sparkle-spec-#{Process.pid}-#{Random.rand(1_000_000)}")

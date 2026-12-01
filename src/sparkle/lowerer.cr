@@ -516,7 +516,10 @@ module Sparkle
         return @tree.node(kind, at(e), [operand(e.left), operand(e.right), none])
       end
       kind = BINARY[e.op]? || unsupported(e, "this operator")
-      ordered(e.left, [e.right], operand(e.left)) { |left| @tree.node(kind, at(e), [left, operand(e.right), none]) }
+      identity = kind == Tk::IS || kind == Tk::ISNT
+      ordered(e.left, [e.right], operand(e.left)) do |left|
+        @tree.node(kind, at(e), identity ? [left, operand(e.right)] : [left, operand(e.right), none])
+      end
     end
 
     private def keyword(e : NilLit | BoolLit) : Node

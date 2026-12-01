@@ -144,7 +144,7 @@ end
 5 true
 ```
 
-Definable: `+ - * / %`, `== != < <= > >=`, `<<`, `>>`, `[]`, `[]!`, `[]=`. `def <<` and `def []=` are `ref` by default. `a[i]!` calls `[]!`.
+Definable: `+ - * / %`, `== != < <= > >=`, `& | ^`, `<<`, `>>`, `[]`, `[]!`, `[]=`. `def <<` and `def []=` are `ref` by default. `a[i]!` calls `[]!`.
 
 ## `trait` and `interface`
 
@@ -172,6 +172,7 @@ end
 ```
 
 - `abstract def` has no body and no `end`.
+- `abstract on name(args)` does the same for a message: every actor that satisfies the interface has that `on`. See [actors](actors.md).
 - A trait's other methods are defaults. `include Shape` gives them to `Square`; several `include`s are allowed.
 - A type satisfies an `interface` by having the methods, with no `include`.
 - Write the trait or interface as the type of a parameter or array element: `[Square.new(2)] of Shape`.

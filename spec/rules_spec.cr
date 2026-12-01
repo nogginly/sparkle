@@ -141,6 +141,46 @@ describe "translation rules" do
         PONY
     end
 
+    it "maps abstract on in an interface to a message handler without a body" do
+      rule "interface tag Parent\n  abstract on sorted(n : USize, side : String)\nend\n", <<-PONY
+        interface tag Parent
+          be sorted(n: USize, side: String)
+
+        PONY
+    end
+
+    it "names the bitwise operator methods op_and, op_or and op_xor" do
+      rule <<-SPK, <<-PONY
+        class Bits
+          def &(o : Bits) : Bits
+          end
+          def |(o : Bits) : Bits
+          end
+          def ^(o : Bits) : Bits
+          end
+          def >>(o : Bits) : Bits
+          end
+        end
+        SPK
+        class Bits
+          new create() =>
+            None
+
+          fun op_and(o: Bits): Bits =>
+            None
+
+          fun op_or(o: Bits): Bits =>
+            None
+
+          fun op_xor(o: Bits): Bits =>
+            None
+
+          fun shr(o: Bits): Bits =>
+            None
+
+        PONY
+    end
+
     it "maps None for empty bodies" do
       rule "class C\n  def f\n  end\nend\n", <<-PONY
         class C
@@ -406,6 +446,18 @@ describe "translation rules" do
           new create(env: Env) =>
             var a: I32 = 1
             var b = ((a > 1) and (a < 5)) or not (a == 3)
+
+        PONY
+    end
+
+    it "lowers & | ^ and >> with Crystal's precedence" do
+      rule in_main("a = 12\nb = a & 10 == 8\nc = a | 1 ^ 2\nd = a >> 1 + 1"), <<-PONY
+        actor Main
+          new create(env: Env) =>
+            var a: I32 = 12
+            var b = (a and 10) == 8
+            var c = (a or 1) xor 2
+            var d = a >> (1 + 1)
 
         PONY
     end

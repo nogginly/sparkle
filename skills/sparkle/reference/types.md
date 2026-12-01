@@ -41,6 +41,20 @@ env.out <~ print("#{n.u8} #{n.f64 / 8}")
 
 A conversion to a narrower type truncates; it does not fail.
 
+## Math
+
+`Math` has `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `exp`, `log`, `log2`, `log10`, `cbrt` and `hypot(x, y)`, all on `Float64`, and `Math.pi`. They need no `require`. Not yet: `Math::PI`, a constant. A `Float64` prints as Pony does, so `4.0` is `4`.
+
+```crystal
+env.out <~ print("#{Math.sqrt(16.0)} #{Math.hypot(3.0, 4.0)} #{Math.pi}")
+env.out <~ print("#{Math.sin(Math.pi / 2.0)} #{Math.exp(1.0)} #{Math.atan2(1.0, 1.0)}")
+```
+
+```text
+4 5 3.14159
+1 2.71828 0.785398
+```
+
 ## Unions and `?`
 
 ```crystal
@@ -192,6 +206,52 @@ at 2
 - A condition is a `Bool` or an optional. Any other type is an error, and so is a `Bool?`: write `x == true`.
 - Only locals and parameters narrow. For a field, copy it: `if v = @v`.
 - `nil` prints as `nil` in `"#{x}"`.
+
+`==` and `!=` work on any optional. A `nil` optional is not equal to a value, as in Crystal, so `x == "hi"` is `false` and `x != "hi"` is `true`; `x == nil` tests for `nil`. A literal on the left is fine, and a `Bool?` compares with `== true` or `== false`:
+
+```crystal
+x : String? = nil
+flag : Bool? = false
+n : Int64? = 3
+env.out <~ print("#{x == "hi"} #{x != "hi"} #{x == nil} #{flag == false} #{3 == n}")
+```
+
+```text
+false true true true true
+```
+
+`x.try { … } || default` narrows the block's value like any optional. A `return`, `next` or `break` with no value is a jump that ends at a closing bracket or a comma, so it can sit inside parentheses:
+
+```crystal
+class Table
+  @h : Hash(String, Int64)
+
+  def self.new
+    @h = {"a" => 1_i64}
+  end
+
+  def find(k : String) : Int64
+    v = (@h[k]? || return -1)
+    v + 10
+  end
+
+  def score(rows : Array(Array(Float64)), i : USize, j : USize) : Float64
+    rows[i]?.try { |row| row[j]? } || 0.5
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    t = Table.new
+    rows = [[1.5, 2.5] of Float64, [3.5] of Float64] of Array(Float64)
+    env.out <~ print("#{t.find("a")} #{t.find("z")} #{t.score(rows, 0, 1)} #{t.score(rows, 1, 1)}")
+  end
+end
+```
+
+```text
+11 -1 2.5 0.5
+```
 
 ## Tuples
 
