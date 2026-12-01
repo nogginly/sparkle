@@ -17,10 +17,10 @@ ensure
 end
 
 # Builds and runs `body` as the statements of `Main.new`.
-private def run_main(body : String) : {Int32, String}
+private def run_main(body : String, extra : String = "") : {Int32, String}
   dir = File.tempname("narrowing")
   Dir.mkdir_p(dir)
-  File.write(File.join(dir, "main.spk"), "actor Main\n  def self.new(env : Env)\n" + body.lines(chomp: false).map { |line| "    #{line}" }.join + "  end\nend\n")
+  File.write(File.join(dir, "main.spk"), extra + "actor Main\n  def self.new(env : Env)\n" + body.lines(chomp: false).map { |line| "    #{line}" }.join + "  end\nend\n")
   err = IO::Memory.new
   code, binary = Driver.build(dir, File.join(dir, "bin"), err)
   return {code, err.to_s} unless code == 0
@@ -88,6 +88,35 @@ describe Narrowing do
       code, text = run_main("x : Int64? = -5\nenv.out <~ print(\"\#{x.try(&.abs)}\")\n")
       code.should eq(0), text
       text.should eq "5\n"
+    end
+
+    it "shifts and pops an array, giving nil when it is empty" do
+      code, text = run_main("queue = [1, 2, 3]\nwhile job = queue.shift?\n  env.out <~ print(\"job \#{job}\")\nend\nempty = [] of Int64\nenv.out <~ print(\"\#{empty.pop?} \#{empty.shift?}\")\nmore = [4, 5]\nenv.out <~ print(\"\#{more.pop?} \#{more.size}\")\n")
+      code.should eq(0), text
+      text.should eq "job 1\njob 2\njob 3\nnil nil\n5 1\n"
+    end
+
+    it "narrows a while with && each turn, up to the assignment that advances it" do
+      list = "class Node\n  @value : Int64\n  @following : Node?\n\n  def self.new(value : Int64, following : Node? = nil)\n    @value = value\n    @following = following\n  end\n\n  def value : Int64 = @value\n  def following : this->Node? = @following\nend\n\n"
+      body = "list = Node.new(1, Node.new(2, Node.new(7, Node.new(3))))\ncurrent : Node? = list\nwhile current && current.value < 4\n  env.out <~ print(\"at \#{current.value}\")\n  current = current.following\nend\nn : Int64? = 3\nwhile n && n > 0\n  env.out <~ print(\"n \#{n}\")\n  n = n > 1 ? n - 1 : nil\nend\n"
+      code, text = run_main(body, list)
+      code.should eq(0), text
+      text.should eq "at 1\nat 2\nn 3\nn 2\nn 1\n"
+    end
+
+    it "reports a condition's type once a bare method call is settled, not as a function" do
+      code, text = run_main("xs = [1, 2].map { |x| x * 2 }\nn = xs.size\nif n\n  env.out <~ print(\"x\")\nend\n")
+      code.should_not eq(0)
+      text.should contain "a condition needs a `Bool` or an optional, and `n` is `USize`"
+      text.should contain "main.spk:5:"
+    end
+
+    it "gives x || d for any optional x, evaluated once, with a jump as d" do
+      box = "class Box\n  @inner : Int64? = nil\n\n  def maybe : Int64? = nil\n\n  def ref take(queue : Array(Int64)) : Int64\n    job = queue.shift? || return -1\n    job\n  end\n\n  def inner_or(d : Int64) : Int64 = @inner || d\nend\n\n"
+      body = "queue = [1, 2] of Int64\na = queue.first? || 5\nb = Box.new.maybe || 6\nbox = Box.new\nc = box.take(queue)\nd = box.take([] of Int64)\nenv.out <~ print(\"\#{a} \#{b} \#{c} \#{d} \#{box.inner_or(9)} \#{queue.size}\")\n[3, 4].each do |x|\n  y = queue.shift? || next\n  env.out <~ print(\"\#{x} \#{y}\")\nend\n"
+      code, text = run_main(body, box)
+      code.should eq(0), text
+      text.should eq "1 6 1 -1 9 1\n3 2\n"
     end
   end
 end

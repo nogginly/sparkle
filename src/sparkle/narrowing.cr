@@ -47,16 +47,17 @@ module Sparkle
     # Reads the types a round reported at the probe positions, rewrites
     # every site whose subject's type is known, and gives each other site a
     # probe. Returns whether any site was rewritten.
-    def apply(types : Hash({String, Int32, Int32}, String)) : Bool
+    def apply(types : Hash({String, Int32, Int32}, String), & : Int32 -> Nil) : Bool
       @subjects.each do |pos, id|
         type = types[pos]? || next
-        @known[id] = type unless type.includes?("<type error>") || type.includes?("to_infer")
+        @known[id] = type unless unsettled?(type)
       end
       @subjects.clear
       @probes.clear
       @decided = false
       @programs.each_with_index do |program, i|
         @file = @files[i]
+        yield i
         program.items.each do |item|
           next unless item.is_a?(TypeDecl)
           next if Rules.inline_only?(item)
@@ -68,6 +69,13 @@ module Sparkle
         end
       end
       @decided
+    end
+
+    # Whether a reported type is not yet the subject's own: an error, a
+    # literal still to be inferred, or a method named without a call, which
+    # a later round lowers as the call.
+    private def unsettled?(type : String) : Bool
+      type.includes?("<type error>") || type.includes?("to_infer") || type == "function"
     end
 
     # Leaves the sites still undecided as they are, for ponyc to report.
@@ -321,18 +329,15 @@ module Sparkle
       e
     end
 
-    # `while x` and `while v = expr`: a loop that matches its subject on
-    # every turn, and leaves at the first nil.
+    # `while x`, `while v = expr` and `while x && c`: a loop that matches
+    # its subjects on every turn, and leaves when one is nil or a plain term
+    # is false.
     private def while_(e : While) : Expr
       unless e.inverted
-        term = single_term(e.cond, false)
-        if term && term.kind == :present && (local = term.local) && (type = term.type)
-          name = term.expr.is_a?(Assign) && @assigned[local] == 1 ? local : fresh(local)
-          subject = subject_of(term, local, name, e)
-          body = name == local ? e.body : rename(e.body, local, name)
-          @decided = true
-          matched = Case.new(e.line, e.col, expr(subject), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], stmts(body))], [Break.new(e.line, e.col).as(Expr)])
-          return While.new(e.line, e.col, BoolLit.new(e.line, e.col, true), [matched.as(Expr)])
+        terms = terms(e.cond)
+        if terms && terms.any? { |term| term.kind == :present && term.local } && leading_assigns?(terms)
+          looped = branch(e, terms, e.body, [Break.new(e.line, e.col).as(Expr)])
+          return While.new(e.line, e.col, BoolLit.new(e.line, e.col, true), [looped] of Expr)
         end
       end
       e.cond = truth(e.cond)
@@ -631,9 +636,9 @@ module Sparkle
         target = e.target
         return Term.new(:plain, e) unless target.is_a?(Ident)
         maybe(e, e.value, target.name)
-      when Ident                     then maybe(e, e, local_name(e))
-      when IVarRef, FieldRead, Index then maybe(e, e, nil)
-      else                                Term.new(:plain, e)
+      when Ident                                        then maybe(e, e, local_name(e))
+      when IVarRef, FieldRead, Index, Sequence, RunOnce then maybe(e, e, nil)
+      else                                                   Term.new(:plain, e)
       end
     end
 

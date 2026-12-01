@@ -163,9 +163,27 @@ env.out <~ print("#{shared.size}")
 
 ## Reading the errors
 
+Two errors name the fix. A method that changes its object, directly or through a `ref` method it calls, needs `def ref`; the error is at its `def` line:
+
+```text
+this method changes the object, so it must be declared `def ref add_one`
+```
+
+Writing a field in a `box` method says:
+
+```text
+this writes a field, so the method must be declared `def ref`
+```
+
+An accessor returns a field as `box`, since a `def` without `ref` sees its fields read-only. If the field holds a `ref` object, as in `def following : Node? = @following`, a note follows the "function return type" line:
+
+```text
+a `def` without `ref` sees its fields as `box`, read-only: to return one, give the caller the same access as it has to the object, `def following : this->Node?`
+```
+
 | Message says | Usually means |
 |---|---|
 | `ref Foo is not a subtype of val^ Foo` | A `ref` object is going where a `val` is needed. Build it in `recover val`, or give the class `val`. |
-| `cannot write to a field in a box function` | Add `ref` to the `def`. |
+| `this writes a field, so the method must be declared ...` | Add `ref` to the `def`. |
 | `iso is not a subcap of val^` | Consume it: `consume x`. |
 | `can't recover to this capability`, `expression type is tag …` | The `recover` block returns something from outside it. Build the value inside. |

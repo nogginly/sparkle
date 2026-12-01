@@ -361,6 +361,8 @@ module Sparkle
         else
           error("expected a method name but found #{t}")
         end
+      when Kind::Kw
+        error("`#{t.text}` is a keyword, so it cannot name a method: choose another name")
       else
         error("expected a method name but found #{t}")
       end

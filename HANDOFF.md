@@ -22,16 +22,16 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - `main` also prints collections (#49): `"#{x}"` and `x.string` show an `Array`, a `Hash` and a tuple as Crystal does (`Narrowing#shown`).
 - `main` also has the Savina plan and batch 1 (#50, #51): seven micro benchmarks in `bench/savina/`, each with a README for people and `expected.out` run by the e2e spec; `run.sh` (THREADS, FLAGS) reports CPU time; a Pony twin for ping-pong; `NOTES.md`, the friction log. Measured on three machines (cloud x86-64, the user's M5 Pro and DGX Spark): Sparkle and Pony are level; Pony 0.78.2's scheduler makes message-bound programs many times slower on more threads, and wall time on Linux comes in ~0.318 s steps. An upstream ponyc issue is drafted for the user, not posted. `make ponyc-source` now installs into `.tools/ponyc` (#52).
 - `main` also has the user's decisions on batch 1's log (#53). Crystal's exhaustive `case` only (`case x` / `in A`); `case x in` with `when` is an error, as are mixing `in` and `when` and `else` after `in`. A type followed by a capability says to write it first. A `times` or range on a non-`USize` gets a note naming `n.usize.times`.
-- `savina-batch2`: eight concurrency benchmarks, written by the main session; `expected.out`, `run.sh` sizes, the README table and the Pony twin of bank transaction by the `implementer`. All run and are tested. Bank transaction, with contracts, is level with its Pony twin, contracts on or off. The bounded buffer's `maintains` caught a race in the benchmark's own protocol, now fixed. `NOTES.md` (*Batch 2*) has rows marked *for review*, each worked around so the benchmark runs: keywords as method names (`next`), `shift?`/`pop?`, a missing location on a failing `a[i] = v`, `def ref` on an actor's helper, `this->` for an accessor of a `ref` field, and a loop that assigns a narrowed local.
+- `main` also has Savina batch 2 (#54): eight concurrency benchmarks, a Pony twin of bank transaction (level with Sparkle, contracts on or off), timings from the user's M5 Pro. The bounded buffer's `maintains` caught a race in its own protocol; the sleeping barber sends one customer per message and `run.sh` times the regime where its room does not fill.
+- `friction-batch2`: the user's decisions on batch 2's log. `Array#shift?`/`pop?` in the prelude; `while x && c` narrows each turn; errors print `is_x` as `x?`, point at a failing `a[i] = v`, name `def ref name` for a method that changes its object, suggest `this->T` for an accessor of a `ref` field, and say a keyword cannot name a method. `x || d` narrows any optional `x` (a call, an inlined one, a field), with a jump allowed as `d`, as in `job = queue.shift? || return`; on the way, a bare call's first-round type `function` is no longer taken as final, and narrowing errors name their own file. Two Pony nodes (a call's empty partial marker, a method's empty capability) now carry positions, which is what let `ponyc`'s notes point at the code. The `implementer` wrote the specs, the `nil` example and the skill pages.
 - Left in step 2: `break` in a block whose `yield` value is used (`map { break … }`): it would have to abandon the expression around the `yield`.
 - Left in step 3: clauses on yielding, abstract and `tag` methods; `maintains` in traits, interfaces and primitives; an `old` type error points its note at the generated primitive.
 - Still not lowered: a NUL escape in a string, and statements after a jump in the same block.
 
 ## What's next
 
-1. The user reviews `savina-batch2` and decides each row of `NOTES.md` marked *for review*.
-2. Those decisions, as a friction branch, as after batch 1.
-3. A TCP echo spike, before the user writes the mini Redis or chat server from outside the repository.
-4. Savina batch 3 (parallelism), with a Pony twin for trapezoid.
+1. The user reviews `friction-batch2`.
+2. A TCP echo spike, before the user writes the mini Redis or chat server from outside the repository.
+3. Savina batch 3 (parallelism), with a Pony twin for trapezoid.
 
 Dropped for now, maybe for good: calls without parentheses. Deferred: methods inside an `enum`, flag enums, enum base types, destructuring assignment, a default type for chars, field-level invariants, constrained types.

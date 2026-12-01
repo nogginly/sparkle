@@ -23,6 +23,19 @@ class Box
   end
 end
 
+class Node
+  @value : Int64
+  @following : Node?
+
+  def self.new(value : Int64, following : Node? = nil)
+    @value = value
+    @following = following
+  end
+
+  def value : Int64 = @value
+  def following : this->Node? = @following
+end
+
 actor Main
   def self.new(env : Env)
     a : Int64? = 4
@@ -45,6 +58,16 @@ actor Main
     q = Queue.new
     while v = q.pop?
       env.out <~ print("popped #{v + 0}")
+    end
+    jobs = [1, 2]
+    while job = jobs.shift?
+      env.out <~ print("job #{job}")
+    end
+    env.out <~ print("#{jobs.pop?}")
+    current : Node? = Node.new(1, Node.new(2, Node.new(7)))
+    while current && current.value < 5
+      env.out <~ print("at #{current.value}")
+      current = current.following
     end
     ok = c.nil? || c > 2
     big = a && a > 3

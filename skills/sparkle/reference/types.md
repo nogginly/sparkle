@@ -155,7 +155,40 @@ popped 0
 5 none
 ```
 
+A `while` narrows each turn, and an `&&` chain too: `x` is a `T` in the rest of the condition and in the body, up to the assignment that moves it on.
+
+```crystal
+class Node
+  @value : Int64
+  @following : Node?
+
+  def self.new(value : Int64, following : Node? = nil)
+    @value = value
+    @following = following
+  end
+
+  def value : Int64 = @value
+  def following : this->Node? = @following
+end
+
+actor Main
+  def self.new(env : Env)
+    current : Node? = Node.new(1, Node.new(2, Node.new(7)))
+    while current && current.value < 5
+      env.out <~ print("at #{current.value}")
+      current = current.following
+    end
+  end
+end
+```
+
+```text
+at 1
+at 2
+```
+
 - Narrowing works for `if`, `unless`, `while`, `&&`, `||`, `x || default`, `x.try { }` and the rest of a block after a guard clause such as `return unless x`.
+- `x || default` takes any optional on the left, a call or field included, and evaluates it once. The default may be a jump, to leave when the value is missing: `job = queue.shift? || return`, `y = h[k]? || next`.
 - A condition is a `Bool` or an optional. Any other type is an error, and so is a `Bool?`: write `x == true`.
 - Only locals and parameters narrow. For a field, copy it: `if v = @v`.
 - `nil` prints as `nil` in `"#{x}"`.

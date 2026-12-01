@@ -84,9 +84,9 @@ actor Manager
 
   on data(item : USize, producer : Producer)
     @promised -= 1
-    begin
-      @idle.shift! <~ take(item)
-    rescue
+    if consumer = @idle.shift?
+      consumer <~ take(item)
+    else
       @buffer << item
     end
     @waiting << producer
@@ -94,14 +94,13 @@ actor Manager
   end
 
   on available(consumer : Consumer)
-    begin
-      consumer <~ take(@buffer.shift!)
-    rescue
+    if item = @buffer.shift?
+      consumer <~ take(item)
+      release
+    else
       @idle << consumer
       finish
-      return
     end
-    release
   end
 
   on exhausted
@@ -124,12 +123,9 @@ actor Manager
   # the items promised fit in the buffer.
   def ref release
     while @buffer.size + @promised < @capacity
-      begin
-        @waiting.shift! <~ produce
-        @promised += 1
-      rescue
-        return
-      end
+      producer = @waiting.shift? || return
+      producer <~ produce
+      @promised += 1
     end
   end
 

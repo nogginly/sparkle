@@ -66,4 +66,5 @@ Sparkle evaluates left to right, as Crystal does: the receiver, then the argumen
 |---|---|
 | In a `case`, a name in a tuple pattern `{a, b}` compares against existing values | Bind with types: `{a : String, b : UInt32}` |
 | A continuation line inside `(…)` may not start with an operator | End the line before with the operator |
+| A keyword cannot name a method: `def next`, `on end` (Crystal allows it) | Choose another name: `def following` |
 | `def pop` and `def pop!` both become `pop`; `def empty?` and `def is_empty` both become `is_empty` | Do not define both |

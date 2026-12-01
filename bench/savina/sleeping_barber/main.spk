@@ -62,9 +62,9 @@ actor WaitingRoom
   end
 
   on ready
-    begin
-      @barber <~ cut(@queue.shift!, self)
-    rescue
+    if customer = @queue.shift?
+      @barber <~ cut(customer, self)
+    else
       @asleep = true
     end
   end

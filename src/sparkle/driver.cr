@@ -242,7 +242,7 @@ module Sparkle
       clean = false
       inliner = Inliner.new(files, programs)
       narrowing = Narrowing.new(files, programs)
-      narrowing.apply({} of {String, Int32, Int32} => String)
+      narrowing.apply({} of {String, Int32, Int32} => String) { |i| yield i }
       finished = !inliner.yielding?
       MAX_ROUNDS.times do
         sites = finished ? [] of Inliner::Site : inliner.sites
@@ -274,7 +274,7 @@ module Sparkle
           finished = true
           grown = true
         end
-        grown = true if narrowing.apply(report.expressions)
+        grown = true if narrowing.apply(report.expressions) { |i| yield i }
         break unless grown
       end
       Rounds.new(calls, inliner, handled, clean)

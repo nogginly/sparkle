@@ -4,4 +4,20 @@ class Array(A)
   def delete_at!(i : USize) : A
     delete!(i)
   end
+
+  def ref shift? : A?
+    begin
+      shift!
+    rescue
+      nil
+    end
+  end
+
+  def ref pop? : A?
+    begin
+      pop!
+    rescue
+      nil
+    end
+  end
 end
