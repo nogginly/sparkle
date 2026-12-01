@@ -24,7 +24,8 @@ module Sparkle
 
     # A call with a block to a method named like a yielding method, inside
     # type `owner` in `file`: the statement `body[index]`, or, when `setter`
-    # is given, an expression that `setter` replaces. `chain` lists the
+    # is given, an expression that `setter` replaces. The last statement of a
+    # list has both, since its value may be the list's. `chain` lists the
     # yielding methods it was copied out of, to catch one that reaches itself.
     record Site, file : String, call : Call, body : Array(Expr)?, index : Int32, owner : String, chain : Array(Method), setter : Proc(Expr, Nil)? = nil do
       def value? : Bool
@@ -155,7 +156,7 @@ module Sparkle
         end
       end
       @probes.delete(key)
-      copier = Copier.new(self, site, m, entry.file, next_tag, types)
+      copier = Copier.new(self, site, m, entry.file, next_tag, types, receiver)
       if setter = site.setter
         setter.call(copier.value)
       else
@@ -168,7 +169,7 @@ module Sparkle
     # Whether ponyc printed `type` for an expression it could not type, as
     # in a round where an earlier call was still stubbed.
     private def unknown?(type : String) : Bool
-      type.includes?("<type error>") || type.includes?("to_infer")
+      type.includes?("<type error>") || type.includes?("to_infer") || type == "function"
     end
 
     # Marks the undecided `sites` plain, when no round can decide them, so
@@ -309,7 +310,8 @@ module Sparkle
     private def collect(body : Array(Expr), names : Set(String), file : String, owner : String, found : Array(Site)) : Nil
       body.each_with_index do |e, i|
         if site?(e, names, file)
-          found << Site.new(file, e.as(Call), body, i, owner, @chains[e]? || [] of Method)
+          setter = i == body.size - 1 ? ->(x : Expr) { body[i] = x; nil } : nil
+          found << Site.new(file, e.as(Call), body, i, owner, @chains[e]? || [] of Method, setter)
         end
         slots(e) do |child, setter|
           if site?(child, names, file)
@@ -437,10 +439,20 @@ module Sparkle
       @out_type : TypeNode? = nil
 
       # `types` gives the type each type variable of the method stands for.
-      def initialize(@inliner : Inliner, @site : Site, @method : Method, @file : String, @tag : String, @types : Hash(String, TypeNode) = {} of String => TypeNode)
+      def initialize(@inliner : Inliner, @site : Site, @method : Method, @file : String, @tag : String, @types : Hash(String, TypeNode) = {} of String => TypeNode, @receiver_type : TypeNode? = nil)
         @receiver = "#{@tag}self"
         @locals = @method.params.map(&.name).to_set
         @method.body.try { |body| declared(body) }
+      end
+
+      # The type of the local that holds the receiver: none, so that it is
+      # inferred, unless the receiver is a unique `iso` or `trn` value, such
+      # as `xs.clone`, which the copy holds as `ref` so that it can read it
+      # more than once.
+      private def held(at : {Int32, Int32}) : TypeNode?
+        t = @receiver_type
+        return unless t.is_a?(NamedType) && {"iso", "trn"}.includes?(t.cap)
+        NamedType.new(*at, t.name, t.args, "ref", nil)
       end
 
       # The copy, for a call whose value is used: a `Sequence` whose last
@@ -461,12 +473,17 @@ module Sparkle
         flag = (!@breaks.empty? || !returns.empty?) ? "#{@tag}done" : nil
         @flag = flag
         if @site.value? && (@breaks.any?(&.value) || returns.any?(&.value))
-          ret = @method.ret || raise ParseError.new("`break` or `return` with a value, where the call's value is used, needs `#{call.name}` to declare its return type", call.name_line, call.name_col)
-          @out = "#{@tag}out"
-          @out_type = ty(ret)
+          ret = @method.ret
+          if ret.nil? && @site.body.nil?
+            raise ParseError.new("`break` or `return` with a value, where the call's value is used, needs `#{call.name}` to declare its return type", call.name_line, call.name_col)
+          end
+          if ret
+            @out = "#{@tag}out"
+            @out_type = ty(ret)
+          end
         end
         recv = call.recv || SelfRef.new(*at)
-        out = [Assign.new(*at, Ident.new(*at, @receiver), recv, nil)] of Expr
+        out = [Assign.new(*at, Ident.new(*at, @receiver), recv, held(at))] of Expr
         @method.params.each_with_index do |param, i|
           arg = call.args[i]? || param.default || raise ParseError.new("`#{call.name}` needs an argument for `#{param.name}`", call.name_line, call.name_col)
           out << Assign.new(*at, Ident.new(*at, @tag + param.name), arg, ty(param.type))

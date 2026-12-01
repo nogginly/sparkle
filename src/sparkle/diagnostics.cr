@@ -5,7 +5,7 @@ module Sparkle
   # Rewrites ponyc output in terms of the Sparkle sources.
   module Diagnostics
     PRIMED   = /'([A-Za-z_][A-Za-z0-9_]*)''/
-    LOCATION = /\A(\s*)(.+?):(\d+):(\d+): (.*)\z/
+    LOCATION = /\A(\s*)([^:\n]+):(\d+):(\d+): (.*)\z/
     CARET    = /\A\s*\^\s*\z/
     INLINED  = /\b(?:y\d+_|spk_n\d+_)+(?=[a-z_])/
     QUERY    = /\bis_([a-z][a-z0-9_]*)\b/
@@ -40,6 +40,9 @@ module Sparkle
           message = m[5] == BOX_CHANGE && excerpt ? box_change(lines[i + 1]) : text(m[5], names)
           out << "#{indent}#{m[2]}:#{m[3]}:#{m[4]}: #{message}"
           out << lines[i + 1] << lines[i + 2] if excerpt
+          if m[5] == "can't recover to this capability" && ahead?(lines, i + 1, ISO_VALUE)
+            out << "#{indent}    the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`"
+          end
           if excerpt && m[5].starts_with?("function return type: ") && box_field?(lines, i + 3)
             viewpoint_hint(lines[i + 1]).try { |hint| out << "#{indent}    #{hint}" }
           end
@@ -67,9 +70,16 @@ module Sparkle
     # Whether the rest of this error, from line `from`, says a `box` was
     # given where a `ref` was wanted.
     private def self.box_field?(lines : Array(String), from : Int32) : Bool
+      ahead?(lines, from, "box is not a subcap of ref")
+    end
+
+    ISO_VALUE = /expression type is .* iso!?\z/
+
+    # Whether the rest of this error, from line `from`, includes `text`.
+    private def self.ahead?(lines : Array(String), from : Int32, text : String | Regex) : Bool
       lines[from..].each do |line|
         break if line.starts_with?("Error:")
-        return true if line.includes?("box is not a subcap of ref")
+        return true if text.is_a?(Regex) ? text.matches?(line) : line.includes?(text)
       end
       false
     end
@@ -85,11 +95,19 @@ module Sparkle
     MESSAGES = {
       "call is not partial but the method is - a question mark is required after this call"                    => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!`, `a[i]! = v` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
       "cannot write to a field in a box function. If you are trying to change state in a function use fun ref" => "this writes a field, so the method must be declared `def ref`",
+      "a behaviour must handle any potential error"                                                            => "a message handler must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`",
+      "can't access non-sendable field of non-sendable object inside of a recover expression"                  => "inside `recover`, this object's `ref` field cannot be read. To build a value to send from it, start with an empty `iso` value outside the block, as in `list = recover iso do [] of Int64 end`, fill it, then send `consume list`",
       "match marked \\exhaustive\\ is not exhaustive"                                                          => "this `case` has `in` branches, so they must cover every case, and they do not",
     }
 
+    LITERAL_MEMBER = /\ACannot look up member (\w+) on a literal\z/
+
     private def self.text(s : String, names : Hash(String, String)) : String
       s = MESSAGES[s]? || s
+      s = s.sub(LITERAL_MEMBER) do
+        name = $~[1] == "values" ? "each" : $~[1]
+        "this literal's type is not known when `#{name}` is looked up: give it a type first, as in `xs = [1, 2] of Int64`, then call `xs.#{name}`"
+      end
       PonyType.rewrite(s).gsub(PRIMED, "'\\1'").gsub(INLINED, "").gsub(QUERY, "\\1?").gsub(/\b[A-Z][A-Za-z0-9_]*\b/) { |word| names[word]? || word }
     end
 

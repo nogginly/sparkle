@@ -17,7 +17,8 @@ module Sparkle
     OPERATOR_NAMES = {
       "+" => "add", "-" => "sub", "*" => "mul", "/" => "div", "%" => "rem",
       "==" => "eq", "!=" => "ne", "<" => "lt", "<=" => "le", ">" => "gt",
-      ">=" => "ge", "<<" => "push", ">>" => "shr", "[]" => "apply",
+      ">=" => "ge", "<<" => "push", ">>" => "shr", "&" => "op_and",
+      "|" => "op_or", "^" => "op_xor", "[]" => "apply",
       "[]!" => "apply", "[]=" => "update",
     }
     NON_VALUE_ASSIGN = "the value of an index, setter or field assignment cannot be used; assign, then read"

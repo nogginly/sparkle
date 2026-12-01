@@ -345,9 +345,54 @@ module Sparkle
       e
     end
 
+    # `x == v` and `x != v` with `x` optional: Pony's `==` is a method that
+    # `None` has only for `None`, so the comparison becomes a `match` that
+    # compares the value, and gives `false` for `==` (`true` for `!=`) when
+    # `x` is nil, as Crystal does. A literal compared with an optional, as
+    # in `3 == x`, is turned around. `x == nil` is `x is None`.
+    private def equality(e : Binary) : Expr
+      if e.left.is_a?(NilLit) || e.right.is_a?(NilLit)
+        e.left = expr(e.left)
+        e.right = expr(e.right)
+        return Binary.new(e.line, e.col, e.op == "==" ? "is" : "isnt", e.left, e.right)
+      end
+      if literal?(e.left) && !literal?(e.right)
+        e = Binary.new(e.line, e.col, e.op, e.right, e.left)
+      end
+      printed = type_of(e.left)
+      type = printed && without_nil(printed)
+      e.left = expr(e.left)
+      e.right = expr(e.right)
+      return e unless type
+      name = fresh("value")
+      @decided = true
+      compared = Binary.new(e.line, e.col, e.op, Ident.new(e.line, e.col, name), e.right)
+      pattern = TypePattern.new(e.line, e.col, name, type)
+      Case.new(e.line, e.col, e.left, [When.new(e.line, e.col, [pattern.as(Expr)], [compared.as(Expr)])], [BoolLit.new(e.line, e.col, e.op == "!=").as(Expr)])
+    end
+
+    private def literal?(e : Expr) : Bool
+      e.is_a?(IntLit) || e.is_a?(FloatLit) || e.is_a?(StrLit) || e.is_a?(BoolLit) || e.is_a?(CharLit)
+    end
+
+    INTEGER = /\A[IU](?:8|16|32|64|128|Size|Long)\b/
+
+    # `a << b`: a shift when `a` is an integer, by its type from a round, and
+    # otherwise `push`, as it is lowered by default.
+    private def shift(e : Binary) : Expr
+      printed = e.left.is_a?(IntLit) ? "I32" : type_of(e.left)
+      e.left = expr(e.left)
+      e.right = expr(e.right)
+      return e unless printed && INTEGER.matches?(printed)
+      @decided = true
+      Call.new(e.line, e.col, e.left, "shl", [e.right], [] of NamedArg, nil, true, e.line, e.col)
+    end
+
     # `x && c`, narrowed in `c`; `x.nil? || c`, narrowed in `c`; and
     # `x || d`, the value of `x` or else `d`.
     private def logical(e : Binary) : Expr
+      return shift(e) if e.op == "<<"
+      return equality(e) if e.op == "==" || e.op == "!="
       return children(e) unless e.op == "&&" || e.op == "||"
       term = single_term(e.left, false)
       unless term
@@ -636,9 +681,9 @@ module Sparkle
         target = e.target
         return Term.new(:plain, e) unless target.is_a?(Ident)
         maybe(e, e.value, target.name)
-      when Ident                                        then maybe(e, e, local_name(e))
-      when IVarRef, FieldRead, Index, Sequence, RunOnce then maybe(e, e, nil)
-      else                                                   Term.new(:plain, e)
+      when Ident                                              then maybe(e, e, local_name(e))
+      when IVarRef, FieldRead, Index, Sequence, RunOnce, Case then maybe(e, e, nil)
+      else                                                         Term.new(:plain, e)
       end
     end
 

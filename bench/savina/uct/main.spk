@@ -73,7 +73,7 @@ end
 primitive Mix
   def hash(x : UInt64) : UInt64
     h = x * 0x9E3779B97F4A7C15_u64
-    h.op_xor(h.shr(29)) * 0xBF58476D1CE4E5B9_u64
+    (h ^ (h >> 29)) * 0xBF58476D1CE4E5B9_u64
   end
 end
 

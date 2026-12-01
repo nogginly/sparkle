@@ -1,0 +1,157 @@
+# Savina precise π: compute π to D decimal digits with the Bailey–Borwein–
+# Plouffe series, π = Σ 16⁻ᵏ (4/(8k+1) − 2/(8k+4) − 1/(8k+5) − 1/(8k+6)).
+# Workers compute terms in fixed-point arithmetic of their own; the master
+# adds them exactly, keeping W terms in flight, until a term is zero.
+
+# Fixed-point numbers as arrays of base-10⁹ limbs: limb 0 is the whole
+# part, the rest are fractional digits, nine at a time.
+primitive Fixed
+  def base : UInt64 = 1_000_000_000
+
+  # n / d, to `limbs` limbs.
+  def ratio(n : UInt64, d : UInt64, limbs : USize) : Array(UInt64)
+    result = [] of UInt64
+    remainder = n
+    limbs.times do |i|
+      result << remainder / d
+      remainder = (remainder % d) * base
+    end
+    result
+  end
+
+  def subtract(a : Array(UInt64), b : Array(UInt64))
+    borrow : UInt64 = 0
+    i = a.size
+    while i > 0
+      i -= 1
+      x = a[i]? || 0
+      y = (b[i]? || 0) + borrow
+      if x >= y
+        begin
+          a[i]! = x - y
+        rescue
+        end
+        borrow = 0
+      else
+        begin
+          a[i]! = x + base - y
+        rescue
+        end
+        borrow = 1
+      end
+    end
+  end
+
+  def add(a : Array(UInt64), b : box Array(UInt64))
+    carry : UInt64 = 0
+    i = a.size
+    while i > 0
+      i -= 1
+      sum = (a[i]? || 0) + (b[i]? || 0) + carry
+      carry = sum / base
+      begin
+        a[i]! = sum % base
+      rescue
+      end
+    end
+  end
+
+  def divide(a : Array(UInt64), d : UInt64)
+    remainder : UInt64 = 0
+    a.size.times do |i|
+      current = remainder * base + (a[i]? || 0)
+      begin
+        a[i]! = current / d
+      rescue
+      end
+      remainder = current % d
+    end
+  end
+
+  def zero?(a : box Array(UInt64)) : Bool
+    a.all? { |limb| limb == 0 }
+  end
+
+  # The first `digits` decimal digits after the point.
+  def text(a : box Array(UInt64), digits : USize) : String
+    fraction = ""
+    a.each_with_index do |limb, i|
+      next if i == 0
+      part = limb.string
+      while part.size < 9
+        part = "0" + part
+      end
+      fraction = fraction + part
+    end
+    "#{a[0]? || 0}.#{fraction.substring(0, digits.isize)}"
+  end
+end
+
+actor Worker
+  on term(k : UInt64, limbs : USize, master : Master)
+    value = recover val do
+      t = Fixed.ratio(4, 8 * k + 1, limbs)
+      Fixed.subtract(t, Fixed.ratio(2, 8 * k + 4, limbs))
+      Fixed.subtract(t, Fixed.ratio(1, 8 * k + 5, limbs))
+      Fixed.subtract(t, Fixed.ratio(1, 8 * k + 6, limbs))
+      k.usize.times { |i| Fixed.divide(t, 16) }
+      t
+    end
+    master <~ result(value, self)
+  end
+end
+
+actor Master
+  @env : Env
+  @digits : USize
+  @limbs : USize
+  @sum : Array(UInt64) = [] of UInt64
+  @next : UInt64 = 0
+  @outstanding : USize = 0
+  @done : Bool = false
+  @terms : USize = 0
+
+  def self.new(env : Env, digits : USize, workers : USize)
+    @env = env
+    @digits = digits
+    @limbs = digits / 9 + 3
+    @limbs.times { |i| @sum << 0 }
+    workers.times { |i| dispatch(Worker.new) }
+  end
+
+  on result(term : val Array(UInt64), worker : Worker)
+    @outstanding -= 1
+    @terms += 1
+    if Fixed.zero?(term)
+      @done = true
+    else
+      Fixed.add(@sum, term)
+    end
+    dispatch(worker) unless @done
+    @env.out <~ print("pi: #{Fixed.text(@sum, @digits)}") if @done && @outstanding == 0
+  end
+
+  def ref dispatch(worker : Worker)
+    worker <~ term(@next, @limbs, self)
+    @next += 1
+    @outstanding += 1
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    digits = size(env, 1, 200)
+    workers = size(env, 2, 4)
+    Master.new(env, digits, workers)
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

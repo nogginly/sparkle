@@ -48,26 +48,12 @@ actor Strip
   def ref exchange
     if @index > 0
       top = row_copy(0)
-      if up = @all[@index - 1]?
-        up <~ from_below(@phase, top)
-      end
+      @all[@index - 1]?.try { |up| up <~ from_below(@phase, top) }
     end
     if @index + 1 < @strips
       bottom = row_copy(@rows - 1)
-      if down = @all[@index + 1]?
-        down <~ from_above(@phase, bottom)
-      end
+      @all[@index + 1]?.try { |down| down <~ from_above(@phase, bottom) }
     end
-  end
-
-  # A neighbouring cell: in this strip's grid when `inside`, or else in the
-  # edge row a neighbouring strip sent, or 0 at the grid's edge.
-  def neighbour(inside : Bool, at : USize, edge : val Array(Float64)?, c : USize) : Float64
-    return @grid[at]? || 0.0 if inside
-    if row = edge
-      return row[c]? || 0.0
-    end
-    0.0
   end
 
   def row_copy(r : USize) : val Array(Float64)
@@ -80,14 +66,8 @@ actor Strip
 
   def ref advance
     while @phase < @phases
-      above : val Array(Float64)? = nil
-      below : val Array(Float64)? = nil
-      if @index > 0
-        above = @above[@phase]? || return
-      end
-      if @index + 1 < @strips
-        below = @below[@phase]? || return
-      end
+      above = @index > 0 ? (@above[@phase]? || return) : nil
+      below = @index + 1 < @strips ? (@below[@phase]? || return) : nil
       @above.delete(@phase)
       @below.delete(@phase)
       update(above, below)
@@ -107,8 +87,8 @@ actor Strip
       next if global == 0 || global == @strips * @rows - 1
       (1...(@width - 1)).each do |c|
         next unless (global + c) % 2 == colour
-        up = neighbour(r > 0, (r - 1) * @width + c, above, c)
-        down = neighbour(r + 1 < @rows, (r + 1) * @width + c, below, c)
+        up = r > 0 ? (@grid[(r - 1) * @width + c]? || 0.0) : (above.try { |row| row[c]? } || 0.0)
+        down = r + 1 < @rows ? (@grid[(r + 1) * @width + c]? || 0.0) : (below.try { |row| row[c]? } || 0.0)
         left = @grid[r * @width + c - 1]? || 0.0
         right = @grid[r * @width + c + 1]? || 0.0
         here = @grid[r * @width + c]? || 0.0

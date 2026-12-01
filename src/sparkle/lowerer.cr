@@ -17,6 +17,7 @@ module Sparkle
     BINARY = {
       "+" => Tk::PLUS, "-" => Tk::MINUS, "*" => Tk::MULTIPLY, "/" => Tk::DIVIDE, "%" => Tk::REM,
       "==" => Tk::EQ, "!=" => Tk::NE, "<" => Tk::LT, "<=" => Tk::LE, ">" => Tk::GT, ">=" => Tk::GE,
+      ">>" => Tk::RSHIFT, "&" => Tk::AND, "|" => Tk::OR, "^" => Tk::XOR, "is" => Tk::IS, "isnt" => Tk::ISNT,
     }
 
     LOGICAL = {"&&" => Tk::AND, "||" => Tk::OR}
@@ -39,6 +40,7 @@ module Sparkle
     @method_names = Set(String).new
     @collections = false
     @bound = 0
+    @loop_condition = false
 
     # `calls` holds the positions of the bare `x.name`s that are method calls;
     # `primed` is `Rules.primed_params` and `predicates` is
@@ -447,7 +449,11 @@ module Sparkle
     end
 
     private def while_(e : While) : Node
-      @tree.node(Tk::WHILE, at(e), [e.inverted ? negated(e.cond) : single(e.cond), seq(e, e.body, false), none], scope: true)
+      outer = @loop_condition
+      @loop_condition = true
+      cond = e.inverted ? negated(e.cond) : single(e.cond)
+      @loop_condition = outer
+      @tree.node(Tk::WHILE, at(e), [cond, seq(e, e.body, false), none], scope: true)
     end
 
     # `while true do ... end`.
@@ -701,13 +707,17 @@ module Sparkle
     # `recv` can change and an argument has effects, `recv` is first bound to
     # `let spk_r<n>` and the call reads `consume spk_r<n>`, which keeps its
     # type; the receiver then runs first, as in Crystal.
+    # A receiver bound to keep left-to-right order is read back with
+    # `consume`, so that an `iso` one moves; in a loop's condition, where
+    # Pony forbids `consume`, it is read as it is.
     private def ordered(recv : Expr, args : Array(Expr), lowered : Node, & : Node -> Node) : Node
       return yield lowered if stable?(recv) || args.none? { |arg| effects?(arg) }
       @bound += 1
       name = "spk_r#{@bound}"
       pos = at(recv)
       bind = @tree.node(Tk::ASSIGN, pos, [@tree.node(Tk::LET, pos, [id(name, pos), none]), lowered])
-      @tree.node(Tk::SEQ, pos, [bind, yield @tree.node(Tk::SEQ, pos, [@tree.node(Tk::CONSUME, pos, [none, reference(name, pos)])])])
+      read = @loop_condition ? reference(name, pos) : @tree.node(Tk::CONSUME, pos, [none, reference(name, pos)])
+      @tree.node(Tk::SEQ, pos, [bind, yield @tree.node(Tk::SEQ, pos, [read])])
     end
 
     # Whether `e` is left unbound: a literal, `self`, a type, an enum member

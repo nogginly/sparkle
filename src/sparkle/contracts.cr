@@ -299,20 +299,21 @@ module Sparkle
   # Visits the expressions directly inside an expression.
   module Walk
     # Replaces each expression directly inside `e` with the block's result.
+    # Lists are changed in place, so a reference to one stays valid.
     def self.map_children(e : Expr, &f : Expr -> Expr) : Nil
       case e
       when StrLit
-        e.parts = e.parts.map { |part| part.is_a?(Expr) ? f.call(part).as(String | Expr) : part.as(String | Expr) }
+        e.parts.map! { |part| part.is_a?(Expr) ? f.call(part).as(String | Expr) : part.as(String | Expr) }
       when Paren, Consume, AsCast, Old then e.expr = f.call(e.expr)
       when Call
         e.recv = e.recv.try { |recv| f.call(recv) }
-        e.args = e.args.map { |arg| f.call(arg) }
+        e.args.map! { |arg| f.call(arg) }
         e.named.each { |arg| arg.value = f.call(arg.value) }
-        e.block.try { |block| block.body = block.body.map { |stmt| f.call(stmt) } }
+        e.block.try { |block| block.body.map! { |stmt| f.call(stmt) } }
       when FieldRead then e.recv = f.call(e.recv)
       when Index
         e.recv = f.call(e.recv)
-        e.args = e.args.map { |arg| f.call(arg) }
+        e.args.map! { |arg| f.call(arg) }
       when Assign, OpAssign
         e.target = f.call(e.target)
         e.value = f.call(e.value)
@@ -333,7 +334,7 @@ module Sparkle
 
     # The children of the expressions that hold statements or lists.
     private def self.map_statements(e : Expr, f : Expr -> Expr) : Nil
-      block = ->(list : Array(Expr)) { list.map { |stmt| f.call(stmt) } }
+      block = ->(list : Array(Expr)) { list.map! { |stmt| f.call(stmt) } }
       case e
       when Lambda, While, Sequence, RunOnce, Recover
         e.cond = f.call(e.cond) if e.is_a?(While)
