@@ -92,9 +92,9 @@ describe Diagnostics do
     pending "reports errors in Sparkle terms (ponyc not found)"
   else
     it "prints a method name is_x as x? in an error from ponyc" do
-      code, text = check_source("actor Main\n  def self.new(env : Env)\n    a = [1]\n    a.empty?(3)\n  end\nend\n")
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    a = [1]\n    a.vacant?(3)\n  end\nend\n")
       code.should eq 1
-      text.should contain "DIR/main.spk:4:7: couldn't find 'empty?' in 'Array'"
+      text.should contain "DIR/main.spk:4:7: couldn't find 'vacant?' in 'Array'"
       text.should_not contain "is_empty"
     end
 
