@@ -1,0 +1,157 @@
+# Savina all-pairs shortest path: Floyd–Warshall on an N-node graph whose
+# distance matrix is split into B × B blocks, one actor each. At step k the
+# blocks holding row k send it down their column of blocks, and those
+# holding column k send it along their row; a block updates once it has
+# both, then moves to step k + 1.
+
+require "random"
+
+actor Block
+  @bi : USize
+  @bj : USize
+  @size : USize
+  @nodes : USize
+  @master : Master
+  @d : Array(Int64)
+  @blocks : val Array(Block) = [] of Block
+  @per_side : USize = 0
+  @k : USize = 0
+  @rows : Hash(USize, val Array(Int64)) = {} of USize => val Array(Int64)
+  @cols : Hash(USize, val Array(Int64)) = {} of USize => val Array(Int64)
+
+  def self.new(bi : USize, bj : USize, size : USize, nodes : USize, d : iso Array(Int64), master : Master)
+    @bi = bi
+    @bj = bj
+    @size = size
+    @nodes = nodes
+    @d = consume d
+    @master = master
+  end
+
+  on start(blocks : val Array(Block), per_side : USize)
+    @blocks = blocks
+    @per_side = per_side
+    share
+  end
+
+  on row_part(k : USize, part : val Array(Int64))
+    @rows[k] = part
+    advance
+  end
+
+  on col_part(k : USize, part : val Array(Int64))
+    @cols[k] = part
+    advance
+  end
+
+  def ref share
+    local = @k % @size
+    if @bi == @k / @size
+      row = recover iso do
+        [] of Int64
+      end
+      @size.times { |j| row << (@d[local * @size + j]? || 0) }
+      part : val Array(Int64) = consume row
+      @per_side.times { |x| at(x, @bj) <~ row_part(@k, part) }
+    end
+    if @bj == @k / @size
+      col = recover iso do
+        [] of Int64
+      end
+      @size.times { |i| col << (@d[i * @size + local]? || 0) }
+      part : val Array(Int64) = consume col
+      @per_side.times { |y| at(@bi, y) <~ col_part(@k, part) }
+    end
+  end
+
+  def ref advance
+    while @k < @nodes
+      row = @rows[@k]? || return
+      col = @cols[@k]? || return
+      @rows.delete(@k)
+      @cols.delete(@k)
+      @size.times do |i|
+        @size.times do |j|
+          through = (col[i]? || 0) + (row[j]? || 0)
+          begin
+            @d[i * @size + j]! = through if through < @d[i * @size + j]!
+          rescue
+          end
+        end
+      end
+      @k += 1
+      if @k == @nodes
+        @master <~ result(@d.sum)
+      else
+        share
+      end
+    end
+  end
+
+  def at(x : USize, y : USize) : Block
+    @blocks[x * @per_side + y]? || self
+  end
+end
+
+actor Master
+  @env : Env
+  @pending : USize
+  @sum : Int64 = 0
+
+  def self.new(env : Env, blocks : USize)
+    @env = env
+    @pending = blocks
+  end
+
+  on result(sum : Int64)
+    @sum += sum
+    @pending -= 1
+    @env.out <~ print("sum of shortest paths: #{@sum}") if @pending == 0
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    nodes = size(env, 1, 128)
+    size = size(env, 2, 32)
+    per_side = nodes / size
+    weights = recover val do
+      rand = Rand.new(3, 0)
+      list = [] of Int64
+      (nodes * nodes).times do |cell|
+        list << (cell / nodes == cell % nodes ? 0 : rand.int(100).i64 + 1)
+      end
+      list
+    end
+    master = Master.new(env, per_side * per_side)
+    blocks = recover val do
+      list = [] of Block
+      per_side.times do |bi|
+        per_side.times do |bj|
+          d = recover iso do
+            part = [] of Int64
+            size.times do |i|
+              size.times do |j|
+                part << (weights[(bi * size + i) * nodes + bj * size + j]? || 0)
+              end
+            end
+            part
+          end
+          list << Block.new(bi, bj, size, nodes, consume d, master)
+        end
+      end
+      list
+    end
+    blocks.each { |block| block <~ start(blocks, per_side) }
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

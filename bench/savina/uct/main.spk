@@ -1,0 +1,108 @@
+# Savina unbalanced cobwebbed tree: a tree of actors grows to depth D, each
+# node having between 0 and C children, decided from its own number, so
+# that some branches grow far deeper than others. Each new node also
+# exchanges a message with its grandparent, a cross link that makes the
+# tree a cobweb, and does some work. Counts travel back up to the root.
+
+actor TreeNode
+  @id : UInt64
+  @depth : USize
+  @parent : TreeNode | Root
+  @grandparent : TreeNode | Root
+  @waiting : USize = 0
+  @nodes : UInt64 = 1
+  @depths : UInt64 = 0
+  @links : UInt64 = 0
+
+  def self.new(id : UInt64, depth : USize, parent : TreeNode | Root, grandparent : TreeNode | Root)
+    @id = id
+    @depth = depth
+    @parent = parent
+    @grandparent = grandparent
+    @depths = depth.u64
+  end
+
+  on grow(max_depth : USize, branching : UInt64, work : USize)
+    @grandparent <~ link(self)
+    Work.busy(work)
+    children = @depth < max_depth ? Mix.hash(@id) % (branching + 1) : 0
+    @waiting = children.usize + 1
+    children.usize.times do |i|
+      TreeNode.new(@id * (branching + 1) + i.u64 + 1, @depth + 1, self, @parent) <~ grow(max_depth, branching, work)
+    end
+  end
+
+  on link(from : TreeNode)
+    from <~ linked
+  end
+
+  on linked
+    @links += 1
+    finish_one
+  end
+
+  on counted(nodes : UInt64, depths : UInt64, links : UInt64)
+    @nodes += nodes
+    @depths += depths
+    @links += links
+    finish_one
+  end
+
+  def ref finish_one
+    @waiting -= 1
+    @parent <~ counted(@nodes, @depths, @links) if @waiting == 0
+  end
+end
+
+actor Root
+  @env : Env
+
+  def self.new(env : Env)
+    @env = env
+  end
+
+  on link(from : TreeNode)
+    from <~ linked
+  end
+
+  on counted(nodes : UInt64, depths : UInt64, links : UInt64)
+    @env.out <~ print("nodes: #{nodes} total depth: #{depths} links: #{links}")
+  end
+end
+
+primitive Mix
+  def hash(x : UInt64) : UInt64
+    h = x * 0x9E3779B97F4A7C15_u64
+    h.op_xor(h.shr(29)) * 0xBF58476D1CE4E5B9_u64
+  end
+end
+
+primitive Work
+  def busy(steps : USize) : USize
+    x : USize = 1
+    steps.times do |i|
+      x = (x * 31) + i
+    end
+    x
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    max_depth = size(env, 1, 12)
+    branching = size(env, 2, 4).u64
+    work = size(env, 3, 100)
+    root = Root.new(env)
+    TreeNode.new(1, 0, root, root) <~ grow(max_depth, branching, work)
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

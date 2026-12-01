@@ -1,0 +1,131 @@
+# Savina filter bank: a source sends M samples of a signal to B branches.
+# Each branch is two stages, an FIR filter then a second FIR filter on
+# every D-th output; a combiner adds the branches' outputs for each sample,
+# and a sink folds them into a checksum.
+
+actor Fir
+  @coefficients : val Array(Float64)
+  @every : USize
+  @output : Fir | Combiner
+  @branch : USize
+  @window : Array(Float64) = [] of Float64
+  @seen : USize = 0
+
+  def self.new(coefficients : val Array(Float64), every : USize, output : Fir | Combiner, branch : USize)
+    @coefficients = coefficients
+    @every = every
+    @output = output
+    @branch = branch
+  end
+
+  on sample(index : USize, value : Float64)
+    take(index, value)
+  end
+
+  on filtered(index : USize, branch : USize, value : Float64)
+    take(index, value)
+  end
+
+  def ref take(index : USize, value : Float64)
+    @window.unshift(value)
+    @window.pop? if @window.size > @coefficients.size
+    @seen += 1
+    return unless @seen % @every == 0
+    total = 0.0
+    @window.each_with_index do |x, j|
+      total += x * (@coefficients[j]? || 0.0)
+    end
+    @output <~ filtered(index / @every, @branch, total)
+  end
+end
+
+actor Combiner
+  @branches : USize
+  @sink : Sink
+  @pending : Hash(USize, Array(Float64)) = {} of USize => Array(Float64)
+  @filled : Hash(USize, USize) = {} of USize => USize
+
+  def self.new(branches : USize, sink : Sink)
+    @branches = branches
+    @sink = sink
+  end
+
+  on filtered(index : USize, branch : USize, value : Float64)
+    values = @pending[index]? || fresh(index)
+    begin
+      values[branch]! = value
+    rescue
+    end
+    count = @filled.fetch(index, 0) + 1
+    if count < @branches
+      @filled[index] = count
+      return
+    end
+    @pending.delete(index)
+    @filled.delete(index)
+    @sink <~ combined(index, values.sum)
+  end
+
+  def ref fresh(index : USize) : Array(Float64)
+    values = [] of Float64
+    @branches.times { |i| values << 0.0 }
+    @pending[index] = values
+    values
+  end
+end
+
+actor Sink
+  @env : Env
+  @expected : USize
+  @count : USize = 0
+  @checksum : Float64 = 0.0
+
+  def self.new(env : Env, expected : USize)
+    @env = env
+    @expected = expected
+  end
+
+  on combined(index : USize, value : Float64)
+    @checksum += value * ((index % 7) + 1).f64
+    @count += 1
+    @env.out <~ print("outputs: #{@count} checksum: #{@checksum}") if @count == @expected
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    samples = size(env, 1, 20_000)
+    branches = size(env, 2, 8)
+    taps = size(env, 3, 32)
+    every : USize = 2
+    sink = Sink.new(env, samples / every)
+    combiner = Combiner.new(branches, sink)
+    firsts = [] of Fir
+    branches.times do |b|
+      second = Fir.new(coefficients(taps, b, 2), 1, combiner, b)
+      firsts << Fir.new(coefficients(taps, b, 1), every, second, b)
+    end
+    samples.times do |i|
+      value = ((i * 7) % 23).f64 - 11.0
+      firsts.each { |fir| fir <~ sample(i, value) }
+    end
+  end
+
+  def coefficients(taps : USize, branch : USize, stage : USize) : val Array(Float64)
+    recover val do
+      list = [] of Float64
+      taps.times { |j| list << 1.0 / (branch + j + stage).f64 }
+      list
+    end
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

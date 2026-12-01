@@ -1,0 +1,64 @@
+# Savina trapezoid: W workers each integrate a share of [a, b] by the
+# trapezoid rule, and a master adds the shares in order.
+
+primitive Curve
+  def at(x : Float64) : Float64
+    (x + 1.0) * (1.0 + x * x).sqrt / (1.0 + x.sin * x.sin)
+  end
+end
+
+actor Worker
+  on integrate(index : USize, left : Float64, right : Float64, pieces : USize, master : Master)
+    width = (right - left) / pieces.f64
+    area = 0.0
+    pieces.times do |i|
+      x = left + i.f64 * width
+      area += (Curve.at(x) + Curve.at(x + width)) * width / 2.0
+    end
+    master <~ result(index, area)
+  end
+end
+
+actor Master
+  @env : Env
+  @areas : Array(Float64) = [] of Float64
+  @reported : USize = 0
+
+  def self.new(env : Env, workers : USize, pieces : USize, left : Float64, right : Float64)
+    @env = env
+    share = (right - left) / workers.f64
+    workers.times do |i|
+      @areas << 0.0
+      start = left + i.f64 * share
+      Worker.new <~ integrate(i, start, start + share, pieces / workers, self)
+    end
+  end
+
+  on result(index : USize, area : Float64)
+    begin
+      @areas[index]! = area
+    rescue
+      @env.out <~ print("no worker #{index}")
+    end
+    @reported += 1
+    @env.out <~ print("area: #{@areas.sum}") if @reported == @areas.size
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    workers = size(env, 1, 10)
+    pieces = size(env, 2, 1_000_000)
+    Master.new(env, workers, pieces, 1.0, 5.0)
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end
