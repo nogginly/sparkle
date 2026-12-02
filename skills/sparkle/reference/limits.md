@@ -16,9 +16,8 @@ What Sparkle does not do, and what to write instead.
 | Generic methods | Make the type generic, or write one method per type |
 | Reopening a type | Declare it once |
 | Methods, flags or a base type inside an `enum` | Put the methods on a `primitive` |
-| Destructuring: `(a, b) = pair` | Read `pair._1` and `pair._2` |
+| Destructuring: `(a, b) = pair` | Read `pair[0]` and `pair[1]` |
 | `Math::PI` and other constants of `Math` | `Math.pi`, a method |
-| An inlined method called on an `iso` local, as `part.empty?`, fails: the copy cannot hold the `iso` twice | Write `part.size == 0` |
 | Contract clauses on a method that yields, an abstract method or a `tag` method; `maintains` in a trait, interface or primitive | Check in the callers, or in a method that does not yield |
 
 ## Typeless translation

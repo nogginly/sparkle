@@ -96,7 +96,7 @@ actor Master
         cell = ordered[i * share + j]? || break
         part << cell
       end
-      next if part.size == 0
+      next if part.empty?
       @waiting += 1
       worker <~ expand(consume part, self)
     end

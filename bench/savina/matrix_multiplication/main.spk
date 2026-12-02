@@ -23,7 +23,7 @@ actor Worker
       @master <~ split(3)
       corners = [{0, 0}, {0, half}, {half, 0}, {half, half}] of {USize, USize}
       corners.each do |at|
-        Worker.new(@a, @b, @n, @threshold, @master) <~ block(row + at._1, col + at._2, half)
+        Worker.new(@a, @b, @n, @threshold, @master) <~ block(row + at[0], col + at[1], half)
       end
       return
     end

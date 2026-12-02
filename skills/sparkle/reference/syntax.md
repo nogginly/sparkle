@@ -112,7 +112,7 @@ env.out <~ print("#{bytes.size} #{names.size}")
 3 1
 ```
 
-An array of numbers needs `of Type`; there is no default element type. `a << b` pushes onto an array; see *Operators* for integers. A tuple's parts are `t._1`, `t._2`.
+An array of numbers needs `of Type`; there is no default element type. `a << b` pushes onto an array; see *Operators* for integers. A tuple's parts are `t[0]`, `t[1]`, as in Crystal, with a literal index.
 
 ## Operators
 

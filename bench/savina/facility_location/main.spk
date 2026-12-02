@@ -32,7 +32,7 @@ actor Quadrant
     @depth = depth
     @parent = parent
     facilities.each do |f|
-      @facilities << f if inside?(f._1, f._2)
+      @facilities << f if inside?(f[0], f[1])
     end
   end
 
@@ -43,7 +43,7 @@ actor Quadrant
     end
     nearest = @reach
     @facilities.each do |f|
-      d = ((f._1 - x) * (f._1 - x) + (f._2 - y) * (f._2 - y)).sqrt
+      d = Math.sqrt((f[0] - x) * (f[0] - x) + (f[1] - y) * (f[1] - y))
       nearest = d if d < nearest
     end
     if nearest >= @reach

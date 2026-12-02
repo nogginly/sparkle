@@ -225,7 +225,11 @@ module Sparkle
         loop_param = "spk_p"
         params.each_with_index { |param, k| binds << Assign.new(*at, Ident.new(*at, param.name), FieldRead.new(*at, Ident.new(*at, loop_param), "_#{k + 1}"), nil) }
       end
-      binds << Assign.new(*at, Ident.new(*at, name), Sequence.new(*at, Inliner.without_next_values(block.body.clone)), nil)
+      body = Inliner.without_next_values(block.body.clone)
+      if params.size == 1 && element.is_a?(TupleType)
+        body = body.map { |stmt| Copier.tuple_index(stmt, loop_param) }
+      end
+      binds << Assign.new(*at, Ident.new(*at, name), Sequence.new(*at, body), nil)
       binds << NilLit.new(*at)
       empty = Call.new(*at, TypeRef.new(*at, NamedType.new(*at, "Array", [element] of TypeNode)), "new", [] of Expr, [] of NamedArg, nil, true, *at)
       loop_block = Lambda.new(*at, [Param.new(*at, loop_param, nil, nil)], binds)
@@ -445,6 +449,14 @@ module Sparkle
         @method.body.try { |body| declared(body) }
       end
 
+      # Whether the receiver is a local holding an `iso` or `trn` value, which
+      # cannot be held a second time: the copy uses the local itself. A
+      # value just made, such as `xs.clone`, is ephemeral (`iso^`) instead.
+      private def unique_local? : Bool
+        t = @receiver_type
+        t.is_a?(NamedType) && {"iso", "trn"}.includes?(t.cap) && t.eph.nil?
+      end
+
       # The type of the local that holds the receiver: none, so that it is
       # inferred, unless the receiver is a unique `iso` or `trn` value, such
       # as `xs.clone`, which the copy holds as `ref` so that it can read it
@@ -483,7 +495,12 @@ module Sparkle
           end
         end
         recv = call.recv || SelfRef.new(*at)
-        out = [Assign.new(*at, Ident.new(*at, @receiver), recv, held(at))] of Expr
+        out = [] of Expr
+        if recv.is_a?(Ident) && unique_local?
+          @receiver = recv.name
+        else
+          out << Assign.new(*at, Ident.new(*at, @receiver), recv, held(at))
+        end
         @method.params.each_with_index do |param, i|
           arg = call.args[i]? || param.default || raise ParseError.new("`#{call.name}` needs an argument for `#{param.name}`", call.name_line, call.name_col)
           out << Assign.new(*at, Ident.new(*at, @tag + param.name), arg, ty(param.type))
@@ -704,6 +721,9 @@ module Sparkle
           renamer = Renamer.new(param, block_name(param), until_assigned: false)
           body = body.map { |stmt| renamer.expr(stmt) }
         end
+        tuple_params(block.params.map(&.name), splat).each do |name|
+          body = body.map { |stmt| Copier.tuple_index(stmt, name) }
+        end
         body.each { |stmt| @inliner.chain_calls(stmt, @site.chain) }
         return bind + body if @nexts.empty? && @breaks.empty?
         # `next` ends this run of the block and `break` the whole call, so the
@@ -711,6 +731,28 @@ module Sparkle
         # the block's value, `break v` leaves it with `v`.
         run = value ? RunOnce.new(call.line, call.col, run_jumps(body, true), ty(value)) : RunOnce.new(call.line, call.col, run_jumps(body, false))
         bind + [run.as(Expr)]
+      end
+
+      # The copied names of the block's parameters that hold tuples, by the
+      # types the method's block signature gives them.
+      private def tuple_params(names : Array(String), splat : Bool) : Array(String)
+        return [] of String if splat
+        inputs = @method.block.try(&.inputs) || return [] of String
+        names.each_with_index.compact_map do |name, i|
+          input = inputs[i]?
+          input && ty(input).is_a?(TupleType) ? block_name(name) : nil
+        end.to_a
+      end
+
+      # `e` with `t[i]`, for the local `t` and an integer literal `i`, read
+      # as Pony's `t._1`, as Crystal indexes a tuple.
+      def self.tuple_index(e : Expr, name : String) : Expr
+        if e.is_a?(Index) && (recv = e.recv).is_a?(Ident) && recv.name == name && e.args.size == 1 && !e.bang && !e.nilable
+          arg = e.args[0]
+          return FieldRead.new(e.line, e.col, recv, "_#{arg.text.to_i + 1}") if arg.is_a?(IntLit)
+        end
+        Walk.map_children(e) { |child| tuple_index(child, name) }
+        e
       end
 
       # The block's loose jumps, for one run: `break` keeps its value, sets

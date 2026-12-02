@@ -477,11 +477,24 @@ module Sparkle
     # One `case` per pattern; only the last has the body, as `| 1 | 2 =>` has.
     private def when_(branch : When, value : Bool) : Array(Node)
       scoped do
+        branch = tuple_capture(branch)
         patterns = branch.patterns.map { |pattern| pattern(pattern) }
         guard = branch.guard.try { |cond| single(cond) } || none
         body = seq(branch, branch.body, value, scope: false)
         patterns.map_with_index { |pattern, i| @tree.node(Tk::CASE, at(branch), [pattern, i == patterns.size - 1 ? guard : none, i == patterns.size - 1 ? body : none], scope: true) }
       end
+    end
+
+    # A branch whose one pattern binds a tuple, `v : {A, B}`, which Pony
+    # cannot capture whole: the pattern captures the parts, and the body
+    # first puts them back together as `v`.
+    private def tuple_capture(branch : When) : When
+      only = branch.patterns.size == 1 ? branch.patterns[0] : nil
+      return branch unless only.is_a?(TypePattern) && (tuple = only.type).is_a?(TupleType)
+      parts = tuple.types.map_with_index { |type, i| TypePattern.new(only.line, only.col, "#{only.name}_spk_#{i + 1}", type).as(Expr) }
+      joined = TupleLit.new(only.line, only.col, parts.map { |part| Ident.new(part.line, part.col, part.as(TypePattern).name).as(Expr) })
+      body = [Assign.new(only.line, only.col, Ident.new(only.line, only.col, only.name), joined, nil).as(Expr)] + branch.body
+      When.new(branch.line, branch.col, [TuplePattern.new(only.line, only.col, parts).as(Expr)], body, branch.guard)
     end
 
     private def pattern(e : Expr) : Node

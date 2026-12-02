@@ -257,7 +257,7 @@ end
 
 ```crystal
 t = {1_u8, "a"}
-env.out <~ print("#{t._1} #{t._2}")
+env.out <~ print("#{t[0]} #{t[1]}")
 ```
 
 ```text

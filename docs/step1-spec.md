@@ -154,6 +154,7 @@ All other type names pass through unchanged, so every Pony stdlib type is usable
 | `a.shift?`, `a.pop?` | `try a.shift()? else None end` | from the prelude: the first or last element, removed, or `nil` when empty; `shift!` and `pop!` are Pony's partial `shift` and `pop` |
 | `x.name = v` | `x.set_name(v)` | |
 | `x.first!` / `x.parse!(s)` | `x.first()?` / `x.parse(s)?` | `!` is Pony's partial-call `?` |
+| `t[0]`, `t[1]`, `t` a tuple | `t._1`, `t._2` | a literal index; the tuple type comes from a round, or, in a copied block, from the method's block signature. A tuple pattern that narrows, as in `q = qs.first? \|\| {0, ""}`, captures the parts and puts them back together |
 | `x.empty?` | `x.is_empty()` | a name ending in `?` is `is_` and the name; errors print it back as `empty?` |
 | `x.as!(T)` | `(x as T)` | |
 | `x.nil?` | `(x is None)` | narrows `x` in the branches it decides; see *Nil* below |
@@ -385,7 +386,7 @@ end
 - **Nesting.** A yielding method may call another with a block. Each level is one more type-checking round. A yielding method that reaches itself is an error.
 - **Arguments.** `yield` takes values as a call does, with or without parentheses. A block may name fewer parameters than `yield` passes; the rest are ignored. A block that names two or more, given one value, takes it apart as a tuple (see *Hash*); naming more than that is an error.
 - **Values.** `yield a` used as a value is the block's last statement, so `total += yield x` sums what the block gives. A call whose value is used becomes a sequence expression whose last statement is the method's. The last statement of a list counts as used, since it may be the list's value, as the last statement of a method body is its result.
-- **Receivers.** The copy holds the receiver in a local of its own. A unique receiver, such as `xs.clone`, an `iso` value, is held as `ref`, so that the copy can read it more than once. Not yet: a receiver that is an `iso` local, which the copy cannot hold without `consume`; write `xs.size == 0`, not `xs.empty?`, for an `iso` `xs`.
+- **Receivers.** The copy holds the receiver in a local of its own. A unique receiver, such as `xs.clone`, an `iso` value, is held as `ref`, so that the copy can read it more than once. A receiver that is a local holding an `iso` (not a value just made, which is `iso^`) cannot be held a second time, so the copy uses the local itself: `part.empty?` on an `iso` `part` works. The block of a copied method whose block signature gives a parameter a tuple type reads `t[0]` as `t._1`, as below.
 - **Jumps.** In the block, outside a loop or block of its own:
   - `next` ends this run of the block; each run is a `repeat … until true`, whose `continue` leaves it. `next v` makes `v` the value of this `yield`.
   - `break` leaves the whole call, skipping the rest of the method, as in Crystal: a flag local is set, the run ends, and each loop of the copy that holds the `yield` breaks when it is set, while the statements after it are skipped. `break v` makes `v` the call's value.

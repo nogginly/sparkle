@@ -153,6 +153,7 @@ module Sparkle
       when Call    then call(e)
       when FieldRead
         e.name == "string" && (shown = shown_nil(e, e.recv)) ? shown : children(e)
+      when Index   then tuple_index(e)
       when StrLit  then interpolation(e)
       when HashLit then hash_literal(e)
       else              children(e)
@@ -369,6 +370,20 @@ module Sparkle
       compared = Binary.new(e.line, e.col, e.op, Ident.new(e.line, e.col, name), e.right)
       pattern = TypePattern.new(e.line, e.col, name, type)
       Case.new(e.line, e.col, e.left, [When.new(e.line, e.col, [pattern.as(Expr)], [compared.as(Expr)])], [BoolLit.new(e.line, e.col, e.op == "!=").as(Expr)])
+    end
+
+    # `t[i]` with `t` a tuple, by its type from a round, and `i` an integer
+    # literal: Pony's `t._1` for `t[0]`, as Crystal indexes a tuple.
+    private def tuple_index(e : Index) : Expr
+      arg = e.args.size == 1 ? e.args[0] : nil
+      unless arg.is_a?(IntLit) && !e.bang && !e.nilable
+        return children(e)
+      end
+      printed = type_of(e.recv)
+      e.recv = expr(e.recv)
+      return e unless printed && PonyType.parse(printed).is_a?(TupleType)
+      @decided = true
+      FieldRead.new(e.line, e.col, e.recv, "_#{arg.text.to_i + 1}")
     end
 
     INTEGER = /\A[IU](?:8|16|32|64|128|Size|Long)\b/
