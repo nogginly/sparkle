@@ -17,7 +17,6 @@ What Sparkle does not do, and what to write instead.
 | Reopening a type | Declare it once |
 | Methods, flags or a base type inside an `enum` | Put the methods on a `primitive` |
 | Destructuring: `(a, b) = pair` | Read `pair[0]` and `pair[1]` |
-| `Math::PI` and other constants of `Math` | `Math.pi`, a method |
 | Contract clauses on a method that yields, an abstract method or a `tag` method; `maintains` in a trait, interface or primitive | Check in the callers, or in a method that does not yield |
 
 ## Typeless translation

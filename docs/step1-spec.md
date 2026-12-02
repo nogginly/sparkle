@@ -40,6 +40,8 @@ flowchart LR
 | `def self.from_pair(a : A)` | `new from_pair(a: A)` |
 | `on name(a : A) … end` (actors) | `be name(a: A) => …` |
 | `abstract def name : R` (no body, no `end`) | `fun name(): R` |
+| `NAME = value` in a type's body, a constant | `fun const_name(): T => value` in a primitive of its own, `SpkConstFoo`, so that classes and actors can have constants too. `T` is the literal's type, as a first assignment's would be: `Int32`, `Float64`, `String`, `Bool`, or a suffix's. A value that is not a literal is an error for now |
+| `Foo::NAME`, and `NAME` inside `Foo` | `SpkConstFoo.const_name()`; `Foo::Red` is still an enum member when `Foo` is an enum |
 | `abstract on name(args)` in an interface or trait | `be name(args)` with no body: a message handler that every actor of the type has |
 | `def first! : A` | `fun first(): A ?` |
 | `def empty? : Bool` | `fun is_empty(): Bool` |
@@ -150,7 +152,7 @@ All other type names pass through unchanged, so every Pony stdlib type is usable
 | `a[i]` / `a[i]!` | `a(i)` / `a(i)?` | |
 | `a[i] = v` / `a[i]! = v` | `a(i) = v` / `a(i)? = v` | `Array`'s update can fail, so it needs `a[i]! = v`; the error points at the line |
 | `a.empty?`, `a.sort`, `a.sort_by { \|x\| key }` | from the prelude: `size == 0`; the elements in order, a stable merge sort comparing with `<` |
-| `Math.sqrt(x)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `cbrt`, `hypot`, `Math.pi` | from the prelude, on `Float64`: Pony's methods, `x.sqrt()` and so on. Not yet: `Math::PI`, a constant |
+| `Math.sqrt(x)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `cbrt`, `hypot`; `Math::PI`, `Math::E` | from the prelude, on `Float64`: Pony's methods, `x.sqrt()` and so on; the constants as above |
 | `a.shift?`, `a.pop?` | `try a.shift()? else None end` | from the prelude: the first or last element, removed, or `nil` when empty; `shift!` and `pop!` are Pony's partial `shift` and `pop` |
 | `x.name = v` | `x.set_name(v)` | |
 | `x.first!` / `x.parse!(s)` | `x.first()?` / `x.parse(s)?` | `!` is Pony's partial-call `?` |

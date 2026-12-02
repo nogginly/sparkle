@@ -57,6 +57,38 @@ end
 - A constructor must set every field that has no default.
 - `o.@x` reads field `x` of another object of the same type, and never calls a method.
 
+## Constants
+
+```crystal
+class Circle
+  SIDES = 0
+  NAME = "circle"
+  @r : Float64
+
+  def self.new(r : Float64)
+    @r = r
+  end
+
+  def area : Float64 = Math::PI * @r * @r
+  def label : String = "#{NAME} with #{SIDES} sides"
+end
+
+actor Main
+  def self.new(env : Env)
+    c = Circle.new(1.0)
+    env.out <~ print("#{c.label} #{Circle::NAME} #{c.area}")
+  end
+end
+```
+
+```text
+circle with 0 sides circle 3.14159
+```
+
+- `NAME = value` in a type's body is a constant: `Circle::NAME` from anywhere, `NAME` inside the type.
+- The value must be a literal for now: a number, a string or `true`/`false`. Its type is the literal's, `Int32` for `0` and `Float64` for `2.5`, unless a suffix says otherwise: `LIMIT = 100_u64`.
+- `Foo::Red` is still an enum member when `Foo` is an enum.
+
 ## Constructors
 
 ```crystal

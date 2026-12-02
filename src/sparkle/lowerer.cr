@@ -41,6 +41,8 @@ module Sparkle
     @collections = false
     @bound = 0
     @loop_condition = false
+    @own_type = ""
+    @own_constants = Set(String).new
 
     # `calls` holds the positions of the bare `x.name`s that are method calls;
     # `primed` is `Rules.primed_params` and `predicates` is
@@ -90,7 +92,9 @@ module Sparkle
       @collections = false
       program.items.each do |item|
         case item
-        when TypeDecl        then @tree.add(entity(item)) unless Rules.inline_only?(item)
+        when TypeDecl
+          @tree.add(entity(item)) unless Rules.inline_only?(item)
+          @tree.add(constants(item)) unless item.constants.empty?
         when EnumDecl        then enum_decl(item).each { |node| @tree.add(node) }
         when AliasDecl       then @tree.add(type_alias(item.name, type(item.type), at(item)))
         when RequireDecl     then next
@@ -240,7 +244,40 @@ module Sparkle
       @tree.node(Tk::FUN, pos, [none, id(name, pos), none, params, ret, none, none, @tree.node(Tk::SEQ, pos, [body]), none], scope: true)
     end
 
+    # The primitive that holds a type's constants, one method each.
+    private def constants(d : TypeDecl) : Node
+      members = d.constants.map do |constant|
+        pos = at(constant)
+        ret = nominal(constant_type(constant), pos)
+        @tree.node(Tk::FUN, pos, [none, id(Rules.constant_method(constant.name), pos), none, none, ret, none, none, @tree.node(Tk::SEQ, pos, [expr(constant.value)]), none], scope: true)
+      end
+      @tree.node(Tk::PRIMITIVE, at(d), [id(Rules.constant_holder(d.name), at(d)), none, none, none, @tree.node(Tk::MEMBERS, at(d), members), none, none], scope: true)
+    end
+
+    # A constant's type: its literal's, as a first assignment would have it.
+    private def constant_type(c : Constant) : String
+      value = c.value
+      value = value.operand if value.is_a?(Unary) && value.op == "-"
+      suffix = value.is_a?(IntLit) || value.is_a?(FloatLit) ? value.suffix : nil
+      return suffix if suffix
+      case value
+      when IntLit           then "I32"
+      when FloatLit         then "F64"
+      when StrLit           then "String"
+      when BoolLit          then "Bool"
+      else                       raise ParseError.new("a constant's value must be a literal for now: `#{c.name} = 3`, `#{c.name} = 2.5` or `#{c.name} = \"text\"`", c.line, c.col)
+      end
+    end
+
+    # A read of constant `name` of type `owner`.
+    private def constant_read(owner : String, name : String, pos : {Int32, Int32}) : Node
+      callee = @tree.node(Tk::DOT, pos, [reference(Rules.constant_holder(owner), pos), id(Rules.constant_method(name), pos)])
+      @tree.node(Tk::CALL, pos, [callee, none, none, none])
+    end
+
     private def entity(d : TypeDecl) : Node
+      @own_type = d.name
+      @own_constants = d.constants.map(&.name).to_set
       @ivars = d.fields.map(&.name).to_set
       @method_names = d.methods.map { |method| Rules.pony_method_name(method.name, method.self_recv) }.to_set
       members = d.fields.map { |field| field(field) }
@@ -922,7 +959,7 @@ module Sparkle
       when RangeLit         then range(at(e), expr(e.from), expr(e.to), e.exclusive)
       when SelfRef          then @tree.node(Tk::THIS, at(e))
       when TypeRef          then type_ref(e)
-      when EnumRef          then reference("#{e.enum_name}#{e.member}", at(e))
+      when EnumRef          then enum_member?(e) ? reference("#{e.enum_name}#{e.member}", at(e)) : constant_read(e.enum_name, e.member, at(e))
       when AsCast           then @tree.node(Tk::SEQ, at(e), [@tree.node(Tk::AS, at(e), [receiver(e.expr), type(e.type)])])
       when Lambda           then lambda(e)
       when AmpMethod        then amp_method(e)
@@ -1010,8 +1047,18 @@ module Sparkle
       end
     end
 
+    # Whether `Foo::Name` names a member of an enum `Foo`, and not a constant.
+    private def enum_member?(e : EnumRef) : Bool
+      shown = "#{e.enum_name}::#{e.member}"
+      @predicates.each_value { |list| return true if list.any? { |pair| pair[1] == shown } }
+      false
+    end
+
     private def type_ref(e : TypeRef) : Node
       type = e.type
+      if type.is_a?(NamedType) && type.args.empty? && type.cap.nil? && @own_constants.includes?(type.name)
+        return constant_read(@own_type, type.name, at(e))
+      end
       unsupported(e, "this type") unless type.is_a?(NamedType) && type.cap.nil? && type.eph.nil?
       pony_name = PonyType::TO_PONY[type.name]? || type.name
       @collections = true if PonyType::COLLECTIONS.includes?(pony_name)

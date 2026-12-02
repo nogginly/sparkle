@@ -138,6 +138,58 @@ describe "end to end" do
       code.should eq(0), err
     end
 
+    it "reads constants of a type, Math's included, and keeps enum members apart" do
+      source = <<-'SPK'
+        enum Colour
+          Red
+          Green
+        end
+
+        class Circle
+          SIDES = 0
+          NAME = "circle"
+          LIMIT = 100_u64
+          @r : Float64
+
+          def self.new(r : Float64)
+            @r = r
+          end
+
+          def area : Float64 = Math::PI * @r * @r
+          def label : String = "#{NAME} #{SIDES}"
+        end
+
+        actor Main
+          def self.new(env : Env)
+            c = Circle.new(1.0)
+            env.out <~ print("#{c.area == Math::PI} #{c.label} #{Circle::LIMIT} #{Math::E > 2.718} #{Colour::Red == Colour::Green}")
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "true circle 0 100 true false\n"
+    end
+
+    it "rejects a constant whose value is not a literal" do
+      source = <<-'SPK'
+        class Box
+          SIZE = 2 * 3
+
+          def size : Int32 = SIZE
+        end
+
+        actor Main
+          def self.new(env : Env)
+            env.out <~ print("#{Box.new.size}")
+          end
+        end
+        SPK
+      code, _, err = run_source(source)
+      code.should_not eq(0)
+      err.should contain "a constant's value must be a literal for now"
+    end
+
     it "runs the parts of an interpolated string left to right" do
       source = <<-'SPK'
         class Log
@@ -292,7 +344,7 @@ describe "end to end" do
           def self.new(env : Env)
             env.out <~ print("#{Math.sqrt(16.0) == 4.0} #{(Math.cbrt(27.0) - 3.0).abs < 0.000001} #{Math.hypot(3.0, 4.0) == 5.0} #{Math.log2(8.0) == 3.0} #{Math.log10(1000.0) == 3.0}")
             env.out <~ print("#{Math.exp(0.0) == 1.0} #{Math.log(1.0) == 0.0} #{Math.sin(0.0) == 0.0} #{Math.cos(0.0) == 1.0} #{Math.tan(0.0) == 0.0}")
-            env.out <~ print("#{Math.asin(0.0) == 0.0} #{Math.acos(1.0) == 0.0} #{Math.atan(0.0) == 0.0} #{Math.atan2(1.0, 1.0) * 4.0 == Math.pi} #{Math.pi > 3.14159 && Math.pi < 3.1416}")
+            env.out <~ print("#{Math.asin(0.0) == 0.0} #{Math.acos(1.0) == 0.0} #{Math.atan(0.0) == 0.0} #{Math.atan2(1.0, 1.0) * 4.0 == Math::PI} #{Math::PI > 3.14159 && Math::PI < 3.1416}")
             xs = [3, 1, 2] of Int64
             sorted = xs.sort
             env.out <~ print("#{sorted} #{xs} #{xs.empty?} #{([] of Int64).empty?}")

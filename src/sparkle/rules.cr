@@ -66,6 +66,16 @@ module Sparkle
     end
 
     # The predicates of the enums in `programs`, each with the members that have it.
+    # The primitive that holds the constants of type `name`.
+    def self.constant_holder(name : String) : String
+      "SpkConst#{name}"
+    end
+
+    # The method of that primitive that gives constant `name`.
+    def self.constant_method(name : String) : String
+      "const_#{name.downcase}"
+    end
+
     def self.enum_predicates(programs : Array(Program)) : Predicates
       table = Predicates.new
       programs.each do |program|

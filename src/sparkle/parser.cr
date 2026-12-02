@@ -205,6 +205,10 @@ module Sparkle
           decl.maintains.concat(parse_clause)
         elsif t.kind.inst_var?
           decl.fields << parse_field
+        elsif t.kind.const? && peek.op?("=")
+          advance
+          advance
+          decl.constants << Constant.new(t.line, t.col, t.text, parse_expr)
         elsif t.kw?("be")
           error("`be` is written `on` in Sparkle", t)
         elsif t.kw?("def") || t.kw?("on") || t.kw?("abstract")

@@ -43,11 +43,11 @@ A conversion to a narrower type truncates; it does not fail.
 
 ## Math
 
-`Math` has `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `exp`, `log`, `log2`, `log10`, `cbrt` and `hypot(x, y)`, all on `Float64`, and `Math.pi`. They need no `require`. Not yet: `Math::PI`, a constant. A `Float64` prints as Pony does, so `4.0` is `4`.
+`Math` has `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `exp`, `log`, `log2`, `log10`, `cbrt` and `hypot(x, y)`, all on `Float64`, and the constants `Math::PI` and `Math::E`. They need no `require`. A `Float64` prints as Pony does, so `4.0` is `4`.
 
 ```crystal
-env.out <~ print("#{Math.sqrt(16.0)} #{Math.hypot(3.0, 4.0)} #{Math.pi}")
-env.out <~ print("#{Math.sin(Math.pi / 2.0)} #{Math.exp(1.0)} #{Math.atan2(1.0, 1.0)}")
+env.out <~ print("#{Math.sqrt(16.0)} #{Math.hypot(3.0, 4.0)} #{Math::PI}")
+env.out <~ print("#{Math.sin(Math::PI / 2.0)} #{Math.exp(1.0)} #{Math.atan2(1.0, 1.0)}")
 ```
 
 ```text
