@@ -85,7 +85,7 @@ end
 circle with 0 sides circle 3.14159
 ```
 
-- `NAME = value` in a type's body is a constant: `Circle::NAME` from anywhere, `NAME` inside the type.
+- `NAME = value` in a type's body is a constant, its name in capitals, as in Crystal: `Circle::NAME` from anywhere, `NAME` inside the type.
 - The value must be a literal for now: a number, a string or `true`/`false`. Its type is the literal's, `Int32` for `0` and `Float64` for `2.5`, unless a suffix says otherwise: `LIMIT = 100_u64`.
 - `Foo::Red` is still an enum member when `Foo` is an enum.
 

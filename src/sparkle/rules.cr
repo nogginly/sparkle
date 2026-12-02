@@ -66,6 +66,11 @@ module Sparkle
     end
 
     # The predicates of the enums in `programs`, each with the members that have it.
+    # Whether `name` is written as a constant's: in capitals, as `MAX_SIZE`.
+    def self.constant_name?(name : String) : Bool
+      name.matches?(/\A[A-Z][A-Z0-9_]*\z/)
+    end
+
     # The primitive that holds the constants of type `name`.
     def self.constant_holder(name : String) : String
       "SpkConst#{name}"

@@ -1047,11 +1047,13 @@ module Sparkle
       end
     end
 
-    # Whether `Foo::Name` names a member of an enum `Foo`, and not a constant.
+    # Whether `Foo::Name` names a member of an enum `Foo`, and not a
+    # constant: a member the enum lists, or any name not in capitals, as a
+    # constant's is.
     private def enum_member?(e : EnumRef) : Bool
       shown = "#{e.enum_name}::#{e.member}"
       @predicates.each_value { |list| return true if list.any? { |pair| pair[1] == shown } }
-      false
+      !Rules.constant_name?(e.member)
     end
 
     private def type_ref(e : TypeRef) : Node

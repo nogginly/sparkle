@@ -206,6 +206,7 @@ module Sparkle
         elsif t.kind.inst_var?
           decl.fields << parse_field
         elsif t.kind.const? && peek.op?("=")
+          error("write a constant's name in capitals, as Crystal does: `#{t.text.upcase}`", t) unless Rules.constant_name?(t.text)
           advance
           advance
           decl.constants << Constant.new(t.line, t.col, t.text, parse_expr)

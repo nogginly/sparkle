@@ -40,8 +40,8 @@ flowchart LR
 | `def self.from_pair(a : A)` | `new from_pair(a: A)` |
 | `on name(a : A) … end` (actors) | `be name(a: A) => …` |
 | `abstract def name : R` (no body, no `end`) | `fun name(): R` |
-| `NAME = value` in a type's body, a constant | `fun const_name(): T => value` in a primitive of its own, `SpkConstFoo`, so that classes and actors can have constants too. `T` is the literal's type, as a first assignment's would be: `Int32`, `Float64`, `String`, `Bool`, or a suffix's. A value that is not a literal is an error for now |
-| `Foo::NAME`, and `NAME` inside `Foo` | `SpkConstFoo.const_name()`; `Foo::Red` is still an enum member when `Foo` is an enum |
+| `NAME = value` in a type's body, a constant, its name in capitals | `fun const_name(): T => value` in a primitive of its own, `SpkConstFoo`, so that classes and actors can have constants too. `T` is the literal's type, as a first assignment's would be: `Int32`, `Float64`, `String`, `Bool`, or a suffix's. A value that is not a literal is an error for now |
+| `Foo::NAME`, and `NAME` inside `Foo` | `SpkConstFoo.const_name()`. `Foo::Red`, not in capitals, is an enum member, as is any member an enum lists; another name in capitals is a constant |
 | `abstract on name(args)` in an interface or trait | `be name(args)` with no body: a message handler that every actor of the type has |
 | `def first! : A` | `fun first(): A ?` |
 | `def empty? : Bool` | `fun is_empty(): Bool` |
