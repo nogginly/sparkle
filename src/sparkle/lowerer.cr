@@ -261,11 +261,11 @@ module Sparkle
       suffix = value.is_a?(IntLit) || value.is_a?(FloatLit) ? value.suffix : nil
       return suffix if suffix
       case value
-      when IntLit           then "I32"
-      when FloatLit         then "F64"
-      when StrLit           then "String"
-      when BoolLit          then "Bool"
-      else                       raise ParseError.new("a constant's value must be a literal for now: `#{c.name} = 3`, `#{c.name} = 2.5` or `#{c.name} = \"text\"`", c.line, c.col)
+      when IntLit   then "I32"
+      when FloatLit then "F64"
+      when StrLit   then "String"
+      when BoolLit  then "Bool"
+      else               raise ParseError.new("a constant's value must be a literal for now: `#{c.name} = 3`, `#{c.name} = 2.5` or `#{c.name} = \"text\"`", c.line, c.col)
       end
     end
 
