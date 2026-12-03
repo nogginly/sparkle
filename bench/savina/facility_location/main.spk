@@ -1,0 +1,133 @@
+# Savina online facility location: customers arrive one at a time at points
+# in the unit square. A quadrant actor serves a customer from its nearest
+# facility, or opens a new facility there if none is within reach; when
+# its customers' total distance passes a limit, it splits into four child
+# quadrants, which take over its facilities and serve its region from then on.
+
+require "random"
+
+actor Quadrant
+  @x0 : Float64
+  @y0 : Float64
+  @x1 : Float64
+  @y1 : Float64
+  @reach : Float64
+  @limit : Float64
+  @depth : USize
+  @parent : Quadrant | Collector
+  @facilities : Array({Float64, Float64}) = [] of {Float64, Float64}
+  @children : Array(Quadrant) = [] of Quadrant
+  @cost : Float64 = 0.0
+  @waiting : USize = 0
+  @opened : USize = 0
+  @total : Float64 = 0.0
+
+  def self.new(x0 : Float64, y0 : Float64, x1 : Float64, y1 : Float64, reach : Float64, limit : Float64, depth : USize, parent : Quadrant | Collector, facilities : val Array({Float64, Float64}))
+    @x0 = x0
+    @y0 = y0
+    @x1 = x1
+    @y1 = y1
+    @reach = reach
+    @limit = limit
+    @depth = depth
+    @parent = parent
+    facilities.each do |f|
+      @facilities << f if inside?(f._1, f._2)
+    end
+  end
+
+  on customer(x : Float64, y : Float64)
+    if @children.size > 0
+      @children[child_for(x, y)]?.try { |child| child <~ customer(x, y) }
+      return
+    end
+    nearest = @reach
+    @facilities.each do |f|
+      d = ((f._1 - x) * (f._1 - x) + (f._2 - y) * (f._2 - y)).sqrt
+      nearest = d if d < nearest
+    end
+    if nearest >= @reach
+      @facilities << {x, y}
+      @opened += 1
+    else
+      @cost += nearest
+    end
+    split if @cost > @limit && @depth < 8
+  end
+
+  on finish
+    if @children.size == 0
+      @parent <~ report(@facilities.size, @cost)
+      return
+    end
+    @waiting = @children.size
+    @children.each { |child| child <~ finish }
+  end
+
+  on report(facilities : USize, cost : Float64)
+    @opened += facilities
+    @total += cost
+    @waiting -= 1
+    @parent <~ report(@opened, @total + @cost) if @waiting == 0
+  end
+
+  def ref split
+    mx = (@x0 + @x1) / 2.0
+    my = (@y0 + @y1) / 2.0
+    shared = recover iso do
+      [] of {Float64, Float64}
+    end
+    @facilities.each { |f| shared << f }
+    handed : val Array({Float64, Float64}) = consume shared
+    @children << Quadrant.new(@x0, @y0, mx, my, @reach / 2.0, @limit / 2.0, @depth + 1, self, handed)
+    @children << Quadrant.new(mx, @y0, @x1, my, @reach / 2.0, @limit / 2.0, @depth + 1, self, handed)
+    @children << Quadrant.new(@x0, my, mx, @y1, @reach / 2.0, @limit / 2.0, @depth + 1, self, handed)
+    @children << Quadrant.new(mx, my, @x1, @y1, @reach / 2.0, @limit / 2.0, @depth + 1, self, handed)
+    @opened = 0
+    @facilities.clear
+  end
+
+  def child_for(x : Float64, y : Float64) : USize
+    mx = (@x0 + @x1) / 2.0
+    my = (@y0 + @y1) / 2.0
+    (x < mx ? 0 : 1) + (y < my ? 0 : 2)
+  end
+
+  def inside?(x : Float64, y : Float64) : Bool
+    x >= @x0 && x < @x1 && y >= @y0 && y < @y1
+  end
+end
+
+actor Collector
+  @env : Env
+
+  def self.new(env : Env)
+    @env = env
+  end
+
+  on report(facilities : USize, cost : Float64)
+    @env.out <~ print("facilities: #{facilities} cost: #{cost}")
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    customers = size(env, 1, 20_000)
+    root = Quadrant.new(0.0, 0.0, 1.0, 1.0, 0.1, 500.0, 0, Collector.new(env), recover val do [] of {Float64, Float64} end)
+    rand = Rand.new(13, 0)
+    customers.times do |i|
+      root <~ customer(rand.real, rand.real)
+    end
+    root <~ finish
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

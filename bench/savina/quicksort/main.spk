@@ -1,0 +1,124 @@
+# Savina quicksort: an actor splits its array around a pivot and hands each
+# side to a new actor, until a side is small enough to sort alone; each
+# actor sends its sorted part back to its parent, which joins them.
+
+require "random"
+
+actor Sorter
+  @parent : Sorter | Main
+  @side : USize
+  @left : val Array(UInt64) = [] of UInt64
+  @middle : val Array(UInt64) = [] of UInt64
+  @right : val Array(UInt64) = [] of UInt64
+  @waiting : USize = 2
+
+  def self.new(parent : Sorter | Main, side : USize)
+    @parent = parent
+    @side = side
+  end
+
+  on sort(data : val Array(UInt64), threshold : USize)
+    if data.size <= threshold
+      @parent <~ sorted(@side, Sequential.sort(data))
+      return
+    end
+    pivot = data[data.size / 2]? || return
+    @middle = recover val do
+      data.select { |x| x == pivot }
+    end
+    lower = recover val do
+      data.select { |x| x < pivot }
+    end
+    upper = recover val do
+      data.select { |x| x > pivot }
+    end
+    Sorter.new(self, 0) <~ sort(lower, threshold)
+    Sorter.new(self, 2) <~ sort(upper, threshold)
+  end
+
+  on sorted(side : USize, data : val Array(UInt64))
+    if side == 0
+      @left = data
+    else
+      @right = data
+    end
+    @waiting -= 1
+    return unless @waiting == 0
+    joined = recover val do
+      all = [] of UInt64
+      @left.each { |x| all << x }
+      @middle.each { |x| all << x }
+      @right.each { |x| all << x }
+      all
+    end
+    @parent <~ sorted(@side, joined)
+  end
+end
+
+primitive Sequential
+  def sort(data : val Array(UInt64)) : val Array(UInt64)
+    recover val do
+      copy = [] of UInt64
+      data.each { |x| copy << x }
+      insertion(copy)
+      copy
+    end
+  end
+
+  def insertion(a : Array(UInt64))
+    i : USize = 1
+    while i < a.size
+      begin
+        x = a[i]!
+        j = i
+        while j > 0 && a[j - 1]! > x
+          a[j]! = a[j - 1]!
+          j -= 1
+        end
+        a[j]! = x
+      rescue
+      end
+      i += 1
+    end
+  end
+end
+
+actor Main
+  @env : Env
+
+  def self.new(env : Env)
+    @env = env
+    count = size(env, 1, 20_000)
+    threshold = size(env, 2, 100)
+    data = recover val do
+      rand = Rand.new(11, 0)
+      list = [] of UInt64
+      count.times { |i| list << rand.int(1_000_000) }
+      list
+    end
+    Sorter.new(self, 1) <~ sort(data, threshold)
+  end
+
+  on sorted(side : USize, data : val Array(UInt64))
+    ordered = true
+    checksum : UInt64 = 0
+    data.each_with_index do |x, i|
+      checksum = checksum * 31 + x
+      begin
+        ordered = false if i > 0 && data[i - 1]! > x
+      rescue
+      end
+    end
+    @env.out <~ print("sorted: #{data.size} in order: #{ordered} checksum: #{checksum}")
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

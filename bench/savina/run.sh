@@ -35,10 +35,22 @@ sizes() {
     concurrent_dictionary) echo "20 100000 1000 10" ;;
     sorted_list) echo "20 40000 1000 10 1" ;;
     logistic_map) echo "10 600000" ;;
+    trapezoid) echo "10 40000000" ;;
+    sieve) echo "300000 1000" ;;
+    quicksort) echo "1000000 100" ;;
+    radix_sort) echo "1000000 20" ;;
+    matrix_multiplication) echo "512 1024" ;;
+    nqueens) echo "13 3" ;;
+    apsp) echo "384 32" ;;
+    sor) echo "200 4 700" ;;
+    astar) echo "2000 8" ;;
+    filter_bank) echo "200000 8 32" ;;
+    uct) echo "17 4 100" ;;
+    facility_location) echo "3000000" ;;
     *) return 1 ;;
   esac
 }
-order=(ping_pong counting thread_ring fork_join_throughput fork_join_creation chameneos big bank_transaction dining_philosophers sleeping_barber cigarette_smokers bounded_buffer concurrent_dictionary sorted_list logistic_map)
+order=(ping_pong counting thread_ring fork_join_throughput fork_join_creation chameneos big bank_transaction dining_philosophers sleeping_barber cigarette_smokers bounded_buffer concurrent_dictionary sorted_list logistic_map trapezoid sieve quicksort radix_sort matrix_multiplication nqueens apsp sor astar filter_bank uct facility_location)
 # Benchmarks also timed with every contract checked.
 contracts_too=(bank_transaction)
 ponyc=${SPARKLE_PONYC:-$root/.tools/ponyc/bin/ponyc}

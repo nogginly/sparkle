@@ -1,0 +1,175 @@
+# Savina successive over-relaxation: a grid is split into S strips of rows,
+# one actor each. Every half-step the strips swap edge rows with their
+# neighbours, then update the red or the black cells of a checkerboard,
+# each moved towards the mean of its four neighbours.
+
+require "random"
+
+actor Strip
+  @index : USize
+  @rows : USize
+  @width : USize
+  @strips : USize
+  @phases : USize
+  @omega : Float64
+  @grid : Array(Float64)
+  @master : Master
+  @all : val Array(Strip) = [] of Strip
+  @phase : USize = 0
+  @above : Hash(USize, val Array(Float64)) = {} of USize => val Array(Float64)
+  @below : Hash(USize, val Array(Float64)) = {} of USize => val Array(Float64)
+
+  def self.new(index : USize, rows : USize, width : USize, strips : USize, phases : USize, omega : Float64, grid : iso Array(Float64), master : Master)
+    @index = index
+    @rows = rows
+    @width = width
+    @strips = strips
+    @phases = phases
+    @omega = omega
+    @grid = consume grid
+    @master = master
+  end
+
+  on start(all : val Array(Strip))
+    @all = all
+    exchange
+  end
+
+  on from_above(phase : USize, row : val Array(Float64))
+    @above[phase] = row
+    advance
+  end
+
+  on from_below(phase : USize, row : val Array(Float64))
+    @below[phase] = row
+    advance
+  end
+
+  def ref exchange
+    if @index > 0
+      top = row_copy(0)
+      if up = @all[@index - 1]?
+        up <~ from_below(@phase, top)
+      end
+    end
+    if @index + 1 < @strips
+      bottom = row_copy(@rows - 1)
+      if down = @all[@index + 1]?
+        down <~ from_above(@phase, bottom)
+      end
+    end
+  end
+
+  # A neighbouring cell: in this strip's grid when `inside`, or else in the
+  # edge row a neighbouring strip sent, or 0 at the grid's edge.
+  def neighbour(inside : Bool, at : USize, edge : val Array(Float64)?, c : USize) : Float64
+    return @grid[at]? || 0.0 if inside
+    if row = edge
+      return row[c]? || 0.0
+    end
+    0.0
+  end
+
+  def row_copy(r : USize) : val Array(Float64)
+    row = recover iso do
+      [] of Float64
+    end
+    @width.times { |c| row << (@grid[r * @width + c]? || 0.0) }
+    consume row
+  end
+
+  def ref advance
+    while @phase < @phases
+      above : val Array(Float64)? = nil
+      below : val Array(Float64)? = nil
+      if @index > 0
+        above = @above[@phase]? || return
+      end
+      if @index + 1 < @strips
+        below = @below[@phase]? || return
+      end
+      @above.delete(@phase)
+      @below.delete(@phase)
+      update(above, below)
+      @phase += 1
+      if @phase == @phases
+        @master <~ result(@index, @grid.sum)
+      else
+        exchange
+      end
+    end
+  end
+
+  def ref update(above : val Array(Float64)?, below : val Array(Float64)?)
+    colour = @phase % 2
+    @rows.times do |r|
+      global = @index * @rows + r
+      next if global == 0 || global == @strips * @rows - 1
+      (1...(@width - 1)).each do |c|
+        next unless (global + c) % 2 == colour
+        up = neighbour(r > 0, (r - 1) * @width + c, above, c)
+        down = neighbour(r + 1 < @rows, (r + 1) * @width + c, below, c)
+        left = @grid[r * @width + c - 1]? || 0.0
+        right = @grid[r * @width + c + 1]? || 0.0
+        here = @grid[r * @width + c]? || 0.0
+        begin
+          @grid[r * @width + c]! = here + @omega * ((up + down + left + right) / 4.0 - here)
+        rescue
+        end
+      end
+    end
+  end
+end
+
+actor Master
+  @env : Env
+  @sums : Array(Float64) = [] of Float64
+  @reported : USize = 0
+
+  def self.new(env : Env, strips : USize)
+    @env = env
+    strips.times { |i| @sums << 0.0 }
+  end
+
+  on result(index : USize, sum : Float64)
+    begin
+      @sums[index]! = sum
+    rescue
+    end
+    @reported += 1
+    @env.out <~ print("grid sum: #{@sums.sum}") if @reported == @sums.size
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    size = size(env, 1, 100)
+    strips = size(env, 2, 4)
+    iterations = size(env, 3, 100)
+    rows = size / strips
+    master = Master.new(env, strips)
+    rand = Rand.new(9, 0)
+    all = recover val do
+      list = [] of Strip
+      strips.times do |s|
+        grid = recover iso do
+          [] of Float64
+        end
+        (rows * size).times { |i| grid << rand.real }
+        list << Strip.new(s, rows, size, strips, iterations * 2, 1.25, consume grid, master)
+      end
+      list
+    end
+    all.each { |strip| strip <~ start(all) }
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

@@ -1,0 +1,102 @@
+# Savina N-Queens: count the ways to place N queens on an N × N board so that
+# none attacks another. Workers place the first T rows, one new worker per
+# safe square; past row T a worker counts the rest of its board alone.
+
+actor Worker
+  @n : USize
+  @threshold : USize
+  @master : Master
+
+  def self.new(n : USize, threshold : USize, master : Master)
+    @n = n
+    @threshold = threshold
+    @master = master
+  end
+
+  on place(board : val Array(USize))
+    if board.size >= @threshold
+      @master <~ solved(Board.count(board.clone, @n))
+      return
+    end
+    children : USize = 0
+    @n.times do |col|
+      next unless Board.safe?(board, col)
+      extended = recover val do
+        copy = board.clone
+        copy << col
+        consume copy
+      end
+      children += 1
+      Worker.new(@n, @threshold, @master) <~ place(extended)
+    end
+    @master <~ expanded(children)
+  end
+end
+
+primitive Board
+  def safe?(board : box Array(USize), col : USize) : Bool
+    row = board.size
+    board.each_with_index do |c, r|
+      return false if c == col
+      return false if c + (row - r) == col
+      return false if col + (row - r) == c
+    end
+    true
+  end
+
+  def count(board : Array(USize), n : USize) : UInt64
+    return 1 if board.size == n
+    total : UInt64 = 0
+    n.times do |col|
+      next unless safe?(board, col)
+      board << col
+      total += count(board, n)
+      board.pop?
+    end
+    total
+  end
+end
+
+actor Master
+  @env : Env
+  @pending : USize = 1
+  @solutions : UInt64 = 0
+
+  def self.new(env : Env)
+    @env = env
+  end
+
+  on expanded(children : USize)
+    @pending = @pending + children - 1
+    report
+  end
+
+  on solved(count : UInt64)
+    @solutions += count
+    @pending -= 1
+    report
+  end
+
+  def report
+    @env.out <~ print("solutions: #{@solutions}") if @pending == 0
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    n = size(env, 1, 9)
+    threshold = size(env, 2, 3)
+    master = Master.new(env)
+    Worker.new(n, threshold, master) <~ place(recover val do [] of USize end)
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

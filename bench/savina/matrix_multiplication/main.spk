@@ -1,0 +1,98 @@
+# Savina matrix multiplication: C = A × B for N × N matrices. A worker given
+# a block of C splits it into four blocks for new workers until a block has
+# at most T cells, then computes it and sends its sum to the master.
+
+actor Worker
+  @a : val Array(Int64)
+  @b : val Array(Int64)
+  @n : USize
+  @threshold : USize
+  @master : Master
+
+  def self.new(a : val Array(Int64), b : val Array(Int64), n : USize, threshold : USize, master : Master)
+    @a = a
+    @b = b
+    @n = n
+    @threshold = threshold
+    @master = master
+  end
+
+  on block(row : USize, col : USize, size : USize)
+    if size * size > @threshold && size > 1
+      half = size / 2
+      @master <~ split(3)
+      corners = [{0, 0}, {0, half}, {half, 0}, {half, half}] of {USize, USize}
+      corners.each do |at|
+        Worker.new(@a, @b, @n, @threshold, @master) <~ block(row + at._1, col + at._2, half)
+      end
+      return
+    end
+    sum : Int64 = 0
+    size.times do |i|
+      size.times do |j|
+        sum += cell(row + i, col + j)
+      end
+    end
+    @master <~ result(sum)
+  end
+
+  def cell(i : USize, j : USize) : Int64
+    total : Int64 = 0
+    @n.times do |k|
+      begin
+        total += @a[i * @n + k]! * @b[k * @n + j]!
+      rescue
+      end
+    end
+    total
+  end
+end
+
+actor Master
+  @env : Env
+  @pending : USize = 1
+  @sum : Int64 = 0
+
+  def self.new(env : Env)
+    @env = env
+  end
+
+  on split(more : USize)
+    @pending += more
+  end
+
+  on result(sum : Int64)
+    @sum += sum
+    @pending -= 1
+    @env.out <~ print("sum: #{@sum}") if @pending == 0
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    n = size(env, 1, 128)
+    threshold = size(env, 2, 1_024)
+    a = recover val do
+      list = [] of Int64
+      (n * n).times { |i| list << (i % 7).i64 + 1 }
+      list
+    end
+    b = recover val do
+      list = [] of Int64
+      (n * n).times { |i| list << (i % 5).i64 - 2 }
+      list
+    end
+    master = Master.new(env)
+    Worker.new(a, b, n, threshold, master) <~ block(0, 0, n)
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

@@ -1,0 +1,84 @@
+# Savina radix sort: values flow through a pipeline with one stage per bit,
+# lowest bit first. A stage passes on values whose bit is 0 at once, and
+# holds those whose bit is 1 until the last value has passed.
+
+require "random"
+
+actor Stage
+  @bit : UInt64
+  @next_stage : Stage | Validator
+  @count : USize
+  @seen : USize = 0
+  @held : Array(UInt64) = [] of UInt64
+
+  def self.new(bit : UInt64, next_stage : Stage | Validator, count : USize)
+    @bit = bit
+    @next_stage = next_stage
+    @count = count
+  end
+
+  on value(n : UInt64)
+    if n.op_and(@bit) == 0
+      @next_stage <~ value(n)
+    else
+      @held << n
+    end
+    @seen += 1
+    return unless @seen == @count
+    @held.each do |held|
+      @next_stage <~ value(held)
+    end
+  end
+end
+
+actor Validator
+  @env : Env
+  @count : USize
+  @seen : USize = 0
+  @last : UInt64 = 0
+  @ordered : Bool = true
+  @sum : UInt64 = 0
+
+  def self.new(env : Env, count : USize)
+    @env = env
+    @count = count
+  end
+
+  on value(n : UInt64)
+    @ordered = false if n < @last
+    @last = n
+    @sum += n
+    @seen += 1
+    @env.out <~ print("sorted: #{@seen} in order: #{@ordered} sum: #{@sum}") if @seen == @count
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    count = size(env, 1, 20_000)
+    bits = size(env, 2, 20)
+    validator = Validator.new(env, count)
+    first : Stage | Validator = validator
+    one : UInt64 = 1
+    bit = one.shl(bits.u64 - 1)
+    while bit > 0
+      first = Stage.new(bit, first, count)
+      bit = bit.shr(1)
+    end
+    rand = Rand.new(5, 0)
+    limit = one.shl(bits.u64)
+    count.times do |i|
+      first <~ value(rand.int(limit))
+    end
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

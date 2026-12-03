@@ -1,0 +1,72 @@
+# Savina sieve: a generator sends 3, 5, 7 … N down a chain of filters. Each
+# filter holds up to P primes, drops multiples of them, and passes the rest
+# on; the last filter keeps a new prime, or makes a new filter when full.
+
+actor Filter
+  @capacity : USize
+  @sink : Sink
+  @primes : Array(UInt64) = [] of UInt64
+  @following : Filter? = nil
+
+  def self.new(capacity : USize, sink : Sink, first : UInt64)
+    @capacity = capacity
+    @sink = sink
+    @primes << first
+  end
+
+  on candidate(n : UInt64)
+    return if @primes.any? { |p| n % p == 0 }
+    if following = @following
+      following <~ candidate(n)
+    elsif @primes.size < @capacity
+      @primes << n
+    else
+      @following = Filter.new(@capacity, @sink, n)
+    end
+  end
+
+  on finish(found : USize)
+    total = found + @primes.size
+    if following = @following
+      following <~ finish(total)
+    else
+      @sink <~ done(total)
+    end
+  end
+end
+
+actor Sink
+  @env : Env
+
+  def self.new(env : Env)
+    @env = env
+  end
+
+  on done(primes : USize)
+    @env.out <~ print("primes: #{primes + 1}")
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    limit = size(env, 1, 100_000).u64
+    capacity = size(env, 2, 1_000)
+    first = Filter.new(capacity, Sink.new(env), 3)
+    n : UInt64 = 5
+    while n <= limit
+      first <~ candidate(n)
+      n += 2
+    end
+    first <~ finish(0)
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end

@@ -1,0 +1,163 @@
+# Savina A* search, in waves: find the shortest path across a G × G grid
+# with blocked cells. Each wave, the master splits the frontier among W
+# workers, nearest to the goal first; the workers return the open
+# neighbours, and the master keeps those not yet visited as the next wave.
+
+require "random"
+
+actor Worker
+  @grid : val Array(Bool)
+  @side : USize
+
+  def self.new(grid : val Array(Bool), side : USize)
+    @grid = grid
+    @side = side
+  end
+
+  on expand(cells : val Array(USize), master : Master)
+    found = recover iso do
+      [] of USize
+    end
+    cells.each do |cell|
+      row = cell / @side
+      col = cell % @side
+      found << cell - @side if row > 0 && open?(cell - @side)
+      found << cell + @side if row + 1 < @side && open?(cell + @side)
+      found << cell - 1 if col > 0 && open?(cell - 1)
+      found << cell + 1 if col + 1 < @side && open?(cell + 1)
+    end
+    master <~ expanded(consume found)
+  end
+
+  def open?(cell : USize) : Bool
+    begin
+      !@grid[cell]!
+    rescue
+      false
+    end
+  end
+end
+
+actor Master
+  @env : Env
+  @side : USize
+  @goal : USize
+  @workers : Array(Worker) = [] of Worker
+  @visited : Array(Bool) = [] of Bool
+  @next_wave : Array(USize) = [] of USize
+  @waiting : USize = 0
+  @wave : USize = 0
+  @seen : USize = 1
+
+  def self.new(env : Env, grid : val Array(Bool), side : USize, workers : USize)
+    @env = env
+    @side = side
+    @goal = side * side - 1
+    workers.times { |i| @workers << Worker.new(grid, side) }
+    (side * side).times { |i| @visited << false }
+    begin
+      @visited[0]! = true
+    rescue
+    end
+    send(recover val do [0] of USize end)
+  end
+
+  on expanded(cells : val Array(USize))
+    cells.each do |cell|
+      next if visited?(cell)
+      begin
+        @visited[cell]! = true
+      rescue
+      end
+      @seen += 1
+      @next_wave << cell
+    end
+    @waiting -= 1
+    return unless @waiting == 0
+    @wave += 1
+    if visited?(@goal)
+      @env.out <~ print("path length: #{@wave} cells reached: #{@seen}")
+    elsif @next_wave.size == 0
+      @env.out <~ print("no path, cells reached: #{@seen}")
+    else
+      wave = recover iso do
+        [] of USize
+      end
+      @next_wave.each { |cell| wave << cell }
+      @next_wave.clear
+      send(consume wave)
+    end
+  end
+
+  def ref send(frontier : val Array(USize))
+    ordered = nearest_first(frontier)
+    share = (ordered.size + @workers.size - 1) / @workers.size
+    @workers.each_with_index do |worker, i|
+      part = recover iso do
+        [] of USize
+      end
+      share.times do |j|
+        cell = ordered[i * share + j]? || break
+        part << cell
+      end
+      next if part.size == 0
+      @waiting += 1
+      worker <~ expand(consume part, self)
+    end
+  end
+
+  # The cells ordered by their distance to the goal, nearest first.
+  def nearest_first(cells : val Array(USize)) : Array(USize)
+    ordered = [] of USize
+    cells.each do |cell|
+      at = ordered.size
+      while at > 0
+        break if distance(ordered[at - 1]? || 0) <= distance(cell)
+        at -= 1
+      end
+      begin
+        ordered.insert!(at, cell)
+      rescue
+      end
+    end
+    ordered
+  end
+
+  def visited?(cell : USize) : Bool
+    begin
+      @visited[cell]!
+    rescue
+      true
+    end
+  end
+
+  def distance(cell : USize) : USize
+    (@side - 1 - cell / @side) + (@side - 1 - cell % @side)
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    side = size(env, 1, 200)
+    workers = size(env, 2, 8)
+    grid = recover val do
+      rand = Rand.new(22, 0)
+      cells = [] of Bool
+      (side * side).times do |cell|
+        cells << (cell != 0 && cell != side * side - 1 && rand.int(100) < 25)
+      end
+      cells
+    end
+    Master.new(env, grid, side, workers)
+  end
+
+  def size(env : Env, at : USize, fallback : USize) : USize
+    arg = env.args[at]?
+    return fallback unless arg
+    begin
+      arg.usize!
+    rescue
+      fallback
+    end
+  end
+end
