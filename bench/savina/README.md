@@ -98,6 +98,32 @@ Measured by the user with `run.sh`: one thread, and the default of 18. Wall time
 - **Logistic map has ten independent series, yet does not gain**: each step is a round trip between two actors, so the work is message-bound, as ping-pong is.
 - **Sleeping barber was measured again** after it changed, at the sizes now in `run.sh`. A copy that counts turned-away customers found none on 18 threads, so the work is the same as on one thread, and the extra CPU is idle threads spinning (see [NOTES.md](NOTES.md)).
 
+### Batch 3, on the M5 Pro
+
+Measured by the user with `run.sh`: one thread, and the default of 18. Wall time, best of five by CPU (CPU time in brackets):
+
+| | 1 thread | 18 threads | wall speed-up |
+|---|---|---|---|
+| trapezoid | 0.79 s (0.22) | 0.087 s (0.29) | 9× |
+| trapezoid (pony) | 0.66 s (0.21) | 0.17 s (0.30) | 3.8× |
+| sieve | 0.33 s (0.18) | 0.080 s (0.57) | 4× |
+| quicksort | 0.67 s (0.30) | 0.18 s (0.56) | 3.8× |
+| radix_sort | 0.33 s (0.27) | 0.66 s (8.0) | 0.5× |
+| matrix_multiplication | 0.32 s (0.15) | 0.085 s (0.26) | 3.8× |
+| nqueens | 1.30 s (0.35) | 0.16 s (0.42) | 7.9× |
+| apsp | 1.41 s (0.38) | 0.16 s (0.90) | 8.6× |
+| sor | 0.67 s (0.33) | 0.33 s (0.65) | 2× |
+| astar | 0.80 s (0.27) | 0.66 s (2.9) | 1.2× |
+| filter_bank | 0.66 s (0.46) | 0.33 s (1.7) | 2× |
+| uct | 0.68 s (0.34) | 0.67 s (4.3) | 1× |
+| facility_location | 0.34 s (0.25) | 0.66 s (7.2) | 0.5× |
+
+- **Real work per message pays.** Where actors work on their own between messages, 18 threads run up to nine times faster, at about the same CPU. All-pairs shortest path gains here, with 144 blocks for 18 cores, where it gained nothing on 4 cores.
+- **Fine-grained exchange still does not.** Radix sort, A*, the cobwebbed tree and facility location pass many small messages along chains or through one coordinator; their CPU grows 10 to 30 times and their wall time does not improve, as in batch 1.
+- **Sparkle and Pony are level** on trapezoid's CPU, 0.216 s against 0.210 s; the wall times differ by the runtime's steps.
+- **The steps are not a floor.** Several 18-thread runs end in about 0.08 s, well under the ~0.34 s step every one-thread run keeps to, so the step seems to come from how an idle runtime notices it has finished.
+- **Runs on many threads vary.** In the same session, ping-pong in Pony used 30 s of CPU on 18 threads, against 167 s in the earlier run; the one-thread times matched the earlier ones to the millisecond.
+
 ### Threads, on an NVIDIA DGX Spark
 
 Measured by the user on a DGX Spark (GB10, 20 arm64 cores, Linux), Pony 0.78.2, with `THREADS="1 2 4 10 20"`. Wall time, best of five (CPU time in brackets):
