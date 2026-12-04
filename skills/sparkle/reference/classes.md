@@ -110,6 +110,7 @@ end
 
 - `def self.new` is `Foo.new(…)`. Any other `def self.name` is a named constructor: `Pair.twin(3)`.
 - A constructor's body assigns fields; it returns the new object.
+- A `def self.name` cannot declare a return type. For a method called on the type, as on a primitive, drop `self.`: `def divmod(a : Int64, b : Int64) : {Int64, Int64}`.
 - A class with no constructor and every field defaulted gets `Foo.new` with no arguments.
 - `def iso self.new` or `def val self.new` makes the object `iso` or `val`.
 

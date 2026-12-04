@@ -1,0 +1,51 @@
+primitive Math2
+  def divmod(a : Int64, b : Int64) : {Int64, Int64}
+    {a / b, a % b}
+  end
+end
+
+class Pair
+  @left : Int64
+  @right : Int64
+
+  def self.new(left : Int64, right : Int64)
+    @left = left
+    @right = right
+  end
+
+  def ref swap
+    @left, @right = @right, @left
+  end
+
+  def show : String = "#{@left} #{@right}"
+end
+
+actor Main
+  def self.new(env : Env)
+    a = 1_i64
+    b = 2_i64
+    a, b = b, a
+    env.out <~ print("#{a} #{b}")
+
+    pair = Pair.new(3_i64, 4_i64)
+    pair.swap
+    env.out <~ print(pair.show)
+
+    q, r = Math2.divmod(17_i64, 5_i64)
+    env.out <~ print("#{q} #{r}")
+
+    x = 0_i64
+    y = 1_i64
+    10.times do
+      x, y = y, x + y
+    end
+    env.out <~ print("#{x}")
+
+    begin
+      first, second = [10_i64, 20_i64]
+      env.out <~ print("#{first} #{second}")
+    rescue
+      env.out <~ print("missing")
+    end
+  end
+end
