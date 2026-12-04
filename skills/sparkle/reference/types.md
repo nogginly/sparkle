@@ -264,7 +264,7 @@ env.out <~ print("#{t[0]} #{t[1]}")
 1 a
 ```
 
-A tuple is read with `_1`, `_2`, and so on, and its type is written `{UInt8, String}`. A tuple pattern in `case` is in [control-flow](control-flow.md).
+A tuple is read with a literal index, `t[0]`, `t[1]`, and its type is written `{UInt8, String}`. A tuple pattern in `case` is in [control-flow](control-flow.md).
 
 ## Other type forms
 
