@@ -655,6 +655,7 @@ module Sparkle
 
     # In value position the assignment becomes `(target = value; target)`.
     private def assign(e : Assign, value : Bool) : Node
+      raise ParseError.new(Rules::MULTIPLE_ASSIGN_VALUE, e.line, e.col) if value && e.multiple
       target = e.target
       if target.is_a?(IVarRef)
         unsupported(e, "a typed field assignment") if e.type

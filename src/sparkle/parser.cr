@@ -605,6 +605,7 @@ module Sparkle
         reads = targets.map_with_index do |target, k|
           Assign.new(target.line, target.col, target, Index.new(target.line, target.col, Ident.new(*at, tag), [IntLit.new(*at, k.to_s, nil)] of Expr, true), nil).as(Expr)
         end
+        reads.last.as(Assign).multiple = true
         return [Assign.new(*at, holder, values[0], nil).as(Expr)].concat(reads)
       end
       raise ParseError.new("#{targets.size} targets but #{values.size} values", first.line, first.col) unless values.size == targets.size
@@ -613,6 +614,7 @@ module Sparkle
         read = Consume.new(values[k].line, values[k].col, Ident.new(values[k].line, values[k].col, "#{tag}_#{k + 1}"))
         Assign.new(target.line, target.col, target, Paren.new(read.line, read.col, read), nil).as(Expr)
       end
+      assigns.last.as(Assign).multiple = true
       temps.concat(assigns)
     end
 

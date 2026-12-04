@@ -65,7 +65,7 @@ module Sparkle
   node FieldRead, Expr, recv : Expr, name : String
   # `bang` is `a[i]!`, which may fail; `nilable` is `a[i]?`, nil instead.
   node Index, Expr, recv : Expr, args : Array(Expr), bang : Bool, nilable : Bool = false
-  node Assign, Expr, target : Expr, value : Expr, type : TypeNode?
+  node Assign, Expr, target : Expr, value : Expr, type : TypeNode?, multiple : Bool = false
   node OpAssign, Expr, target : Expr, op : String, value : Expr
   node Binary, Expr, op : String, left : Expr, right : Expr
   node Unary, Expr, op : String, operand : Expr
