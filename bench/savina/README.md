@@ -104,6 +104,7 @@ Measured by the user with `run.sh`: one thread, and the default of 18. Wall time
 
 | | 1 thread | 18 threads | wall speed-up |
 |---|---|---|---|
+| precise_pi | 0.76 s (0.33) | 0.34 s (0.68) | 2.2× |
 | trapezoid | 0.79 s (0.22) | 0.087 s (0.29) | 9× |
 | trapezoid (pony) | 0.66 s (0.21) | 0.17 s (0.30) | 3.8× |
 | sieve | 0.33 s (0.18) | 0.080 s (0.57) | 4× |
@@ -120,7 +121,7 @@ Measured by the user with `run.sh`: one thread, and the default of 18. Wall time
 
 - **Real work per message pays.** Where actors work on their own between messages, 18 threads run up to nine times faster, at about the same CPU. All-pairs shortest path gains here, with 144 blocks for 18 cores, where it gained nothing on 4 cores.
 - **Fine-grained exchange still does not.** Radix sort, A*, the cobwebbed tree and facility location pass many small messages along chains or through one coordinator; their CPU grows 10 to 30 times and their wall time does not improve, as in batch 1.
-- **Sparkle and Pony are level** on trapezoid's CPU, 0.216 s against 0.210 s; the wall times differ by the runtime's steps.
+- **Sparkle and Pony are level** on trapezoid's CPU, 0.216 s against 0.210 s; the wall times differ by the runtime's steps. In a later run the two swapped places, Sparkle 0.17 s and Pony 0.086 s, at the same CPU.
 - **The steps are not a floor.** Several 18-thread runs end in about 0.08 s, well under the ~0.34 s step every one-thread run keeps to, so the step seems to come from how an idle runtime notices it has finished.
 - **Runs on many threads vary.** In the same session, ping-pong in Pony used 30 s of CPU on 18 threads, against 167 s in the earlier run; the one-thread times matched the earlier ones to the millisecond.
 
