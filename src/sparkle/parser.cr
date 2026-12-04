@@ -19,6 +19,7 @@ module Sparkle
     OPERATOR_METHOD = %w[+ - * / % == != < <= > >= << >> & | ^]
 
     @i = 0
+    @destructured = 0
     @caps = [] of CapUse
 
     def self.parse(source : String) : Program
@@ -296,7 +297,7 @@ module Sparkle
       guarantees = [] of Clause
       unless bodiless
         if accept_op("=")
-          body = [parse_stmt]
+          body = parse_stmt
         else
           skip_separators
           while tok.kw?("expects")
@@ -547,7 +548,7 @@ module Sparkle
       loop do
         skip_separators
         break if at_terminator?
-        stmts << parse_stmt
+        stmts.concat(parse_stmt)
         unless tok.kind.newline? || tok.op?(";") || at_terminator?
           error("unexpected #{tok}")
         end
@@ -555,7 +556,8 @@ module Sparkle
       stmts
     end
 
-    private def parse_stmt : Expr
+    # A statement; a multiple assignment gives several.
+    private def parse_stmt : Array(Expr)
       t = tok
       error("`#{t.text}` must open a `def` or `be`, before its body") if t.kw?("expects") || t.kw?("guarantees")
       error("`maintains` must open a type, before its fields and methods") if t.kw?("maintains")
@@ -568,12 +570,50 @@ module Sparkle
           else
             parse_expr
           end
+      stmts = tok.op?(",") ? multiple_assign(e) : [e] of Expr
       while tok.kw?("if") || tok.kw?("unless")
         m = advance
         cond = parse_expr
-        e = If.new(e.line, e.col, cond, [e], nil, m.text == "unless", false, true)
+        stmts = [If.new(stmts[0].line, stmts[0].col, cond, stmts, nil, m.text == "unless", false, true)] of Expr
       end
-      e
+      stmts
+    end
+
+    # `a, b = x, y` evaluates every value into a temporary, then assigns;
+    # `a, b = v` assigns `v[0]`, `v[1]` from one temporary.
+    private def multiple_assign(first : Expr) : Array(Expr)
+      targets = [first] of Expr
+      while tok.op?(",")
+        advance
+        skip_nl
+        targets << parse_ternary
+      end
+      targets.each { |target| check_target(target) }
+      expect_op("=")
+      skip_nl
+      values = [parse_ternary]
+      while tok.op?(",")
+        advance
+        skip_nl
+        values << parse_ternary
+      end
+      @destructured += 1
+      tag = "spk_d#{@destructured}"
+      if values.size == 1
+        at = {values[0].line, values[0].col}
+        holder = Ident.new(*at, tag)
+        reads = targets.map_with_index do |target, k|
+          Assign.new(target.line, target.col, target, Index.new(target.line, target.col, Ident.new(*at, tag), [IntLit.new(*at, k.to_s, nil)] of Expr, true), nil).as(Expr)
+        end
+        return [Assign.new(*at, holder, values[0], nil).as(Expr)].concat(reads)
+      end
+      raise ParseError.new("#{targets.size} targets but #{values.size} values", first.line, first.col) unless values.size == targets.size
+      temps = values.map_with_index { |value, k| Assign.new(value.line, value.col, Ident.new(value.line, value.col, "#{tag}_#{k + 1}"), value, nil).as(Expr) }
+      assigns = targets.map_with_index do |target, k|
+        read = Consume.new(values[k].line, values[k].col, Ident.new(values[k].line, values[k].col, "#{tag}_#{k + 1}"))
+        Assign.new(target.line, target.col, target, Paren.new(read.line, read.col, read), nil).as(Expr)
+      end
+      temps.concat(assigns)
     end
 
     def parse_expr : Expr

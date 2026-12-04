@@ -331,6 +331,7 @@ module Sparkle
 
     private def method(m : Method) : Node
       constructor = m.self_recv
+      raise ParseError.new(Rules::CONSTRUCTOR_RETURN, m.name_line, m.name_col) if constructor && m.ret
       kind = m.kind == "be" ? Tk::BE : (constructor ? Tk::NEW : Tk::FUN)
       cap = m.cap
       cap ||= "ref" if !constructor && m.kind != "be" && Rules.mutating_name?(m.name)

@@ -273,6 +273,22 @@ Pony's assignment evaluates to the old value; Sparkle's, like Crystal's, to the 
 
 Only a local or `@field` target can be used as a value. An index (`a[i] = v`), setter (`x.name = v`) or field write (`x.@name = v`) used as a value is a translation error.
 
+### Multiple assignment
+
+As in Crystal, a statement may assign several targets at once. Every value on the right is evaluated, left to right, before any target is assigned, so `a, b = b, a` swaps. A single value on the right is taken apart by index, `[0]`, `[1]` and so on, as Crystal does for a tuple or an array.
+
+| Sparkle | Pony |
+|---|---|
+| `a, b = 1, 2` | `var spk_d1_1 = 1; var spk_d1_2 = 2; var a = consume spk_d1_1; var b = consume spk_d1_2` |
+| `a, b = b, a` | `var spk_d2_1 = b; var spk_d2_2 = a; a = consume spk_d2_1; b = consume spk_d2_2` |
+| `q, r = divmod(7, 2)` | `var spk_d3 = divmod(7, 2); var q = spk_d3._1; var r = spk_d3._2` |
+| `@x, @y = x, y` | `var spk_d4_1 = x; var spk_d4_2 = y; _x = consume spk_d4_1; _y = consume spk_d4_2` |
+
+- A target is anything a single assignment takes: a local, `@field`, `a[i]`, `x.name` or `x.@name`. A new local is declared as by `=`; there is no type annotation on a target.
+- With several values, their count must match the targets'. A splat (`a, *b = …`) is not supported.
+- With one value, each target reads `value[k]`, so a tuple gives `_1`, `_2` (see *Names, fields and calls*), and an `Array` its elements, raising if one is missing.
+- A multiple assignment is a statement. Its value cannot be used; Crystal's, the right-hand side, is a translation error to use.
+
 ### Operators
 
 Pony has no operator precedence, so every nested binary expression is grouped, as if parenthesised, using Crystal's precedence.

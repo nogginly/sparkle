@@ -21,6 +21,7 @@ module Sparkle
       "|" => "op_or", "^" => "op_xor", "[]" => "apply",
       "[]!" => "apply", "[]=" => "update",
     }
+    CONSTRUCTOR_RETURN = "a `def self.name` is a constructor and returns the new object, so it cannot declare a return type; for a method called on the type, as on a primitive, drop `self.`"
     NON_VALUE_ASSIGN = "the value of an index, setter or field assignment cannot be used; assign, then read"
     REF_BY_DEFAULT   = Set{"[]=", "<<"}
     LOOP_METHODS     = Set{"each", "each_with_index", "times"}
