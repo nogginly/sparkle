@@ -17,7 +17,8 @@ module Sparkle
     OPERATOR_NAMES = {
       "+" => "add", "-" => "sub", "*" => "mul", "/" => "div", "%" => "rem",
       "==" => "eq", "!=" => "ne", "<" => "lt", "<=" => "le", ">" => "gt",
-      ">=" => "ge", "<<" => "push", ">>" => "shr", "[]" => "apply",
+      ">=" => "ge", "<<" => "push", ">>" => "shr", "&" => "op_and",
+      "|" => "op_or", "^" => "op_xor", "[]" => "apply",
       "[]!" => "apply", "[]=" => "update",
     }
     NON_VALUE_ASSIGN = "the value of an index, setter or field assignment cannot be used; assign, then read"
@@ -65,6 +66,21 @@ module Sparkle
     end
 
     # The predicates of the enums in `programs`, each with the members that have it.
+    # Whether `name` is written as a constant's: in capitals, as `MAX_SIZE`.
+    def self.constant_name?(name : String) : Bool
+      name.matches?(/\A[A-Z][A-Z0-9_]*\z/)
+    end
+
+    # The primitive that holds the constants of type `name`.
+    def self.constant_holder(name : String) : String
+      "SpkConst#{name}"
+    end
+
+    # The method of that primitive that gives constant `name`.
+    def self.constant_method(name : String) : String
+      "const_#{name.downcase}"
+    end
+
     def self.enum_predicates(programs : Array(Program)) : Predicates
       table = Predicates.new
       programs.each do |program|

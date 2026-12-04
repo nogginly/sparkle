@@ -20,4 +20,61 @@ class Array(A)
       nil
     end
   end
+
+  def empty? : Bool = size == 0
+
+  # The elements in the order of their keys, smallest first; elements with
+  # equal keys keep their order.
+  def sort_by(&block : A -> B) : Array(A) forall B
+    keys = [] of B
+    each do |x|
+      keys << yield x
+    end
+    count = keys.size
+    from = [] of USize
+    count.times { |i| from << i }
+    into = [] of USize
+    count.times { |i| into << i }
+    width : USize = 1
+    while width < count
+      low : USize = 0
+      while low < count
+        middle = (low + width).min(count)
+        high = (low + width + width).min(count)
+        left = low
+        right = middle
+        at = low
+        while at < high
+          begin
+            if right >= high || (left < middle && !(keys[from[right]!]! < keys[from[left]!]!))
+              into[at]! = from[left]!
+              left += 1
+            else
+              into[at]! = from[right]!
+              right += 1
+            end
+          rescue
+          end
+          at += 1
+        end
+        low = high
+      end
+      swap = from
+      from = into
+      into = swap
+      width = width + width
+    end
+    result = [] of A
+    from.each do |i|
+      begin
+        result << self[i]!
+      rescue
+      end
+    end
+    result
+  end
+
+  def sort : Array(A)
+    sort_by { |x| x }
+  end
 end

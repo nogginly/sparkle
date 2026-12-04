@@ -30,6 +30,15 @@ describe Lexer do
     texts("a.empty? b! c != d").should eq ["a", ".", "empty?", "b!", "c", "!=", "d"]
   end
 
+  it "lexes the bitwise operators and >> as operators" do
+    lex("a & b | c ^ d >> e").select(&.kind.op?).map(&.text).should eq ["&", "|", "^", ">>"]
+  end
+
+  it "joins a line that ends in a bitwise operator" do
+    lex("a ^\n  b").count(&.kind.newline?).should eq 1
+    lex("a &\n  b").count(&.kind.newline?).should eq 1
+  end
+
   it "keeps constants free of suffixes" do
     texts("Foo?").should eq ["Foo", "?"]
   end

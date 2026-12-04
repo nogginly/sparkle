@@ -97,6 +97,10 @@ module Sparkle
     # Parses the Sparkle files at `path`, and the packages they require, and
     # finds ponyc; nil, with the reason on `err`, if either fails.
     private def self.load_project(path : String, err : IO, contracts : Bool = true) : Project?
+      unless File.exists?(path)
+        err.puts "sparkle: #{path}: no such file or directory"
+        return
+      end
       root, package = sources_for(path)
       if root.empty?
         err.puts "sparkle: no .spk files in #{path}"
@@ -264,7 +268,8 @@ module Sparkle
           type = site.call.recv ? types[{site.file, site.call.name_line, site.call.name_col}]? : nil
           decided = true if inliner.decide(site, type)
         end
-        if !sites.empty? && !decided && !grown
+        narrowed = narrowing.apply(report.expressions) { |i| yield i }
+        if !sites.empty? && !decided && !grown && !narrowed
           inliner.give_up(sites)
           decided = true
         end
@@ -274,7 +279,7 @@ module Sparkle
           finished = true
           grown = true
         end
-        grown = true if narrowing.apply(report.expressions) { |i| yield i }
+        grown = true if narrowed
         break unless grown
       end
       Rounds.new(calls, inliner, handled, clean)

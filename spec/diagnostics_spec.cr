@@ -61,6 +61,41 @@ describe Diagnostics do
     Diagnostics.rewrite(text).should eq text.sub("can't use Array[String val] ref", "can't use ref Array(val String)")
   end
 
+  it "rewords the error for a handler that does not handle a failure" do
+    text = "Error:\na behaviour must handle any potential error\n    Info:\n    main.spk:6:9: an error can be raised here\n"
+    Diagnostics.rewrite(text).should contain "a message handler must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`"
+  end
+
+  it "names the iso idiom when a recover reads a ref field" do
+    text = "Error:\nmain.spk:10:7: can't access non-sendable field of non-sendable object inside of a recover expression\n      @items.clone\n      ^\n"
+    got = Diagnostics.rewrite(text)
+    got.should contain "main.spk:10:7: inside `recover`, this object's `ref` field cannot be read."
+    got.should contain "`list = recover iso do [] of Int64 end`"
+    got.should contain "then send `consume list`"
+  end
+
+  it "notes consume when a recover's value is a local holding an iso" do
+    text = "Error:\nmain.spk:4:9: can't recover to this capability\n    c = recover val do\n        ^\n    Info:\n    main.spk:4:9: expression type is Array[USize val] iso\n        c = recover val do\n            ^\n"
+    got = Diagnostics.rewrite(text)
+    note = "    the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`"
+    got.lines.index!(&.includes?("can't recover to this capability")).should be < got.lines.index!(&.starts_with?(note))
+    Diagnostics.rewrite("Error:\nmain.spk:4:9: can't recover to this capability\n    c = recover val do\n        ^\n    Info:\n    main.spk:4:9: expression type is Array[USize val] ref\n").should_not contain "consume"
+  end
+
+  it "says to give a literal a type before a method is looked up on it" do
+    text = "Error:\nmain.spk:3:5: Cannot look up member values on a literal\n    [{1, 2}, {3, 4}].each do |p|\n    ^\n"
+    got = Diagnostics.rewrite(text)
+    got.should contain "main.spk:3:5: this literal's type is not known when `each` is looked up: give it a type first, as in `xs = [1, 2] of Int64` or `n : Int64 = 1`, then call `xs.each`"
+    Diagnostics.rewrite("main.spk:3:5: Cannot look up member size on a literal\n").should contain "when `size` is looked up"
+  end
+
+  it "rewrites a very long indented line without raising" do
+    line = " " * 20_000 + "x\n"
+    Diagnostics.rewrite(line).should eq line
+    located = " " * 20_000 + "main.spk:3:4: argument type is Array[String val] ref\n"
+    Diagnostics.rewrite(located).should contain "ref Array(val String)"
+  end
+
   it "leaves output without locations unchanged" do
     Diagnostics.rewrite("Building builtin -> /x\n").should eq "Building builtin -> /x\n"
   end
@@ -92,9 +127,9 @@ describe Diagnostics do
     pending "reports errors in Sparkle terms (ponyc not found)"
   else
     it "prints a method name is_x as x? in an error from ponyc" do
-      code, text = check_source("actor Main\n  def self.new(env : Env)\n    a = [1]\n    a.empty?(3)\n  end\nend\n")
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    a = [1]\n    a.vacant?(3)\n  end\nend\n")
       code.should eq 1
-      text.should contain "DIR/main.spk:4:7: couldn't find 'empty?' in 'Array'"
+      text.should contain "DIR/main.spk:4:7: couldn't find 'vacant?' in 'Array'"
       text.should_not contain "is_empty"
     end
 
@@ -121,6 +156,33 @@ describe Diagnostics do
       code, text = check_source("class Counter\n  @n : Int64 = 0\n\n  def add_one\n    @n += 1\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
       code.should eq 1
       text.should contain "DIR/main.spk:5:5: this writes a field, so the method must be declared `def ref`"
+    end
+
+    it "rewords the error for a handler that does not handle a failure, with how to fix it" do
+      code, text = check_source("actor Worker\n  def self.new\n  end\n\n  on run(xs : val Array(Int64))\n    x = xs[5]!\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+      code.should eq 1
+      text.should contain "a message handler must handle any possible error: wrap the call in `begin … rescue`"
+      text.should_not contain "behaviour"
+    end
+
+    it "names the iso idiom when recover reads a ref field" do
+      code, text = check_source("class Holder\n  @items : Array(Int64)\n\n  def self.new\n    @items = [1_i64]\n  end\n\n  def ref build : val Array(Int64)\n    recover val do\n      @items.clone\n    end\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+      code.should eq 1
+      text.should contain "DIR/main.spk:10:7: inside `recover`, this object's `ref` field cannot be read."
+      text.should contain "`list = recover iso do [] of Int64 end`"
+    end
+
+    it "says to end a recover with consume when its value is an iso local" do
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    b = recover val do [1, 2] of USize end\n    c = recover val do\n      copy = b.clone\n      copy << 3\n      copy\n    end\n  end\nend\n")
+      code.should eq 1
+      text.should contain "DIR/main.spk:4:9: can't recover to this capability"
+      text.should contain "the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`"
+    end
+
+    it "says to give a literal a type before calling each on it" do
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    [{1, 2}, {3, 4}].each do |p|\n      env.out <~ print(\"\#{p}\")\n    end\n  end\nend\n")
+      code.should eq 1
+      text.should contain "DIR/main.spk:3:5: this literal's type is not known when `each` is looked up: give it a type first, as in `xs = [1, 2] of Int64` or `n : Int64 = 1`, then call `xs.each`"
     end
 
     it "suggests this-> for an accessor returning a ref field" do

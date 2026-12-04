@@ -125,7 +125,8 @@ module Sparkle
   node TypeParam, Node, name : String, constraint : TypeNode?
   # `kind` is "class", "actor", …, or "module"; `reopens` marks a class
   # named after a Pony type, whose methods, like a module's, are inline-only.
-  node TypeDecl, Node, kind : String, cap : String?, name : String, tparams : Array(TypeParam), includes : Array(TypeNode), fields : Array(Field), methods : Array(Method), maintains : Array(Clause) = [] of Clause, reopens : Bool = false
+  node Constant, Node, name : String, value : Expr
+  node TypeDecl, Node, kind : String, cap : String?, name : String, tparams : Array(TypeParam), includes : Array(TypeNode), fields : Array(Field), methods : Array(Method), maintains : Array(Clause) = [] of Clause, reopens : Bool = false, constants : Array(Constant) = [] of Constant
   node AliasDecl, Node, name : String, type : TypeNode
   node RequireDecl, Node, path : String
 

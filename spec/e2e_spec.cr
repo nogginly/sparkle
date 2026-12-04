@@ -138,6 +138,58 @@ describe "end to end" do
       code.should eq(0), err
     end
 
+    it "reads constants of a type, Math's included, and keeps enum members apart" do
+      source = <<-'SPK'
+        enum Colour
+          Red
+          Green
+        end
+
+        class Circle
+          SIDES = 0
+          NAME = "circle"
+          LIMIT = 100_u64
+          @r : Float64
+
+          def self.new(r : Float64)
+            @r = r
+          end
+
+          def area : Float64 = Math::PI * @r * @r
+          def label : String = "#{NAME} #{SIDES}"
+        end
+
+        actor Main
+          def self.new(env : Env)
+            c = Circle.new(1.0)
+            env.out <~ print("#{c.area == Math::PI} #{c.label} #{Circle::LIMIT} #{Math::E > 2.718} #{Colour::Red == Colour::Green}")
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "true circle 0 100 true false\n"
+    end
+
+    it "rejects a constant whose value is not a literal" do
+      source = <<-'SPK'
+        class Box
+          SIZE = 2 * 3
+
+          def size : Int32 = SIZE
+        end
+
+        actor Main
+          def self.new(env : Env)
+            env.out <~ print("#{Box.new.size}")
+          end
+        end
+        SPK
+      code, _, err = run_source(source)
+      code.should_not eq(0)
+      err.should contain "a constant's value must be a literal for now"
+    end
+
     it "runs the parts of an interpolated string left to right" do
       source = <<-'SPK'
         class Log
@@ -242,6 +294,231 @@ describe "end to end" do
       text.should contain "parameter type requires iso^ Array(val String)"
       text.should contain "spec/fixtures/iso_mismatch/main.spk:11:5: right side must be a subtype of left side"
       text.should_not contain "Array[String"
+    end
+
+    it "evaluates & | ^ >> and << with Crystal's precedence, as a shift on integers and a push on arrays" do
+      source = <<-'SPK'
+        actor Main
+          def self.new(env : Env)
+            a = 12_u64
+            b = 10_u64
+            env.out <~ print("#{a & b} #{a | b} #{a ^ b} #{a >> 2} #{a << 2}")
+            env.out <~ print("#{a & b == 8} #{a | b ^ 3} #{a << 1 & 24} #{1 << 4}")
+            c = a
+            d = 5_u64
+            env.out <~ print("#{a is c} #{a isnt d} #{a is d}")
+            xs = [1, 2] of Int64
+            xs << 3
+            env.out <~ print("#{xs}")
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "8 14 6 3 48\ntrue 13 24 16\ntrue true false\n[1, 2, 3]\n"
+    end
+
+    it "compares an optional with ==, !=, and nil" do
+      source = <<-'SPK'
+        actor Main
+          def self.new(env : Env)
+            x : String? = nil
+            env.out <~ print("#{x == "hello"} #{x != "hello"} #{x == nil} #{x != nil}")
+            y : String? = "hello"
+            env.out <~ print("#{y == "hello"} #{y != "hello"} #{"hello" == y} #{y == nil} #{y != nil}")
+            b : Bool? = false
+            env.out <~ print("#{b == false} #{b == true} #{b != true}")
+            n : Int64? = 3
+            env.out <~ print("#{3 == n} #{n != 3} #{4 == n}")
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "false true true false\ntrue false true false true\ntrue false true\ntrue false false\n"
+    end
+
+    it "has Math functions on Float64, and empty?, sort and a stable sort_by on Array" do
+      source = <<-'SPK'
+        actor Main
+          def self.new(env : Env)
+            env.out <~ print("#{Math.sqrt(16.0) == 4.0} #{(Math.cbrt(27.0) - 3.0).abs < 0.000001} #{Math.hypot(3.0, 4.0) == 5.0} #{Math.log2(8.0) == 3.0} #{Math.log10(1000.0) == 3.0}")
+            env.out <~ print("#{Math.exp(0.0) == 1.0} #{Math.log(1.0) == 0.0} #{Math.sin(0.0) == 0.0} #{Math.cos(0.0) == 1.0} #{Math.tan(0.0) == 0.0}")
+            env.out <~ print("#{Math.asin(0.0) == 0.0} #{Math.acos(1.0) == 0.0} #{Math.atan(0.0) == 0.0} #{Math.atan2(1.0, 1.0) * 4.0 == Math::PI} #{Math::PI > 3.14159 && Math::PI < 3.1416}")
+            xs = [3, 1, 2] of Int64
+            sorted = xs.sort
+            env.out <~ print("#{sorted} #{xs} #{xs.empty?} #{([] of Int64).empty?}")
+            ys = [5, 1, 4, 2, 3, 6] of Int64
+            by_rest = ys.sort_by { |y| y % 3 }
+            env.out <~ print("#{by_rest}")
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "true true true true true\ntrue true true true true\ntrue true true true true\n[1, 2, 3] [3, 1, 2] false true\n[3, 6, 1, 4, 5, 2]\n"
+    end
+
+    it "posts a message declared with abstract on to an actor typed as the interface" do
+      source = <<-'SPK'
+        interface tag Listener
+          abstract on heard(n : USize)
+        end
+
+        actor Hearer
+          @out : OutStream
+
+          def self.new(out : OutStream)
+            @out = out
+          end
+
+          on heard(n : USize)
+            @out <~ print("heard #{n}")
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            listener : Listener = Hearer.new(env.out)
+            listener <~ heard(3)
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "heard 3\n"
+    end
+
+    it "inlines a method in a recover that is an argument of a call on a call, and as a posted message" do
+      source = <<-'SPK'
+        class Helper
+          def show(xs : val Array(USize)) : String
+            "#{xs}"
+          end
+        end
+
+        actor Receiver
+          @out : OutStream
+
+          def self.new(out : OutStream)
+            @out = out
+          end
+
+          on show(xs : val Array(USize))
+            @out <~ print("posted #{xs}")
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            data = recover val do [1, 2, 3] of USize end
+            env.out <~ print(Helper.new.show(recover val do data.select { |x| x > 1 } end))
+            Receiver.new(env.out) <~ show(recover val do data.select { |x| x > 1 } end)
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "[2, 3]\nposted [2, 3]\n"
+    end
+
+    it "inlines a method on a unique receiver, and one that is a method's last expression, keeping early returns" do
+      source = <<-'SPK'
+        class Check
+          def zero?(a : box Array(UInt64)) : Bool
+            a.all? { |x| x == 0 }
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            ys = [4, 5, 6] of USize
+            env.out <~ print("#{ys.clone.select { |x| x > 4 }} #{ys.clone.sum}")
+            env.out <~ print("#{Check.new.zero?([0, 0] of UInt64)} #{Check.new.zero?([0, 1] of UInt64)}")
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "[5, 6] 15\ntrue false\n"
+    end
+
+    it "keeps inlining in a program with a try that posts" do
+      source = <<-'SPK'
+        actor Peer
+          @out : OutStream
+
+          def self.new(out : OutStream)
+            @out = out
+          end
+
+          on ping(n : USize)
+            @out <~ print("ping #{n}")
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            peers = [Peer.new(env.out)] of Peer
+            peers[0]?.try { |peer| peer <~ ping(peers.size) }
+            total = [1, 2, 3] of USize
+            env.out <~ print("#{total.sum}")
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.lines.sort!.should eq ["6", "ping 1"]
+    end
+
+    it "narrows try || d, a jump in parentheses, and a loop condition with calls on both sides" do
+      source = <<-'SPK'
+        class Square
+          def sq(n : Int64) : Int64
+            n * n
+          end
+        end
+
+        class Lookup
+          @h : Hash(String, Int64)
+
+          def self.new
+            @h = {"a" => 1_i64}
+          end
+
+          def find(k : String) : Int64
+            v = (@h[k]? || return -1)
+            v + 10
+          end
+
+          def pick(rows : Array(Array(Float64)), i : USize, j : USize) : Float64
+            rows[i]?.try { |row| row[j]? } || 0.5
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            l = Lookup.new
+            env.out <~ print("#{l.find("a")} #{l.find("z")}")
+            rows = [[1.5, 2.5] of Float64, [3.5] of Float64] of Array(Float64)
+            env.out <~ print("#{l.pick(rows, 0, 1)} #{l.pick(rows, 1, 1)} #{l.pick(rows, 7, 0)}")
+            q = Square.new
+            a = 3_i64
+            at = 4_i64
+            while at > 0 && q.sq(at) > q.sq(a)
+              at -= 1
+            end
+            n = 0_i64
+            while q.sq(n) < q.sq(5)
+              n += 1
+            end
+            env.out <~ print("#{at} #{n}")
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "11 -1\n2.5 0.5 0.5\n3 5\n"
     end
   end
 end

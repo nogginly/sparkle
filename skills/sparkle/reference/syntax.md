@@ -112,7 +112,7 @@ env.out <~ print("#{bytes.size} #{names.size}")
 3 1
 ```
 
-An array of numbers needs `of Type`; there is no default element type. `a << b` is `a.push(b)`. A tuple's parts are `t._1`, `t._2`.
+An array of numbers needs `of Type`; there is no default element type. `a << b` pushes onto an array; see *Operators* for integers. A tuple's parts are `t[0]`, `t[1]`, as in Crystal, with a literal index.
 
 ## Operators
 
@@ -124,6 +124,8 @@ Nested operators group by Crystal's precedence, tightest first:
 | `*` `/` `%` |
 | `+` `-` |
 | `<<` `>>` |
+| `&` |
+| `\|` `^` |
 | `<` `<=` `>` `>=` |
 | `==` `!=` `is` `isnt` |
 | `&&` |
@@ -142,7 +144,47 @@ env.out <~ print("#{1 + n * 3} #{(1 + n) * 3} #{label}")
 22 24 odd and big
 ```
 
-`&&`, `||` and `!` are `and`, `or` and `not` underneath. `is` compares identity. Overflow wraps for `+ - *`.
+`&&`, `||` and `!` are `and`, `or` and `not` underneath. Overflow wraps for `+ - *`.
+
+`& | ^ >>` work on integers, and bind tighter than a comparison, so `flags & mask == 8` is `(flags & mask) == 8`, as in Crystal:
+
+```crystal
+flags : UInt32 = 12
+mask : UInt32 = 10
+env.out <~ print("#{flags & mask} #{flags | mask} #{flags ^ mask} #{flags >> 2} #{flags & mask == 8}")
+```
+
+```text
+8 14 6 3 true
+```
+
+`<<` is a shift when the left side is an integer, a number or a variable of an integer type, and a push otherwise:
+
+```crystal
+bits : UInt32 = 3
+list = [1, 2] of UInt32
+list << 3
+env.out <~ print("#{bits << 4} #{1 << 4} #{list}")
+```
+
+```text
+48 16 [1, 2, 3]
+```
+
+`a is b` is true when both are the same object, and `a isnt b` when they are not:
+
+```crystal
+a = "text"
+b = a
+c = "other"
+env.out <~ print("#{a is b} #{a isnt c}")
+```
+
+```text
+true true
+```
+
+To define these operators on your own type, write `def &(other)`, `def |(other)`, `def ^(other)` or `def >>(other)`; Pony's names for them are `op_and`, `op_or`, `op_xor` and `shr`.
 
 ## Calls
 

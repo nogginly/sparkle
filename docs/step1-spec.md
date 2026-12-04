@@ -40,6 +40,9 @@ flowchart LR
 | `def self.from_pair(a : A)` | `new from_pair(a: A)` |
 | `on name(a : A) … end` (actors) | `be name(a: A) => …` |
 | `abstract def name : R` (no body, no `end`) | `fun name(): R` |
+| `NAME = value` in a type's body, a constant, its name in capitals | `fun const_name(): T => value` in a primitive of its own, `SpkConstFoo`, so that classes and actors can have constants too. `T` is the literal's type, as a first assignment's would be: `Int32`, `Float64`, `String`, `Bool`, or a suffix's. A value that is not a literal is an error for now |
+| `Foo::NAME`, and `NAME` inside `Foo` | `SpkConstFoo.const_name()`. `Foo::Red`, not in capitals, is an enum member, as is any member an enum lists; another name in capitals is a constant |
+| `abstract on name(args)` in an interface or trait | `be name(args)` with no body: a message handler that every actor of the type has |
 | `def first! : A` | `fun first(): A ?` |
 | `def empty? : Bool` | `fun is_empty(): Bool` |
 | `def name=(v : A)` | `fun ref set_name(v: A)` |
@@ -148,9 +151,12 @@ All other type names pass through unchanged, so every Pony stdlib type is usable
 | `Message.new(payload: s)`, where some `def self.new(payload …)` in the package has its `payload` primed | `Message.create(where payload' = s)` | a named argument is primed when a Sparkle method of the same Pony name, anywhere in the package, primes that parameter *(typeless: matched by method name, not by receiver type)* |
 | `a[i]` / `a[i]!` | `a(i)` / `a(i)?` | |
 | `a[i] = v` / `a[i]! = v` | `a(i) = v` / `a(i)? = v` | `Array`'s update can fail, so it needs `a[i]! = v`; the error points at the line |
+| `a.empty?`, `a.sort`, `a.sort_by { \|x\| key }` | from the prelude: `size == 0`; the elements in order, a stable merge sort comparing with `<` |
+| `Math.sqrt(x)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `cbrt`, `hypot`; `Math::PI`, `Math::E` | from the prelude, on `Float64`: Pony's methods, `x.sqrt()` and so on; the constants as above |
 | `a.shift?`, `a.pop?` | `try a.shift()? else None end` | from the prelude: the first or last element, removed, or `nil` when empty; `shift!` and `pop!` are Pony's partial `shift` and `pop` |
 | `x.name = v` | `x.set_name(v)` | |
 | `x.first!` / `x.parse!(s)` | `x.first()?` / `x.parse(s)?` | `!` is Pony's partial-call `?` |
+| `t[0]`, `t[1]`, `t` a tuple | `t._1`, `t._2` | a literal index; the tuple type comes from a round, or, in a copied block, from the method's block signature. A tuple pattern that narrows, as in `q = qs.first? \|\| {0, ""}`, captures the parts and puts them back together |
 | `x.empty?` | `x.is_empty()` | a name ending in `?` is `is_` and the name; errors print it back as `empty?` |
 | `x.as!(T)` | `(x as T)` | |
 | `x.nil?` | `(x is None)` | narrows `x` in the branches it decides; see *Nil* below |
@@ -182,6 +188,7 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 - **Assigning a narrowed local** ends its narrowing: reads after the assignment read the local itself, still optional. A loop, block or lambda inside the region that assigns it is not narrowed at all, since it may run again after the assignment. Crystal re-types the local; here an error from `ponyc` points at the read. Write a new name instead. A `while` whose own condition narrows the local is different: the condition matches it afresh each turn, so `while current && current.value < v` … `current = current.following` narrows `current` in the body up to the assignment, including in its value.
 - **Order.** A `v = expr` term in an `&&` chain must come before the other terms, so that matching the subjects first keeps left-to-right order; otherwise it is tested, not narrowed.
 - **`x && c` as a value** is a `Bool`, `false` when `x` is `nil`, where Crystal gives `nil`.
+- **Jumps as values.** `return`, `next` and `break` with no value end at a closing bracket or a comma, so `(h[k]? || return)` is a jump inside parentheses. `x.try { … } || d` narrows the `try`'s value as any optional.
 - **Rounds.** A narrowing waits for its subject's type. Until it is known, the subject is lowered inside a sequence at a position of its own, column 900000 up, whose type the round reports; the condition is left as written meanwhile. A subject that is itself narrowed, or copied out of a yielding method, waits one more round. A subject never typed is left as written, and `ponyc` reports it.
 - **Printing collections.** `"#{x}"` and `x.string` show an `Array`, a `Hash` and a tuple as Crystal does: `[1, 2]`, `["a", "b"]`, `[1, nil]`, `[[1], [2, 3]]`, `{"a" => 1}`, `{1, "x"}`, `[]`, `{}`. Each element is shown the same way, a `String` element in quotes. The part becomes a sequence that binds the value once and builds the text with `each_with_index`; its type comes from the round, as for nil. Not yet: escaping a quote or backslash inside a quoted element (Crystal shows `["q\"t"]`).
 - **Not narrowed:** an `iso` or `trn` optional (matching aliases it; `consume` it first), and narrowing by type (`is_a?`): use `case x when s : String`.
@@ -226,7 +233,7 @@ Sparkle evaluates left to right, as Crystal does: a receiver, then its arguments
 
 - **When.** The receiver is bound when it may change, and some argument may have an effect. It may change unless it is a literal, `self`, a type, an enum member, a local, a field (see *Known semantic gaps*) or a bare `x.name` that the type checker found to be a field. An argument may have an effect if it holds a call, an index, an assignment, a `yield` or a `raise`; a block's body runs later, so a block has none.
 - **Which calls.** Method calls, indexing, operators (`+`, `==`, … on any type; `&&` and `||` are always left to right), `<<`, setters and index assignment. String interpolation has its own lowering (see *Literals*).
-- **Types.** `consume` gives the bound value back with the type the receiver had, so an `iso` result stays `iso^`. The `let` costs nothing after optimisation.
+- **Types.** `consume` gives the bound value back with the type the receiver had, so an `iso` result stays `iso^`. The `let` costs nothing after optimisation. In a `while` condition, where Pony forbids `consume`, the value is read without it; an `iso` receiver there is an error from `ponyc`.
 
 ### Fields and methods
 
@@ -274,7 +281,10 @@ Pony has no operator precedence, so every nested binary expression is grouped, a
 |---|---|
 | `&&`, `\|\|`, `!x` | `and`, `or`, `not x` |
 | `+ - * / % == != < <= > >=`, `>>`, `is`, `isnt` | unchanged |
-| `a << b` | `a.push(b)` *(typeless: integer shift is `a.shl(b)`)* |
+| `a & b`, `a \| b`, `a ^ b` | `a and b`, `a or b`, `a xor b`: bitwise on integers. Crystal's precedence: `<< >>`, then `&`, then `\| ^`, all above comparisons, so `a & b == 0` is `(a & b) == 0` |
+| `x == v`, `x != v`, `x` optional | a `match`: `v` compared with the value, `false` for `==` (`true` for `!=`) when `x` is nil; `3 == x` is turned around. See *Nil* |
+| `x == nil`, `x != nil` | `x is None`, `x isnt None` |
+| `a << b` | `a.shl(b)` when `a` is an integer, by its type from a round, as narrowing reads a subject's, or a bare integer literal; otherwise `a.push(b)` |
 | `a += b` (also `-= *= /= %=`) | `a = a + b` |
 | `c ? a : b` | `if c then a else b end` |
 | `a...b` / `a..b` | `Range[USize].till(a, b)` / `Range[USize].through(a, b)`, adding `use "collections"` if missing *(typeless: the element type is fixed at `USize`)* |
@@ -377,7 +387,8 @@ end
 - **Errors** inside the copy are reported at the yielding method's line, with a note giving the call.
 - **Nesting.** A yielding method may call another with a block. Each level is one more type-checking round. A yielding method that reaches itself is an error.
 - **Arguments.** `yield` takes values as a call does, with or without parentheses. A block may name fewer parameters than `yield` passes; the rest are ignored. A block that names two or more, given one value, takes it apart as a tuple (see *Hash*); naming more than that is an error.
-- **Values.** `yield a` used as a value is the block's last statement, so `total += yield x` sums what the block gives. A call whose value is used becomes a sequence expression whose last statement is the method's.
+- **Values.** `yield a` used as a value is the block's last statement, so `total += yield x` sums what the block gives. A call whose value is used becomes a sequence expression whose last statement is the method's. The last statement of a list counts as used, since it may be the list's value, as the last statement of a method body is its result.
+- **Receivers.** The copy holds the receiver in a local of its own. A unique receiver, such as `xs.clone`, an `iso` value, is held as `ref`, so that the copy can read it more than once. A receiver that is a local holding an `iso` (not a value just made, which is `iso^`) cannot be held a second time, so the copy uses the local itself: `part.empty?` on an `iso` `part` works. The block of a copied method whose block signature gives a parameter a tuple type reads `t[0]` as `t._1`, as below.
 - **Jumps.** In the block, outside a loop or block of its own:
   - `next` ends this run of the block; each run is a `repeat … until true`, whose `continue` leaves it. `next v` makes `v` the value of this `yield`.
   - `break` leaves the whole call, skipping the rest of the method, as in Crystal: a flag local is set, the run ends, and each loop of the copy that holds the `yield` breaks when it is set, while the statements after it are skipped. `break v` makes `v` the call's value.
@@ -540,7 +551,12 @@ fun box _spk_maintains(spk_after: String) =>
    - A method that changes its object without `def ref` is named: "this method changes the object, so it must be declared `def ref add_one`", at its `def` line; writing a field in one says "this writes a field, so the method must be declared `def ref`".
    - An accessor that returns a field holding a `ref` object, `def following : Node? = @following`, gets a note with the result type to write, `def following : this->Node?`: a `def` without `ref` sees its fields as `box`.
    - A keyword cannot name a method (`on next`, `def end`): "`next` is a keyword, so it cannot name a method: choose another name". Crystal allows it; Sparkle may later.
+   - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`.
+   - Reading a `ref` field inside `recover` names the idiom for building a value to send: an empty `iso` value made outside the block, filled, then sent with `consume`.
+   - A `recover` whose value is a local holding an `iso`, as `copy = b.clone` … `copy`, gets a note: end the block with `consume copy`.
+   - A method looked up on a literal of unknown type, as `[{0, 0}, {0, 1}].each`, says to give it a type first: `xs = [...] of T`.
 3. **Capability statistics.** `sparkle caps` reports, per file, how many capability annotations were written, by position (type declaration, `def`, type, `recover`) and by capability.
+4. **Paths.** A file or directory that does not exist is reported as `sparkle: <path>: no such file or directory`, for every command.
 
 ## 6. CLI
 

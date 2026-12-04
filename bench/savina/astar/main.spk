@@ -30,11 +30,7 @@ actor Worker
   end
 
   def open?(cell : USize) : Bool
-    begin
-      !@grid[cell]!
-    rescue
-      false
-    end
+    @grid[cell]? == false
   end
 end
 
@@ -64,7 +60,7 @@ actor Master
 
   on expanded(cells : val Array(USize))
     cells.each do |cell|
-      next if visited?(cell)
+      next unless @visited[cell]? == false
       begin
         @visited[cell]! = true
       rescue
@@ -75,9 +71,9 @@ actor Master
     @waiting -= 1
     return unless @waiting == 0
     @wave += 1
-    if visited?(@goal)
+    if @visited[@goal]? == true
       @env.out <~ print("path length: #{@wave} cells reached: #{@seen}")
-    elsif @next_wave.size == 0
+    elsif @next_wave.empty?
       @env.out <~ print("no path, cells reached: #{@seen}")
     else
       wave = recover iso do
@@ -90,7 +86,7 @@ actor Master
   end
 
   def ref send(frontier : val Array(USize))
-    ordered = nearest_first(frontier)
+    ordered = frontier.sort_by { |cell| distance(cell) }
     share = (ordered.size + @workers.size - 1) / @workers.size
     @workers.each_with_index do |worker, i|
       part = recover iso do
@@ -100,34 +96,9 @@ actor Master
         cell = ordered[i * share + j]? || break
         part << cell
       end
-      next if part.size == 0
+      next if part.empty?
       @waiting += 1
       worker <~ expand(consume part, self)
-    end
-  end
-
-  # The cells ordered by their distance to the goal, nearest first.
-  def nearest_first(cells : val Array(USize)) : Array(USize)
-    ordered = [] of USize
-    cells.each do |cell|
-      at = ordered.size
-      while at > 0
-        break if distance(ordered[at - 1]? || 0) <= distance(cell)
-        at -= 1
-      end
-      begin
-        ordered.insert!(at, cell)
-      rescue
-      end
-    end
-    ordered
-  end
-
-  def visited?(cell : USize) : Bool
-    begin
-      @visited[cell]!
-    rescue
-      true
     end
   end
 

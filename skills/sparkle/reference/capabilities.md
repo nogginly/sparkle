@@ -149,6 +149,32 @@ env.out <~ print("#{shared.size}")
 1
 ```
 
+Two errors from `recover` name the fix. Reading a `ref` field of the enclosing object inside the block is refused. To build a value to send from it, make an empty `iso` value outside, fill it, and send it with `consume`:
+
+```text
+inside `recover`, this object's `ref` field cannot be read. To build a value to send from it, start with an empty `iso` value outside the block, as in `list = recover iso do [] of Int64 end`, fill it, then send `consume list`
+```
+
+A block whose last expression is a local holding an `iso` value, such as `copy = b.clone` and then `copy`, would make a second reference to it. The error has a note:
+
+```text
+the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`
+```
+
+```crystal
+b = recover val do [1, 2] of USize end
+c = recover val do
+  copy = b.clone
+  copy << 3
+  consume copy
+end
+env.out <~ print("#{c}")
+```
+
+```text
+[1, 2, 3]
+```
+
 ## Generic constraints
 
 `class Stack(A : val)` accepts only `val` types for `A`. A capability alone constrains to any type with it: `A : val`, or `A : send` for anything sendable. `A : val Stringable` adds a type bound.
@@ -187,3 +213,4 @@ a `def` without `ref` sees its fields as `box`, read-only: to return one, give t
 | `this writes a field, so the method must be declared ...` | Add `ref` to the `def`. |
 | `iso is not a subcap of val^` | Consume it: `consume x`. |
 | `can't recover to this capability`, `expression type is tag …` | The `recover` block returns something from outside it. Build the value inside. |
+| `can't recover to this capability`, `expression type is iso …` | The block ends with an `iso` local. End it with `consume` and its name. |

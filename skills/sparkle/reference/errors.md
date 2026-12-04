@@ -101,6 +101,12 @@ function signature is not marked as partial but the function body can raise an e
 
 An actor constructor in the same position says `an actor constructor must handle any potential error`. The fix is to add `!` to the method's name, or to wrap the call in `begin … rescue`.
 
+A message handler (`on`) cannot add `!`, so its error says how to handle the failure:
+
+```text
+a message handler must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`
+```
+
 ## Choosing
 
 ```mermaid

@@ -56,6 +56,45 @@ describe Parser do
     body[1].as(If).then_[0].as(Break).value.should be_nil
   end
 
+  it "gives << and >> more precedence than &, & more than | and ^, and all of them more than a comparison" do
+    shape = ->(src : String) do
+      b = expr(src).as(Binary)
+      {b.op, b.left.as?(Binary).try(&.op), b.right.as?(Binary).try(&.op)}
+    end
+    shape.call("a & b == 8").should eq({"==", "&", nil})
+    shape.call("8 == a & b").should eq({"==", nil, "&"})
+    shape.call("a | b & c").should eq({"|", nil, "&"})
+    shape.call("a ^ b | c").should eq({"|", "^", nil})
+    shape.call("a | b ^ c").should eq({"^", "|", nil})
+    shape.call("a << 1 & b").should eq({"&", "<<", nil})
+    shape.call("a >> 1 + 2").should eq({">>", nil, "+"})
+    shape.call("a | b < c").should eq({"<", "|", nil})
+    shape.call("a && b | c").should eq({"&&", nil, "|"})
+  end
+
+  it "parses is and isnt as comparisons" do
+    expr("a is b").as(Binary).op.should eq "is"
+    expr("a isnt b").as(Binary).op.should eq "isnt"
+    b = expr("a is b | c").as(Binary)
+    b.op.should eq "is"
+    b.right.as(Binary).op.should eq "|"
+  end
+
+  it "ends a jump with no value at a closing bracket or a comma" do
+    expr("(h[k]? || return)").as(Paren).expr.as(Binary).right.as(Return).value.should be_nil
+    expr("[x || next, 1]").as(ArrayLit).elems[0].as(Binary).right.as(Next).value.should be_nil
+    expr("f(x || break, 1)").as(Call).args[0].as(Binary).right.as(Break).value.should be_nil
+    expr("(x || return 1 + 2)").as(Paren).expr.as(Binary).right.as(Return).value.should be_a(Binary)
+  end
+
+  it "parses abstract on as a bodiless message handler" do
+    m = Parser.parse("interface tag Parent\n  abstract on sorted(n : USize)\n  abstract def size : USize\nend\n").items[0].as(TypeDecl).methods
+    m.map(&.kind).should eq ["be", "abstract"]
+    m[0].name.should eq "sorted"
+    m[0].body.should be_nil
+    m[0].params.map(&.name).should eq ["n"]
+  end
+
   it "parses a hash literal" do
     h = expr("{\"a\" => 1, \"b\" => 2}").as(HashLit)
     h.keys.size.should eq 2

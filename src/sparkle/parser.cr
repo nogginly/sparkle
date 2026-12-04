@@ -10,12 +10,13 @@ module Sparkle
     BINARY_PREC = {
       "||" => 1, "&&" => 2,
       "==" => 3, "!=" => 3, "<" => 3, "<=" => 3, ">" => 3, ">=" => 3, "is" => 3, "isnt" => 3,
-      "<<" => 4, ">>" => 4,
-      "+" => 5, "-" => 5,
-      "*" => 6, "/" => 6, "%" => 6,
+      "|" => 4, "^" => 4, "&" => 5,
+      "<<" => 6, ">>" => 6,
+      "+" => 7, "-" => 7,
+      "*" => 8, "/" => 8, "%" => 8,
     }
     OP_ASSIGN       = {"+=" => "+", "-=" => "-", "*=" => "*", "/=" => "/", "%=" => "%"}
-    OPERATOR_METHOD = %w[+ - * / % == != < <= > >= << >>]
+    OPERATOR_METHOD = %w[+ - * / % == != < <= > >= << >> & | ^]
 
     @i = 0
     @caps = [] of CapUse
@@ -204,6 +205,11 @@ module Sparkle
           decl.maintains.concat(parse_clause)
         elsif t.kind.inst_var?
           decl.fields << parse_field
+        elsif t.kind.const? && peek.op?("=")
+          error("write a constant's name in capitals, as Crystal does: `#{t.text.upcase}`", t) unless Rules.constant_name?(t.text)
+          advance
+          advance
+          decl.constants << Constant.new(t.line, t.col, t.text, parse_expr)
         elsif t.kw?("be")
           error("`be` is written `on` in Sparkle", t)
         elsif t.kw?("def") || t.kw?("on") || t.kw?("abstract")
@@ -252,8 +258,11 @@ module Sparkle
     private def parse_method : Method
       start = advance
       kind = start.text == "on" ? "be" : start.text
-      if kind == "abstract"
-        expect_kw("def")
+      bodiless = kind == "abstract"
+      if bodiless
+        kind = tok.kw?("on") ? "be" : "abstract"
+        error("expected 'def' or 'on' but found #{tok}") unless tok.kw?("def") || tok.kw?("on")
+        advance
       end
       cap = nil
       if kind != "be" && cap_follows?
@@ -285,7 +294,7 @@ module Sparkle
       body = nil
       expects = [] of Clause
       guarantees = [] of Clause
-      if kind != "abstract"
+      unless bodiless
         if accept_op("=")
           body = [parse_stmt]
         else
@@ -1065,7 +1074,7 @@ module Sparkle
     end
 
     private def value_follows? : Bool
-      !(tok.kind.newline? || tok.kw?("if") || tok.kw?("unless") || at_terminator? || tok.op?(";"))
+      !(tok.kind.newline? || tok.kind.eof? || tok.kw?("if") || tok.kw?("unless") || at_terminator? || tok.op?(";") || tok.op?(")") || tok.op?("]") || tok.op?("}") || tok.op?(","))
     end
 
     private def parse_if(start : Token, negate : Bool, is_elsif : Bool = false) : If

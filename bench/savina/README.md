@@ -43,6 +43,7 @@ Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes 
 | [concurrent_dictionary](concurrent_dictionary/README.md) | many clients of one `Hash` actor, request-reply | works | 0.74 s (1.27 s) | 10.8 s (3.84 s) |
 | [sorted_list](sorted_list/README.md) | many clients of one actor with a linked structure | works | 0.73 s (1.27 s) | 4.70 s (2.56 s) |
 | [logistic_map](logistic_map/README.md) | request-reply pairs with real arithmetic | works | 0.93 s (1.27 s) | 2.19 s (1.28 s) |
+| [precise_pi](precise_pi/README.md) | big-number arithmetic in a work queue | works | 1.06 s (1.27 s) | 2.14 s (1.92 s) |
 | [trapezoid](trapezoid/README.md) | splitting work evenly, numbers | works | 0.87 s (1.28 s) | 0.85 s (0.64 s) |
 | [sieve](sieve/README.md) | a pipeline that grows as it runs | works | 0.76 s (1.28 s) | 0.88 s (0.32 s) |
 | [quicksort](quicksort/README.md) | recursive splitting, sending `val` arrays | works | 1.07 s (1.31 s) | 1.01 s (0.67 s) |
@@ -55,7 +56,6 @@ Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes 
 | [filter_bank](filter_bank/README.md) | streams through parallel branches, merged in order | works | 1.08 s (1.28 s) | 1.10 s (0.63 s) |
 | [uct](uct/README.md) | an unbalanced tree of actors with cross links | works | 1.42 s (1.92 s) | 2.13 s (1.28 s) |
 | [facility_location](facility_location/README.md) | a quadtree of actors that splits under load | works | 0.96 s (1.28 s) | 1.66 s (0.64 s) |
-| precise_pi | arbitrary-precision arithmetic | stopped: needs arbitrary-precision decimals | — | — |
 
 **Batch 3 is the first where threads pay.** With real work in each message, trapezoid, quicksort, N-Queens and the filter bank halve their wall time on four threads at about the same CPU, and the sieve and matrix multiplication do better still (1.28 s to 0.31 s wall). Trapezoid in Sparkle and in hand-written Pony are level. The benchmarks that exchange many small messages in lockstep (radix sort, all-pairs shortest path, SOR, A*) still gain nothing.
 
@@ -104,6 +104,7 @@ Measured by the user with `run.sh`: one thread, and the default of 18. Wall time
 
 | | 1 thread | 18 threads | wall speed-up |
 |---|---|---|---|
+| precise_pi | 0.76 s (0.33) | 0.34 s (0.68) | 2.2× |
 | trapezoid | 0.79 s (0.22) | 0.087 s (0.29) | 9× |
 | trapezoid (pony) | 0.66 s (0.21) | 0.17 s (0.30) | 3.8× |
 | sieve | 0.33 s (0.18) | 0.080 s (0.57) | 4× |
@@ -120,7 +121,7 @@ Measured by the user with `run.sh`: one thread, and the default of 18. Wall time
 
 - **Real work per message pays.** Where actors work on their own between messages, 18 threads run up to nine times faster, at about the same CPU. All-pairs shortest path gains here, with 144 blocks for 18 cores, where it gained nothing on 4 cores.
 - **Fine-grained exchange still does not.** Radix sort, A*, the cobwebbed tree and facility location pass many small messages along chains or through one coordinator; their CPU grows 10 to 30 times and their wall time does not improve, as in batch 1.
-- **Sparkle and Pony are level** on trapezoid's CPU, 0.216 s against 0.210 s; the wall times differ by the runtime's steps.
+- **Sparkle and Pony are level** on trapezoid's CPU, 0.216 s against 0.210 s; the wall times differ by the runtime's steps. In a later run the two swapped places, Sparkle 0.17 s and Pony 0.086 s, at the same CPU.
 - **The steps are not a floor.** Several 18-thread runs end in about 0.08 s, well under the ~0.34 s step every one-thread run keeps to, so the step seems to come from how an idle runtime notices it has finished.
 - **Runs on many threads vary.** In the same session, ping-pong in Pony used 30 s of CPU on 18 threads, against 167 s in the earlier run; the one-thread times matched the earlier ones to the millisecond.
 

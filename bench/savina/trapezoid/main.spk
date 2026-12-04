@@ -3,7 +3,7 @@
 
 primitive Curve
   def at(x : Float64) : Float64
-    (x + 1.0) * (1.0 + x * x).sqrt / (1.0 + x.sin * x.sin)
+    (x + 1.0) * Math.sqrt(1.0 + x * x) / (1.0 + Math.sin(x) * Math.sin(x))
   end
 end
 

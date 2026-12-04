@@ -2342,13 +2342,15 @@
                   x
                   x
                 )
-                (= (var (id y1_self) x) (reference (id xs)))
-                (= (var (id y1_i) (nominal x (id USize) x x x)) 10)
-                (call
-                  (. (reference (id y1_self)) (id delete))
-                  (positionalargs (seq (reference (id y1_i))))
-                  x
-                  ?
+                (seq:scope
+                  (= (var (id y1_self) x) (reference (id xs)))
+                  (= (var (id y1_i) (nominal x (id USize) x x x)) 10)
+                  (call
+                    (. (reference (id y1_self)) (id delete))
+                    (positionalargs (seq (reference (id y1_i))))
+                    x
+                    ?
+                  )
                 )
               )
               (seq:scope

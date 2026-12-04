@@ -121,6 +121,41 @@ end
 
 Other code cannot call a `def` on an actor, because a `tag` reference can only be posted messages. Use `def` for helpers.
 
+## Actors by interface
+
+An interface can name the messages its actors handle with `abstract on`, which has no body and no `end`. An actor that has those `on`s satisfies it, with no `include`, and a reference typed as the interface can be posted them:
+
+```crystal
+interface tag Listener
+  abstract on heard(n : USize)
+end
+
+actor Hearer
+  @out : OutStream
+
+  def self.new(out : OutStream)
+    @out = out
+  end
+
+  on heard(n : USize)
+    @out <~ print("heard #{n}")
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    listener : Listener = Hearer.new(env.out)
+    listener <~ heard(3)
+  end
+end
+```
+
+```text
+heard 3
+```
+
+Write `interface tag`: an actor reference is a `tag`, and a plain `interface` asks for a `ref`.
+
 ## Sending data
 
 ```crystal

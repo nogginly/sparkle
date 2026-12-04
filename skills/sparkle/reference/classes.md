@@ -57,6 +57,38 @@ end
 - A constructor must set every field that has no default.
 - `o.@x` reads field `x` of another object of the same type, and never calls a method.
 
+## Constants
+
+```crystal
+class Circle
+  SIDES = 0
+  NAME = "circle"
+  @r : Float64
+
+  def self.new(r : Float64)
+    @r = r
+  end
+
+  def area : Float64 = Math::PI * @r * @r
+  def label : String = "#{NAME} with #{SIDES} sides"
+end
+
+actor Main
+  def self.new(env : Env)
+    c = Circle.new(1.0)
+    env.out <~ print("#{c.label} #{Circle::NAME} #{c.area}")
+  end
+end
+```
+
+```text
+circle with 0 sides circle 3.14159
+```
+
+- `NAME = value` in a type's body is a constant, its name in capitals, as in Crystal: `Circle::NAME` from anywhere, `NAME` inside the type.
+- The value must be a literal for now: a number, a string or `true`/`false`. Its type is the literal's, `Int32` for `0` and `Float64` for `2.5`, unless a suffix says otherwise: `LIMIT = 100_u64`.
+- `Foo::Red` is still an enum member when `Foo` is an enum.
+
 ## Constructors
 
 ```crystal
@@ -144,7 +176,7 @@ end
 5 true
 ```
 
-Definable: `+ - * / %`, `== != < <= > >=`, `<<`, `>>`, `[]`, `[]!`, `[]=`. `def <<` and `def []=` are `ref` by default. `a[i]!` calls `[]!`.
+Definable: `+ - * / %`, `== != < <= > >=`, `& | ^`, `<<`, `>>`, `[]`, `[]!`, `[]=`. `def <<` and `def []=` are `ref` by default. `a[i]!` calls `[]!`.
 
 ## `trait` and `interface`
 
@@ -172,6 +204,7 @@ end
 ```
 
 - `abstract def` has no body and no `end`.
+- `abstract on name(args)` does the same for a message: every actor that satisfies the interface has that `on`. See [actors](actors.md).
 - A trait's other methods are defaults. `include Shape` gives them to `Square`; several `include`s are allowed.
 - A type satisfies an `interface` by having the methods, with no `include`.
 - Write the trait or interface as the type of a parameter or array element: `[Square.new(2)] of Shape`.

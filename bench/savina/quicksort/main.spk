@@ -4,15 +4,19 @@
 
 require "random"
 
+interface tag Parent
+  abstract on sorted(side : USize, data : val Array(UInt64))
+end
+
 actor Sorter
-  @parent : Sorter | Main
+  @parent : Parent
   @side : USize
   @left : val Array(UInt64) = [] of UInt64
   @middle : val Array(UInt64) = [] of UInt64
   @right : val Array(UInt64) = [] of UInt64
   @waiting : USize = 2
 
-  def self.new(parent : Sorter | Main, side : USize)
+  def self.new(parent : Parent, side : USize)
     @parent = parent
     @side = side
   end
@@ -26,14 +30,8 @@ actor Sorter
     @middle = recover val do
       data.select { |x| x == pivot }
     end
-    lower = recover val do
-      data.select { |x| x < pivot }
-    end
-    upper = recover val do
-      data.select { |x| x > pivot }
-    end
-    Sorter.new(self, 0) <~ sort(lower, threshold)
-    Sorter.new(self, 2) <~ sort(upper, threshold)
+    Sorter.new(self, 0) <~ sort(recover val do data.select { |x| x < pivot } end, threshold)
+    Sorter.new(self, 2) <~ sort(recover val do data.select { |x| x > pivot } end, threshold)
   end
 
   on sorted(side : USize, data : val Array(UInt64))

@@ -65,6 +65,7 @@ describe Inliner do
             bag.each_item do |v|
               total += v
             end
+            env.out.print(total.string)
           end
         end
         SPK
@@ -90,6 +91,7 @@ describe Inliner do
               var y2_v = y1_x
               total = total + y2_v
             end
+            env.out.print(total.string())
 
         PONY
     end

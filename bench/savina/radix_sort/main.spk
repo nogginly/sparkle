@@ -18,7 +18,7 @@ actor Stage
   end
 
   on value(n : UInt64)
-    if n.op_and(@bit) == 0
+    if n & @bit == 0
       @next_stage <~ value(n)
     else
       @held << n
@@ -60,13 +60,13 @@ actor Main
     validator = Validator.new(env, count)
     first : Stage | Validator = validator
     one : UInt64 = 1
-    bit = one.shl(bits.u64 - 1)
+    bit = one << (bits.u64 - 1)
     while bit > 0
       first = Stage.new(bit, first, count)
-      bit = bit.shr(1)
+      bit = bit >> 1
     end
     rand = Rand.new(5, 0)
-    limit = one.shl(bits.u64)
+    limit = one << bits.u64
     count.times do |i|
       first <~ value(rand.int(limit))
     end

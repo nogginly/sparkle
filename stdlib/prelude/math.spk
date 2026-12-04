@@ -1,0 +1,21 @@
+# Crystal's `Math` functions, on `Float64`.
+
+primitive Math
+  PI = 3.141592653589793
+  E = 2.718281828459045
+
+  def sqrt(x : Float64) : Float64 = x.sqrt
+  def cbrt(x : Float64) : Float64 = x.cbrt
+  def sin(x : Float64) : Float64 = x.sin
+  def cos(x : Float64) : Float64 = x.cos
+  def tan(x : Float64) : Float64 = x.tan
+  def asin(x : Float64) : Float64 = x.asin
+  def acos(x : Float64) : Float64 = x.acos
+  def atan(x : Float64) : Float64 = x.atan
+  def atan2(y : Float64, x : Float64) : Float64 = y.atan2(x)
+  def exp(x : Float64) : Float64 = x.exp
+  def log(x : Float64) : Float64 = x.log
+  def log2(x : Float64) : Float64 = x.log2
+  def log10(x : Float64) : Float64 = x.log10
+  def hypot(x : Float64, y : Float64) : Float64 = ((x * x) + (y * y)).sqrt
+end

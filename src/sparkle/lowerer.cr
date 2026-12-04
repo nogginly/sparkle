@@ -17,6 +17,7 @@ module Sparkle
     BINARY = {
       "+" => Tk::PLUS, "-" => Tk::MINUS, "*" => Tk::MULTIPLY, "/" => Tk::DIVIDE, "%" => Tk::REM,
       "==" => Tk::EQ, "!=" => Tk::NE, "<" => Tk::LT, "<=" => Tk::LE, ">" => Tk::GT, ">=" => Tk::GE,
+      ">>" => Tk::RSHIFT, "&" => Tk::AND, "|" => Tk::OR, "^" => Tk::XOR, "is" => Tk::IS, "isnt" => Tk::ISNT,
     }
 
     LOGICAL = {"&&" => Tk::AND, "||" => Tk::OR}
@@ -39,6 +40,9 @@ module Sparkle
     @method_names = Set(String).new
     @collections = false
     @bound = 0
+    @loop_condition = false
+    @own_type = ""
+    @own_constants = Set(String).new
 
     # `calls` holds the positions of the bare `x.name`s that are method calls;
     # `primed` is `Rules.primed_params` and `predicates` is
@@ -88,7 +92,9 @@ module Sparkle
       @collections = false
       program.items.each do |item|
         case item
-        when TypeDecl        then @tree.add(entity(item)) unless Rules.inline_only?(item)
+        when TypeDecl
+          @tree.add(entity(item)) unless Rules.inline_only?(item)
+          @tree.add(constants(item)) unless item.constants.empty?
         when EnumDecl        then enum_decl(item).each { |node| @tree.add(node) }
         when AliasDecl       then @tree.add(type_alias(item.name, type(item.type), at(item)))
         when RequireDecl     then next
@@ -238,7 +244,40 @@ module Sparkle
       @tree.node(Tk::FUN, pos, [none, id(name, pos), none, params, ret, none, none, @tree.node(Tk::SEQ, pos, [body]), none], scope: true)
     end
 
+    # The primitive that holds a type's constants, one method each.
+    private def constants(d : TypeDecl) : Node
+      members = d.constants.map do |constant|
+        pos = at(constant)
+        ret = nominal(constant_type(constant), pos)
+        @tree.node(Tk::FUN, pos, [none, id(Rules.constant_method(constant.name), pos), none, none, ret, none, none, @tree.node(Tk::SEQ, pos, [expr(constant.value)]), none], scope: true)
+      end
+      @tree.node(Tk::PRIMITIVE, at(d), [id(Rules.constant_holder(d.name), at(d)), none, none, none, @tree.node(Tk::MEMBERS, at(d), members), none, none], scope: true)
+    end
+
+    # A constant's type: its literal's, as a first assignment would have it.
+    private def constant_type(c : Constant) : String
+      value = c.value
+      value = value.operand if value.is_a?(Unary) && value.op == "-"
+      suffix = value.is_a?(IntLit) || value.is_a?(FloatLit) ? value.suffix : nil
+      return suffix if suffix
+      case value
+      when IntLit   then "I32"
+      when FloatLit then "F64"
+      when StrLit   then "String"
+      when BoolLit  then "Bool"
+      else               raise ParseError.new("a constant's value must be a literal for now: `#{c.name} = 3`, `#{c.name} = 2.5` or `#{c.name} = \"text\"`", c.line, c.col)
+      end
+    end
+
+    # A read of constant `name` of type `owner`.
+    private def constant_read(owner : String, name : String, pos : {Int32, Int32}) : Node
+      callee = @tree.node(Tk::DOT, pos, [reference(Rules.constant_holder(owner), pos), id(Rules.constant_method(name), pos)])
+      @tree.node(Tk::CALL, pos, [callee, none, none, none])
+    end
+
     private def entity(d : TypeDecl) : Node
+      @own_type = d.name
+      @own_constants = d.constants.map(&.name).to_set
       @ivars = d.fields.map(&.name).to_set
       @method_names = d.methods.map { |method| Rules.pony_method_name(method.name, method.self_recv) }.to_set
       members = d.fields.map { |field| field(field) }
@@ -447,7 +486,11 @@ module Sparkle
     end
 
     private def while_(e : While) : Node
-      @tree.node(Tk::WHILE, at(e), [e.inverted ? negated(e.cond) : single(e.cond), seq(e, e.body, false), none], scope: true)
+      outer = @loop_condition
+      @loop_condition = true
+      cond = e.inverted ? negated(e.cond) : single(e.cond)
+      @loop_condition = outer
+      @tree.node(Tk::WHILE, at(e), [cond, seq(e, e.body, false), none], scope: true)
     end
 
     # `while true do ... end`.
@@ -471,11 +514,24 @@ module Sparkle
     # One `case` per pattern; only the last has the body, as `| 1 | 2 =>` has.
     private def when_(branch : When, value : Bool) : Array(Node)
       scoped do
+        branch = tuple_capture(branch)
         patterns = branch.patterns.map { |pattern| pattern(pattern) }
         guard = branch.guard.try { |cond| single(cond) } || none
         body = seq(branch, branch.body, value, scope: false)
         patterns.map_with_index { |pattern, i| @tree.node(Tk::CASE, at(branch), [pattern, i == patterns.size - 1 ? guard : none, i == patterns.size - 1 ? body : none], scope: true) }
       end
+    end
+
+    # A branch whose one pattern binds a tuple, `v : {A, B}`, which Pony
+    # cannot capture whole: the pattern captures the parts, and the body
+    # first puts them back together as `v`.
+    private def tuple_capture(branch : When) : When
+      only = branch.patterns.size == 1 ? branch.patterns[0] : nil
+      return branch unless only.is_a?(TypePattern) && (tuple = only.type).is_a?(TupleType)
+      parts = tuple.types.map_with_index { |type, i| TypePattern.new(only.line, only.col, "#{only.name}_spk_#{i + 1}", type).as(Expr) }
+      joined = TupleLit.new(only.line, only.col, parts.map { |part| Ident.new(part.line, part.col, part.as(TypePattern).name).as(Expr) })
+      body = [Assign.new(only.line, only.col, Ident.new(only.line, only.col, only.name), joined, nil).as(Expr)] + branch.body
+      When.new(branch.line, branch.col, [TuplePattern.new(only.line, only.col, parts).as(Expr)], body, branch.guard)
     end
 
     private def pattern(e : Expr) : Node
@@ -510,7 +566,10 @@ module Sparkle
         return @tree.node(kind, at(e), [operand(e.left), operand(e.right), none])
       end
       kind = BINARY[e.op]? || unsupported(e, "this operator")
-      ordered(e.left, [e.right], operand(e.left)) { |left| @tree.node(kind, at(e), [left, operand(e.right), none]) }
+      identity = kind == Tk::IS || kind == Tk::ISNT
+      ordered(e.left, [e.right], operand(e.left)) do |left|
+        @tree.node(kind, at(e), identity ? [left, operand(e.right)] : [left, operand(e.right), none])
+      end
     end
 
     private def keyword(e : NilLit | BoolLit) : Node
@@ -701,13 +760,17 @@ module Sparkle
     # `recv` can change and an argument has effects, `recv` is first bound to
     # `let spk_r<n>` and the call reads `consume spk_r<n>`, which keeps its
     # type; the receiver then runs first, as in Crystal.
+    # A receiver bound to keep left-to-right order is read back with
+    # `consume`, so that an `iso` one moves; in a loop's condition, where
+    # Pony forbids `consume`, it is read as it is.
     private def ordered(recv : Expr, args : Array(Expr), lowered : Node, & : Node -> Node) : Node
       return yield lowered if stable?(recv) || args.none? { |arg| effects?(arg) }
       @bound += 1
       name = "spk_r#{@bound}"
       pos = at(recv)
       bind = @tree.node(Tk::ASSIGN, pos, [@tree.node(Tk::LET, pos, [id(name, pos), none]), lowered])
-      @tree.node(Tk::SEQ, pos, [bind, yield @tree.node(Tk::SEQ, pos, [@tree.node(Tk::CONSUME, pos, [none, reference(name, pos)])])])
+      read = @loop_condition ? reference(name, pos) : @tree.node(Tk::CONSUME, pos, [none, reference(name, pos)])
+      @tree.node(Tk::SEQ, pos, [bind, yield @tree.node(Tk::SEQ, pos, [read])])
     end
 
     # Whether `e` is left unbound: a literal, `self`, a type, an enum member
@@ -896,7 +959,7 @@ module Sparkle
       when RangeLit         then range(at(e), expr(e.from), expr(e.to), e.exclusive)
       when SelfRef          then @tree.node(Tk::THIS, at(e))
       when TypeRef          then type_ref(e)
-      when EnumRef          then reference("#{e.enum_name}#{e.member}", at(e))
+      when EnumRef          then enum_member?(e) ? reference("#{e.enum_name}#{e.member}", at(e)) : constant_read(e.enum_name, e.member, at(e))
       when AsCast           then @tree.node(Tk::SEQ, at(e), [@tree.node(Tk::AS, at(e), [receiver(e.expr), type(e.type)])])
       when Lambda           then lambda(e)
       when AmpMethod        then amp_method(e)
@@ -984,8 +1047,20 @@ module Sparkle
       end
     end
 
+    # Whether `Foo::Name` names a member of an enum `Foo`, and not a
+    # constant: a member the enum lists, or any name not in capitals, as a
+    # constant's is.
+    private def enum_member?(e : EnumRef) : Bool
+      shown = "#{e.enum_name}::#{e.member}"
+      @predicates.each_value { |list| return true if list.any? { |pair| pair[1] == shown } }
+      !Rules.constant_name?(e.member)
+    end
+
     private def type_ref(e : TypeRef) : Node
       type = e.type
+      if type.is_a?(NamedType) && type.args.empty? && type.cap.nil? && @own_constants.includes?(type.name)
+        return constant_read(@own_type, type.name, at(e))
+      end
       unsupported(e, "this type") unless type.is_a?(NamedType) && type.cap.nil? && type.eph.nil?
       pony_name = PonyType::TO_PONY[type.name]? || type.name
       @collections = true if PonyType::COLLECTIONS.includes?(pony_name)

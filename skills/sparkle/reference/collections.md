@@ -16,6 +16,9 @@
 | `first?` | the first element, or `nil` when empty |
 | `min?`, `max?` | the smallest or largest element, or `nil` when empty |
 | `join(separator)` | each element's `string`, separated |
+| `empty?` | whether the array has no elements |
+| `sort` | the elements in order, smallest first, as a new array |
+| `sort_by { \|x\| key }` | the elements ordered by the block's key; elements with equal keys keep their order |
 | `shift?`, `pop?` | removes and returns the first or last element, or `nil` when empty |
 | `delete_at!(i)` | removes and returns the element at `i`; partial, fails past the end |
 
@@ -50,6 +53,19 @@ env.out <~ print("#{xs.sum} #{xs.count { |x| x == 1 }} #{xs.any? { |x| x > 4 }}"
 6,2,8,2,10
 3,4,5
 14 2 true
+```
+
+`sort` and `sort_by` leave the array as it was and give a new one. The keys are compared with `<`. A stable sort lets one `sort_by` follow another:
+
+```crystal
+xs = [5, 1, 4, 2, 3, 6] of Int64
+env.out <~ print("#{xs.sort} #{xs.empty?} #{([] of Int64).empty?}")
+env.out <~ print("#{xs.sort_by { |x| x % 3 }}")
+```
+
+```text
+[1, 2, 3, 4, 5, 6] false true
+[3, 6, 1, 4, 5, 2]
 ```
 
 In `map`'s block, `next v` gives the element's value, as in Crystal:
