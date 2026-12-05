@@ -314,11 +314,18 @@ module Sparkle
       @method_names.includes?(n) ? "#{n}'" : n
     end
 
+    # A field's Pony name, `_name`; primed when it equals a method name of
+    # the enclosing type, as a Pony trait's `_listener()` beside `@listener`.
+    private def ivar(name : String) : String
+      n = "_#{name}"
+      @method_names.includes?(n) ? "#{n}'" : n
+    end
+
     private def field(f : Field) : Node
       @scope = Set(String).new
       type = f.type || unsupported(f, "a field without a type")
       init = f.init
-      @tree.node(Tk::FVAR, at(f), [id("_#{f.name}", at(f)), type(type), init ? expr(init) : none, none])
+      @tree.node(Tk::FVAR, at(f), [id(ivar(f.name), at(f)), type(type), init ? expr(init) : none, none])
     end
 
     private def implicit_constructor(d : TypeDecl) : Node
@@ -659,7 +666,7 @@ module Sparkle
       target = e.target
       if target.is_a?(IVarRef)
         unsupported(e, "a typed field assignment") if e.type
-        name = "_#{target.name}"
+        name = ivar(target.name)
         result = @tree.node(Tk::ASSIGN, at(e), [reference(name, at(target)), expr(e.value)])
         return value ? with_value(e, result, reference(name, at(target))) : result
       end
@@ -724,7 +731,7 @@ module Sparkle
         raise ParseError.new(Rules::NON_VALUE_ASSIGN, e.line, e.col) if value
         return other_op_assign(e, target, kind)
       end
-      name = target.is_a?(IVarRef) ? "_#{target.name}" : local(target.name)
+      name = target.is_a?(IVarRef) ? ivar(target.name) : local(target.name)
       sum = @tree.node(kind, at(e), [reference(name, at(target)), operand(e.value), none])
       result = @tree.node(Tk::ASSIGN, at(e), [reference(name, at(target)), sum])
       value ? with_value(e, result, reference(name, at(target))) : result
@@ -934,11 +941,11 @@ module Sparkle
     private def lower_expr(e : Expr) : Node
       case e
       when Ident                                                       then ident(e)
-      when IVarRef                                                     then reference("_#{e.name}", at(e))
+      when IVarRef                                                     then reference(ivar(e.name), at(e))
       when Assign                                                      then assign(e, true)
       when OpAssign                                                    then op_assign(e, true)
       when Call                                                        then call(e)
-      when FieldRead                                                   then @tree.node(Tk::DOT, at(e), [receiver(e.recv), id("#{@ivars.includes?(e.name) ? "_" : ""}#{Rules.pony_ident(e.name)}", at(e))])
+      when FieldRead                                                   then @tree.node(Tk::DOT, at(e), [receiver(e.recv), id(@ivars.includes?(e.name) ? ivar(e.name) : Rules.pony_ident(e.name), at(e))])
       when Index                                                       then index(e)
       when Paren                                                       then paren(e)
       when Binary, Unary, Consume                                      then operation(e)

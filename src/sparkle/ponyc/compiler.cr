@@ -3,6 +3,17 @@ require "./tree"
 require "./packages"
 
 module Sparkle::Ponyc
+  @@defines = [] of String
+
+  # Build flags every compiler session defines, as `ponyc -D name`.
+  def self.defines : Array(String)
+    @@defines
+  end
+
+  def self.defines=(names : Array(String))
+    @@defines = names
+  end
+
   # Compiles a program whose packages are built as ASTs by the block, which
   # appends type declarations to the root's `Tree` and to those of the
   # packages it adds, into the binary `out_dir/bin_name`, using the standard library of the Pony
@@ -104,6 +115,7 @@ module Sparkle::Ponyc
     search = {File.join(home, "packages"), File.join(home, "lib", LIB_ARCH)}.join(Process::PATH_DELIMITER)
     opt = LibPonyc.spk_opt_new(out_dir, bin_name, search)
     LibPonyc.spk_opt_set_release(opt, release)
+    defines.each { |name| LibPonyc.spk_opt_define(opt, name) }
     opt
   end
 
