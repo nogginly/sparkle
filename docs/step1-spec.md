@@ -50,6 +50,26 @@ flowchart LR
 
 A method's body goes on its own lines, ending with `end`, as in Crystal; `def area : Float64 = expr` is an error. A `def self.name` is a constructor and returns the new object, so it cannot declare a return type; `def self.make : Int64` is an error. For a method called on the type, as on a primitive, drop `self.`.
 
+### Accessors
+
+`getter`, `setter` and `property` in a type's body declare a field and the methods that read or write it, as Crystal's macros do. They are built in, not macros, and the words are names everywhere else.
+
+| Sparkle | Same as |
+|---|---|
+| `getter name : String` | `@name : String` and `def name : this->String`, whose body is `@name` |
+| `getter count : Int32 = 0` | `@count : Int32 = 0` and `def count : this->Int32` |
+| `getter? done : Bool` | `@done : Bool` and `def done? : this->Bool` |
+| `setter name : String` | `@name : String` and `def name=(value : String)`, whose body is `@name = value` |
+| `property name : String` | a `getter` and a `setter` |
+| `property? done : Bool` | a `getter?` and a `setter` |
+| `getter name`, `setter name` | the accessor alone, for a field `@name : T` declared above it |
+| `getter x : Int32, y : Int32` | one declaration per name |
+
+- The getter returns `this->T`: the caller gets the field with the access it has to the object, so a getter on a field holding a `ref` object compiles in a `def` without `ref`.
+- `setter` and `property` in a `class val` are an error: its fields cannot change.
+- An accessor with no type, `getter name`, needs the field to be declared above it, and is an error otherwise. A typed accessor for a field already declared is an error, as a second `@name` would be.
+- `getter!` and `property!` are not supported: in Sparkle a `!` means a method can fail.
+
 ### Enums
 
 ```crystal
@@ -593,7 +613,7 @@ sparkle caps PATH...                # capability statistics
 
 ## 7. Not in step 1
 
-Macros (`getter`, `property`, `record`), methods inside an `enum`, calls with arguments but no parentheses (`puts "x"`), hash and symbol literals, FFI, `let`/`embed` fields, generic method calls, reopening types.
+Macros (`record`, `getter!`, `property!`), methods inside an `enum`, calls with arguments but no parentheses (`puts "x"`), hash and symbol literals, FFI, `let`/`embed` fields, generic method calls, reopening types.
 
 ## 8. Known semantic gaps
 

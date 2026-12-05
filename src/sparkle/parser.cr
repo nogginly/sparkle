@@ -207,6 +207,8 @@ module Sparkle
           decl.maintains.concat(parse_clause)
         elsif t.kind.inst_var?
           decl.fields << parse_field
+        elsif t.kind.ident? && ACCESSORS.includes?(t.text) && peek.kind.ident?
+          parse_accessors(decl)
         elsif t.kind.const? && peek.op?("=")
           error("write a constant's name in capitals, as Crystal does: `#{t.text.upcase}`", t) unless Rules.constant_name?(t.text)
           advance
@@ -248,6 +250,49 @@ module Sparkle
       type = parse_type
       init = accept_op("=") ? parse_expr : nil
       Field.new(t.line, t.col, t.text, type, init)
+    end
+
+    ACCESSORS = {"getter", "getter?", "setter", "property", "property?"}
+
+    # `getter a : T, b : U = v` and the like: a field for each typed name and
+    # the methods the word asks for, added to `decl`.
+    private def parse_accessors(decl : TypeDecl) : Nil
+      t = advance
+      word = t.text
+      error("a #{decl.kind} val cannot change its fields, so it has no setters; write `getter`", t) if decl.cap == "val" && !word.starts_with?("getter")
+      loop do
+        n = expect_kind(Kind::Ident, "a field name")
+        error("an accessor's name cannot end in `?` or `!`; write `getter? #{n.text.rchop}`", n) if n.text.ends_with?('?') || n.text.ends_with?('!')
+        type = nil
+        if accept_op(":")
+          type = parse_type
+          init = accept_op("=") ? parse_expr : nil
+          error("@#{n.text} is already declared", n) if decl.fields.any? { |f| f.name == n.text }
+          decl.fields << Field.new(n.line, n.col, n.text, type, init)
+        else
+          type = decl.fields.find { |f| f.name == n.text }.try(&.type) ||
+                 error("`#{word} #{n.text}` needs a type, `#{word} #{n.text} : Type`, or a field @#{n.text} declared above it", n)
+        end
+        accessor_methods(word, n, type).each { |m| decl.methods << m }
+        break unless accept_op(",")
+        skip_nl
+      end
+    end
+
+    private def accessor_methods(word : String, n : Token, type : TypeNode) : Array(Method)
+      methods = [] of Method
+      unless word == "setter"
+        name = word.ends_with?('?') ? "#{n.text}?" : n.text
+        ret = ArrowType.new(n.line, n.col, NamedType.new(n.line, n.col, "this"), type)
+        body = [IVarRef.new(n.line, n.col, n.text)] of Expr
+        methods << Method.new(n.line, n.col, "def", nil, false, name, [] of Param, ret, body, n.line, n.col)
+      end
+      unless word.starts_with?("getter")
+        param = Param.new(n.line, n.col, "value", type, nil)
+        body = [Assign.new(n.line, n.col, IVarRef.new(n.line, n.col, n.text), Ident.new(n.line, n.col, "value"), nil)] of Expr
+        methods << Method.new(n.line, n.col, "def", nil, false, "#{n.text}=", [param], nil, body, n.line, n.col)
+      end
+      methods
     end
 
     private def cap_follows? : Bool
