@@ -96,6 +96,19 @@ describe Diagnostics do
     Diagnostics.rewrite(located).should contain "ref Array(val String)"
   end
 
+  it "names the signature of a trait method that an include requires" do
+    dir = File.tempname("pony-package")
+    Dir.mkdir_p(dir)
+    File.write(File.join(dir, "receiver.pony"), "trait tag Receiver[A: Any = None]\n  fun ref _on_data(data: Array[U8] iso, n: USize): Bool\n  fun ref _make(): Maker[A] ?\n")
+    {"_on_data" => "def ref _on_data(data : iso Array(UInt8), n : USize) : Bool", "_make" => "def ref _make! : Maker"}.each do |name, signature|
+      text = "Error:\nmain.spk:7:3: no body found for method '#{name}'\n  include Receiver\n  ^\n"
+      Diagnostics.rewrite(text, pony_dirs: [dir]).should contain "    the type it includes requires it: write `#{signature}`\n"
+    end
+    Diagnostics.rewrite("Error:\nmain.spk:7:3: no body found for method '_on_data'\n  include Receiver\n  ^\n").should_not contain "requires it"
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
   it "leaves output without locations unchanged" do
     Diagnostics.rewrite("Building builtin -> /x\n").should eq "Building builtin -> /x\n"
   end

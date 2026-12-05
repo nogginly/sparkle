@@ -572,6 +572,7 @@ fun box _spk_maintains(spk_after: String) =>
    - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`.
    - Reading a `ref` field inside `recover` names the idiom for building a value to send: an empty `iso` value made outside the block, filled, then sent with `consume`.
    - A `recover` whose value is a local holding an `iso`, as `copy = b.clone` … `copy`, gets a note: end the block with `consume copy`.
+   - A trait or interface method that a type includes but does not write (`no body found for method 'x'` at the `include` line) gets a line with its signature in Sparkle's form, read from the Pony source of the package: "the type it includes requires it: write `def ref _on_start_failure(reason : StartFailureReason)`". A partial method shows `!`; type arguments that are only the trait's own parameters are left out.
    - A method looked up on a literal of unknown type, as `[{0, 0}, {0, 1}].each`, says to give it a type first: `xs = [...] of T`.
 3. **Capability statistics.** `sparkle caps` reports, per file, how many capability annotations were written, by position (type declaration, `def`, type, `recover`) and by capability.
 4. **Paths.** A file or directory that does not exist is reported as `sparkle: <path>: no such file or directory`, for every command.
@@ -586,7 +587,7 @@ sparkle run PATH [--release [--contracts=all]] [-- args]   # build, then run the
 sparkle caps PATH...                # capability statistics
 ```
 
-`translate`, `check`, `build` and `run` take `-D NAME` (or `-DNAME`), a build flag for ponyc, as `crystal build -D` and `ponyc -D` do. Pony's `net` package needs one to choose an OpenSSL version, as in `sparkle run -D openssl_3.0.x app`, even without SSL.
+`translate`, `check`, `build` and `run` take `-D NAME` (or `-DNAME`), a build flag for ponyc, as `crystal build -D` and `ponyc -D` do. Pony's `net` package needs one to choose an OpenSSL version, even without SSL. When the program requires `net`, `ssl` or `crypto` (or a package under one) and no OpenSSL flag is given, Sparkle chooses it from the first `libssl.so` or `libssl.dylib` in the directories the linker searches (`PONYPATH`, then the system's), followed through its symlinks to the versioned file: `.so.3` is `openssl_3.0.x`, `.so.1.1` `openssl_1.1.x`, `.so.4` `openssl_4.0.x`, and likewise for `.dylib`. An unknown version, or none found, is an error that names the flag to pass. `-D` overrides the choice, as in `sparkle run -D libressl app`.
 
 `build` generates unoptimised code, as `crystal build` does; `--release` optimises it, which takes about twice as long, and drops `guarantees` and `maintains` checks unless `--contracts=all` is given. It lowers the package and compiles it with the `libponyc` linked into `sparkle`, writing the binary to `.sparkle/bin/` unless `-o` says otherwise, using the standard library of the Pony installation that holds `$SPARKLE_PONYC`, else `lib/pony` beside an installed `bin/sparkle` (`make install`), else the one holding the first `ponyc` found via `.tools/ponyc/bin/ponyc` (installed by `make ponyc`), then `vendor/ponyc/build/release/ponyc` (built by `make ponyc-source`), then `PATH`. Both paths are searched upward from the executable's directory and from the current directory.
 

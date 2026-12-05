@@ -19,7 +19,7 @@ sequenceDiagram
 ```
 
 ```bash
-sparkle run -D openssl_3.0.x spikes/tcp_echo
+sparkle run spikes/tcp_echo
 ```
 
 ```text
@@ -33,6 +33,6 @@ server: connection closed
 1. **Pony's `net` works from Sparkle as written.** An actor takes on a Pony trait with `include TCPListenerActor`, and its lifecycle callbacks are ordinary methods: `def ref _on_received(data : iso Array(UInt8)) : ReadAction`.
 2. **Pony's placeholder idiom carries over.** `@connection : TCPConnection = TCPConnection.none` gives the field a value before the constructor passes `self` to the real connection.
 3. **A method may be less partial than its trait.** The trait's `_on_accept` is partial (`?`); an implementation that cannot fail is written without `!`.
-4. **`net` needs a build flag, even without SSL.** It links OpenSSL and will not compile until a version is chosen, so Sparkle gained `-D NAME`, as Crystal and ponyc have.
+4. **`net` needs a build flag, even without SSL.** It links OpenSSL and will not compile until a version is chosen. Sparkle chooses it from the libssl the linker finds; `-D NAME`, as in Crystal and ponyc, overrides it.
 
-The friction met is in [NOTES.md](NOTES.md). The e2e spec runs the spike with `-D openssl_3.0.x`.
+The friction met is in [NOTES.md](NOTES.md). The e2e spec runs the spike without a flag. The skill's [networking page](../../skills/sparkle/reference/networking.md) explains the program.
