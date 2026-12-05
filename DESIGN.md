@@ -230,14 +230,14 @@ A spike has shown it works, on Linux with the unmodified 0.78.2 release: Crystal
 ## Open questions
 
 - **Reopening Sparkle types.** Pony's types can be reopened with inline-only methods (docs/enumerable-design.md); whether a Sparkle type may be reopened too is open. Forbidding it keeps a type's methods in one place, which makes contracts easier to prove.
-- **Macros.** Now, later or never? A few built-in declarations (`getter`, `property`, `record`) might cover most uses.
+- **Macros.** Now, later or never? `getter`, `setter` and `property` are built in; `record` might follow.
 - **Is Pony's garbage collector actually a problem?** It collects per actor, between behaviours, with no stop-the-world pause. The real reason to remove it may be runtime size, not latency. Arenas are deferred until this is answered.
 ## Not built
 
 - `break` in a block whose `yield` value is used, as in `map { |x| break … }`
 - Contract clauses on yielding, abstract or `tag` methods, and `maintains` in traits, interfaces and primitives
 - Methods inside an `enum`, flag enums, and enums with a base type
-- Macros: `getter`, `property`, `record`
+- Macros: `record`, `getter!`, `property!`
 - Calls with arguments but no parentheses (`puts "x"`)
 - Symbol literals
 - FFI

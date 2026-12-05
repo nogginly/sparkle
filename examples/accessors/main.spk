@@ -1,0 +1,46 @@
+class Node
+  getter name : String
+  getter children : Array(Node) = [] of Node
+  property? open : Bool = false
+  property count : Int32 = 0
+  @label : String = "none"
+  getter label
+  setter label
+
+  def self.new(name : String)
+    @name = name
+  end
+
+  def ref add(child : Node)
+    @children << child
+  end
+end
+
+class val Point
+  getter x : Int32, y : Int32
+
+  def self.new(x : Int32, y : Int32)
+    @x = x
+    @y = y
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    n = Node.new("root")
+    n.add(Node.new("leaf"))
+    env.out <~ print("#{n.name} has #{n.children.size} child")
+    n.children.each { |c| env.out <~ print("child #{c.name}") }
+    env.out <~ print("open? #{n.open?}")
+    n.open = true
+    env.out <~ print("open? #{n.open?}")
+    n.count = 3
+    n.count += 2
+    env.out <~ print("count #{n.count}")
+    env.out <~ print("label #{n.label}")
+    n.label = "tagged"
+    env.out <~ print("label #{n.label}")
+    p = Point.new(3, 4)
+    env.out <~ print("point #{p.x}, #{p.y}")
+  end
+end

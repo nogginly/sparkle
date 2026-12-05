@@ -613,7 +613,7 @@ sparkle caps PATH...                # capability statistics
 
 ## 7. Not in step 1
 
-Macros (`record`, `getter!`, `property!`), methods inside an `enum`, calls with arguments but no parentheses (`puts "x"`), hash and symbol literals, FFI, `let`/`embed` fields, generic method calls, reopening types.
+Macros (`record`, `getter!`, `property!`), methods inside an `enum`, calls with arguments but no parentheses (`puts "x"`), symbol literals, FFI, `let`/`embed` fields, generic method calls, reopening types.
 
 ## 8. Known semantic gaps
 

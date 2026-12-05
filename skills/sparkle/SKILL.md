@@ -45,7 +45,7 @@ Errors are reported at `.spk` lines with types in Sparkle syntax. Fix the first 
 8. **Contracts.** `expects`, `guarantees` and `maintains` lines open a method or type, and are checked at run time; a failure exits the program. See [contracts](reference/contracts.md).
 9. **Actors.** Call a method and wait for its reply; post a message and go on. `on name(args)` declares a message handler, and `actor <~ name(args)` posts the message. Output order between actors is not fixed. See [actors](reference/actors.md).
 10. **Packages.** `require "./geometry"` names a package, a directory of `.spk` files, not a file. Its public names come into scope unqualified. See [packages](reference/packages.md).
-11. **Not supported:** macros (`getter`, `property`, `record`), hashes, symbols, calls without parentheses that take arguments (`puts x`). See [limits](reference/limits.md).
+11. **Not supported:** macros other than the built-in `getter`, `setter` and `property` (`record`, `getter!`, `property!`), symbols, calls without parentheses that take arguments (`puts x`). See [limits](reference/limits.md).
 
 ## Reference
 

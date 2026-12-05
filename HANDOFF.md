@@ -37,4 +37,4 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 
 1. The user's applications outside the repository. No constrained type has been wanted yet; that decision waits for more evidence.
 
-Dropped for now, maybe for good: calls without parentheses. Deferred: `getter` and `property`, Crystal's answer to one-line accessors; methods inside an `enum`, flag enums, enum base types, a default type for chars, field-level invariants, constrained types. The upstream ponyc issue on the scheduler is drafted, not posted; posting is the user's call.
+Dropped for now, maybe for good: calls without parentheses. Deferred: methods inside an `enum`, flag enums, enum base types, a default type for chars, field-level invariants, constrained types. The upstream ponyc issue on the scheduler is drafted, not posted; posting is the user's call.

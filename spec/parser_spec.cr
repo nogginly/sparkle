@@ -269,6 +269,75 @@ describe Parser do
     end
   end
 
+  describe "accessors" do
+    body = ->(lines : String) { Parser.parse("class A\n#{lines}\nend\n").items[0].as(TypeDecl) }
+
+    it "gives a getter a field and a method returning this->T" do
+      decl = body.call("  getter name : String")
+      decl.fields.map(&.name).should eq ["name"]
+      decl.methods.map(&.name).should eq ["name"]
+      ret = decl.methods[0].ret.as(ArrowType)
+      ret.left.as(NamedType).name.should eq "this"
+      ret.right.as(NamedType).name.should eq "String"
+      decl.methods[0].body.should_not be_nil
+    end
+
+    it "names a getter? method with a question mark" do
+      decl = body.call("  getter? done : Bool")
+      decl.fields.map(&.name).should eq ["done"]
+      decl.methods.map(&.name).should eq ["done?"]
+    end
+
+    it "gives a setter a method taking value" do
+      decl = body.call("  setter name : String")
+      decl.methods.map(&.name).should eq ["name="]
+      decl.methods[0].params.map(&.name).should eq ["value"]
+      decl.methods[0].params[0].type.as(NamedType).name.should eq "String"
+    end
+
+    it "gives property a getter and a setter" do
+      body.call("  property name : String").methods.map(&.name).should eq ["name", "name="]
+      body.call("  property? done : Bool").methods.map(&.name).should eq ["done?", "done="]
+    end
+
+    it "declares several names, each with its own init" do
+      decl = body.call("  getter x : Int32, y : Int32 = 1")
+      decl.fields.map(&.name).should eq ["x", "y"]
+      decl.fields[0].init.should be_nil
+      decl.fields[1].init.should_not be_nil
+      decl.methods.map(&.name).should eq ["x", "y"]
+    end
+
+    it "takes the type from a field declared above" do
+      decl = body.call("  @w : Float64\n  getter w\n  setter w")
+      decl.fields.size.should eq 1
+      decl.methods.map(&.name).should eq ["w", "w="]
+      decl.methods[1].params[0].type.as(NamedType).name.should eq "Float64"
+    end
+
+    it "rejects an untyped accessor with no field" do
+      expect_raises(ParseError, "`getter w` needs a type, `getter w : Type`, or a field @w declared above it") { body.call("  getter w") }
+    end
+
+    it "rejects a typed accessor for a declared field" do
+      expect_raises(ParseError, "@w is already declared") { body.call("  @w : Float64\n  getter w : Float64") }
+    end
+
+    it "rejects a name ending in ? or !" do
+      expect_raises(ParseError, "an accessor's name cannot end in `?` or `!`; write `getter? done`") { body.call("  getter done? : Bool") }
+    end
+
+    it "rejects a setter in a class val" do
+      expect_raises(ParseError, "a class val cannot change its fields, so it has no setters; write `getter`") { Parser.parse("class val A\n  property n : Int32\nend\n") }
+      Parser.parse("class val A\n  getter n : Int32\nend\n")
+    end
+
+    it "keeps getter an ordinary name outside a type body" do
+      Parser.parse("class A\n  def getter\n    1\n  end\n  def f\n    getter = 1\n    getter + 2\n  end\nend\n")
+      Parser.parse("class A\n  def f(getter : Int32)\n    getter\n  end\nend\n")
+    end
+  end
+
   it "says a keyword cannot name a method" do
     expect_raises(ParseError, "`next` is a keyword, so it cannot name a method: choose another name") { Parser.parse("class A\n  def next\n    1\n  end\nend\n") }
     expect_raises(ParseError, "`next` is a keyword, so it cannot name a method: choose another name") { Parser.parse("actor A\n  on next\n  end\nend\n") }
