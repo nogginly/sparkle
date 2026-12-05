@@ -24,16 +24,17 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - `main` also has the user's decisions on batch 1's log (#53). Crystal's exhaustive `case` only (`case x` / `in A`); `case x in` with `when` is an error, as are mixing `in` and `when` and `else` after `in`. A type followed by a capability says to write it first. A `times` or range on a non-`USize` gets a note naming `n.usize.times`.
 - `main` also has Savina batch 2 (#54): eight concurrency benchmarks, a Pony twin of bank transaction (level with Sparkle, contracts on or off), timings from the user's M5 Pro. The bounded buffer's `maintains` caught a race in its own protocol; the sleeping barber sends one customer per message and `run.sh` times the regime where its room does not fill.
 - `main` also has the user's decisions on batch 2's log (#55): `shift?`/`pop?`, `while x && c`, `x || d` for any optional (jumps allowed), and clearer errors.
-- `savina-batch3` (#56): twelve parallelism benchmarks, the trapezoid Pony twin, the batch 3 friction log. Threads pay for the first time.
-- `friction-batch3`, stacked on #56: the user's decisions on batch 3's log. `& | ^ >> is isnt`; `<<` a shift by type; `==`/`!=` on optionals; `abstract on` in interfaces; `Math`, `empty?`, `sort`, `sort_by`; precise π with its own fixed-point arithmetic. Inliner: `Walk` changes lists in place (setters had gone stale), unique receivers held as `ref`, a list's last statement a value site, give-up waits for narrowing. Clearer messages; missing paths reported. The `implementer` wrote the specs, skill pages and precise π scaffolding.
+- `main` also has Savina batch 3 (#56): twelve parallelism benchmarks and a trapezoid Pony twin. Threads pay for the first time: on the user's M5 Pro, trapezoid, APSP and N-queens run 8 to 9 times faster on 18 threads; fine-grained exchange (radix sort, A*, UCT, facility location) still does not.
+- `main` also has the user's decisions on batch 3's log (#57). `& | ^ >> is isnt`; `<<` a shift by type; `==`/`!=` on optionals; `abstract on` in interfaces; constants (`NAME = expr` in a type body, `Math::PI`); tuple indexing `t[0]`; `Math`, `empty?`, `sort`, `sort_by`; precise π. Inliner: `Walk` changes lists in place, unique receivers held as `ref`, an `iso` local used directly, a list's last statement a value site, give-up waits for narrowing.
 - Left in step 2: `break` in a block whose `yield` value is used (`map { break … }`): it would have to abandon the expression around the `yield`.
 - Left in step 3: clauses on yielding, abstract and `tag` methods; `maintains` in traits, interfaces and primitives; an `old` type error points its note at the generated primitive.
 - Still not lowered: a NUL escape in a string, and statements after a jump in the same block.
 
 ## What's next
 
-1. The user reviews `friction-batch3`; one row stays *for review*: an inlined method on an `iso` local (`part.empty?`).
-2. Small leftovers: tuple indexing `t[0]` (Crystal allows it; Sparkle has `t._1`), and its misleading error; `Math::PI` as a constant.
-3. A TCP echo spike, before the user's applications outside the repository.
+Agreed with the user, as stacked PRs reviewed oldest first:
 
-Dropped for now, maybe for good: calls without parentheses. Deferred: methods inside an `enum`, flag enums, enum base types, destructuring assignment, a default type for chars, field-level invariants, constrained types.
+1. Destructuring assignment: `a, b = pair`, `a, b = 1, 2`, `a, b = b, a`.
+2. A TCP echo spike, with a friction log, before the user's applications outside the repository. Note each place a constrained type would have helped; that evidence decides whether to design them.
+
+Dropped for now, maybe for good: calls without parentheses. Deferred: methods inside an `enum`, flag enums, enum base types, a default type for chars, field-level invariants, constrained types. The upstream ponyc issue on the scheduler is drafted, not posted; posting is the user's call.

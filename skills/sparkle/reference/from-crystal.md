@@ -134,6 +134,6 @@ The count of `times` is a `USize`. Any other block is a lambda, see [blocks](blo
 |---|---|
 | `Int32`, `UInt8`, `Float64` | the same; `Int8` … `Int128` and `UInt8` … `UInt128` |
 | `Nil` | `Nil`; `T?` is `T \| Nil` |
-| `Tuple`, `{1, "a"}` | `{1, "a"}`, read with `_1` and `_2` |
+| `Tuple`, `{1, "a"}` | `{1, "a"}`, read with `t[0]` and `t[1]` |
 | `Proc` | not supported yet |
 | `Char` | none: `'a'` is an integer literal |
