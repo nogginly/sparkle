@@ -115,7 +115,9 @@ actor Greeter
     @out <~ print(line(name))
   end
 
-  def line(name : String) : String = "hello, #{name}"
+  def line(name : String) : String
+    "hello, #{name}"
+  end
 end
 ```
 

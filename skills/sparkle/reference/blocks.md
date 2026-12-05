@@ -86,7 +86,9 @@ interface Op
 end
 
 primitive Run
-  def twice(x : UInt32, f : val Op) : UInt32 = f(f(x))
+  def twice(x : UInt32, f : val Op) : UInt32
+    f(f(x))
+  end
 end
 
 actor Main

@@ -7,8 +7,12 @@ class val Job
     @payload = payload
   end
 
-  def id : UInt32 = @id
-  def payload : UInt32 = @payload
+  def id : UInt32
+    @id
+  end
+  def payload : UInt32
+    @payload
+  end
 end
 
 actor Collector

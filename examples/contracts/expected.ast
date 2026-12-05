@@ -429,7 +429,7 @@
                   (. (reference (id _SpkContract)) (id fail))
                   (positionalargs
                     (seq
-                      "main.spk:34:13: contract failed in Stack.new: expects limit > 0"
+                      "main.spk:36:13: contract failed in Stack.new: expects limit > 0"
 
                     )
                   )
@@ -470,7 +470,7 @@
                   (. (reference (id _SpkContract)) (id fail))
                   (positionalargs
                     (seq
-                      "main.spk:35:16: contract failed in Stack.new: guarantees @limit == limit"
+                      "main.spk:37:16: contract failed in Stack.new: guarantees @limit == limit"
 
                     )
                   )
@@ -528,7 +528,7 @@
                   (. (reference (id _SpkContract)) (id fail))
                   (positionalargs
                     (seq
-                      "main.spk:41:13: contract failed in Stack.push: expects size < @limit"
+                      "main.spk:43:13: contract failed in Stack.push: expects size < @limit"
 
                     )
                   )
@@ -571,7 +571,7 @@
                   (. (reference (id _SpkContract)) (id fail))
                   (positionalargs
                     (seq
-                      "main.spk:42:16: contract failed in Stack.push: guarantees size == old(size) + 1"
+                      "main.spk:44:16: contract failed in Stack.push: guarantees size == old(size) + 1"
 
                     )
                   )
@@ -658,7 +658,7 @@
                   (. (reference (id _SpkContract)) (id fail))
                   (positionalargs
                     (seq
-                      "main.spk:48:16: contract failed in Stack.pop!: guarantees size == old(size) - 1"
+                      "main.spk:50:16: contract failed in Stack.pop!: guarantees size == old(size) - 1"
 
                     )
                   )
@@ -728,7 +728,7 @@
                     (seq
                       (+
                         (+
-                          "main.spk:28:13: contract failed after "
+                          "main.spk:30:13: contract failed after "
                           (call
                             (. (reference (id spk_after)) (id string))
                             x

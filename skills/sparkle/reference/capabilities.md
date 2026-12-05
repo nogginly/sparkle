@@ -10,7 +10,9 @@ class Counter
     @n += 1
   end
 
-  def count : UInt32 = @n
+  def count : UInt32
+    @n
+  end
 end
 
 actor Main
@@ -77,7 +79,9 @@ class val Point
     @x = x
   end
 
-  def x : UInt32 = @x
+  def x : UInt32
+    @x
+  end
 end
 
 actor Printer
@@ -201,7 +205,7 @@ Writing a field in a `box` method says:
 this writes a field, so the method must be declared `def ref`
 ```
 
-An accessor returns a field as `box`, since a `def` without `ref` sees its fields read-only. If the field holds a `ref` object, as in `def following : Node? = @following`, a note follows the "function return type" line:
+An accessor returns a field as `box`, since a `def` without `ref` sees its fields read-only. If the field holds a `ref` object, as in `def following : Node?` returning `@following`, a note follows the "function return type" line:
 
 ```text
 a `def` without `ref` sees its fields as `box`, read-only: to return one, give the caller the same access as it has to the object, `def following : this->Node?`

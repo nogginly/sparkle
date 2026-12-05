@@ -21,11 +21,11 @@
           (seq
             (seq
               (=
-                (let (id spk_s5_30) (nominal x (id String) x val x))
+                (let (id spk_s6_8) (nominal x (id String) x val x))
                 (call (. (call (reference (id name)) x x x) (id string)) x x x)
               )
               (+
-                (+ (reference (id spk_s5_30)) " with area " x)
+                (+ (reference (id spk_s6_8)) " with area " x)
                 (call (. (call (reference (id area)) x x x) (id string)) x x x)
                 x
               )
@@ -430,7 +430,10 @@
                     (seq
                       (seq
                         (=
-                          (let (id spk_s88_27) (nominal x (id String) x val x))
+                          (let
+                            (id spk_s110_27)
+                            (nominal x (id String) x val x)
+                          )
                           (call
                             (.
                               (call (. (reference (id s)) (id describe)) x x x)
@@ -442,7 +445,7 @@
                           )
                         )
                         (+
-                          (+ (reference (id spk_s88_27)) " big=" x)
+                          (+ (reference (id spk_s110_27)) " big=" x)
                           (call
                             (.
                               (call (. (reference (id s)) (id is_big)) x x x)
@@ -493,7 +496,7 @@
                 (seq
                   (seq
                     (=
-                      (let (id spk_s92_32) (nominal x (id String) x val x))
+                      (let (id spk_s114_32) (nominal x (id String) x val x))
                       (call
                         (.
                           (call (. (reference (id sum)) (id x)) x x x)
@@ -507,7 +510,7 @@
                     (+
                       (+
                         (+
-                          (+ "sum = (" (reference (id spk_s92_32)) x)
+                          (+ "sum = (" (reference (id spk_s114_32)) x)
                           ", "
                           x
                         )
@@ -614,7 +617,7 @@
                 (seq
                   (seq
                     (=
-                      (let (id spk_s100_33) (nominal x (id String) x val x))
+                      (let (id spk_s122_33) (nominal x (id String) x val x))
                       (call
                         (.
                           (call (. (reference (id stack)) (id is_empty)) x x x)
@@ -627,7 +630,7 @@
                     )
                     (+
                       (+
-                        (+ "empty = " (reference (id spk_s100_33)) x)
+                        (+ "empty = " (reference (id spk_s122_33)) x)
                         " size = "
                         x
                       )
@@ -703,7 +706,7 @@
                 (seq
                   (seq
                     (=
-                      (let (id spk_s108_39) (nominal x (id String) x val x))
+                      (let (id spk_s130_39) (nominal x (id String) x val x))
                       (call
                         (.
                           (seq
@@ -718,7 +721,7 @@
                     )
                     (+
                       (+
-                        (+ "missing nil = " (reference (id spk_s108_39)) x)
+                        (+ "missing nil = " (reference (id spk_s130_39)) x)
                         ", present nil = "
                         x
                       )

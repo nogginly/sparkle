@@ -181,8 +181,12 @@ class Node
     @following = following
   end
 
-  def value : Int64 = @value
-  def following : this->Node? = @following
+  def value : Int64
+    @value
+  end
+  def following : this->Node?
+    @following
+  end
 end
 
 actor Main
@@ -290,7 +294,9 @@ class Box(A : val)
     @value = value
   end
 
-  def get : A = @value
+  def get : A
+    @value
+  end
 end
 
 actor Main

@@ -34,7 +34,6 @@ flowchart LR
 | `alias Name = Type` | `type Name is Type` |
 | `@n : UInt64 = 0` in a body | `var _n: U64 = 0` |
 | `def name(a : A, b : B = 1) : R … end` | `fun name(a: A, b: B = 1): R => …` |
-| `def name = expr` (one-liner) | `fun name() => expr` |
 | `def ref push(x : A)` | `fun ref push(x: A)` |
 | `def self.new(env : Env)` | `new create(env: Env)` |
 | `def iso self.new` | `new iso create()` |
@@ -49,7 +48,7 @@ flowchart LR
 | `def name=(v : A)` | `fun ref set_name(v: A)` |
 | `def +(o : T) : T` | `fun add(o: T): T` |
 
-A `def self.name` is a constructor and returns the new object, so it cannot declare a return type; `def self.make : Int64` is an error. For a method called on the type, as on a primitive, drop `self.`.
+A method's body goes on its own lines, ending with `end`, as in Crystal; `def area : Float64 = expr` is an error. A `def self.name` is a constructor and returns the new object, so it cannot declare a return type; `def self.make : Int64` is an error. For a method called on the type, as on a primitive, drop `self.`.
 
 ### Enums
 
@@ -271,7 +270,7 @@ Pony's assignment evaluates to the old value; Sparkle's, like Crystal's, to the 
 |---|---|
 | `y = 5` (statement) | `y = 5` |
 | `x = (y = 5)` | `var x = (y = 5; y)` |
-| `def ref incr : UInt64 = @n += 1` | `fun ref incr(): U64 => (_n = _n + 1; _n)` |
+| `@n += 1` as the body of `def ref incr : UInt64` | `fun ref incr(): U64 => (_n = _n + 1; _n)` |
 | `while (n -= 1) > 0` | `while (n = n - 1; n) > 0 do` |
 
 Only a local or `@field` target can be used as a value. An index (`a[i] = v`), setter (`x.name = v`) or field write (`x.@name = v`) used as a value is a translation error.
@@ -550,7 +549,7 @@ fun box _spk_maintains(spk_after: String) =>
   if not (_balance >= 0) then _SpkContract.fail("main.spk:2:13: contract failed after " + spk_after + ": maintains @balance >= 0") end
 ```
 
-- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods. A clause anywhere else is an error. A one-line `def x = expr` takes no clauses. The three words are reserved.
+- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods. A clause anywhere else is an error. The three words are reserved.
 - **Conditions.** A clause holds one or more conditions, separated by commas; each is checked, and reported, on its own. Each is a `Bool` expression.
 - **Read-only.** Conditions in the wrapper see `self` through `spk_view`, a `box` alias, and each argument through a `box->` alias, so calling a `ref` method in a condition is a type error. `maintains` is checked in a `box` method. An `iso` argument or result seen through `box->` is a `tag`, which a condition cannot read.
 - **`result`** is the return value, and **`old(expr)`** is `expr` evaluated before the body runs; both only in `guarantees`. `old`'s value must be `val`, which numbers, `Bool` and `String` literals are: `_SpkContract.keep` takes `Any val`, so `old(@items)` of a `ref` array is a type error. Write `old(@items.size)`.
@@ -568,7 +567,7 @@ fun box _spk_maintains(spk_after: String) =>
 2. **Diagnostics.** Pony type expressions inside messages are re-printed in Sparkle syntax, including in notes that point into the Pony stdlib (`Array[String val] ref` → `ref Array(val String)`, `(String val | None val)` → `val String?`). A primed name loses its prime, and an enum member's Pony name is printed as Sparkle's: `ColourRed` → `Colour::Red`.
    - A method name `is_x` prints as `x?`.
    - A method that changes its object without `def ref` is named: "this method changes the object, so it must be declared `def ref add_one`", at its `def` line; writing a field in one says "this writes a field, so the method must be declared `def ref`".
-   - An accessor that returns a field holding a `ref` object, `def following : Node? = @following`, gets a note with the result type to write, `def following : this->Node?`: a `def` without `ref` sees its fields as `box`.
+   - An accessor that returns a field holding a `ref` object, `def following : Node?` returning `@following`, gets a note with the result type to write, `def following : this->Node?`: a `def` without `ref` sees its fields as `box`.
    - A keyword cannot name a method (`on next`, `def end`): "`next` is a keyword, so it cannot name a method: choose another name". Crystal allows it; Sparkle may later.
    - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`.
    - Reading a `ref` field inside `recover` names the idiom for building a value to send: an empty `iso` value made outside the block, filled, then sent with `consume`.

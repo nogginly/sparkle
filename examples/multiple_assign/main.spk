@@ -17,7 +17,9 @@ class Pair
     @left, @right = @right, @left
   end
 
-  def show : String = "#{@left} #{@right}"
+  def show : String
+    "#{@left} #{@right}"
+  end
 end
 
 actor Main

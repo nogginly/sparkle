@@ -246,7 +246,7 @@
                           (seq
                             (=
                               (let
-                                (id spk_s48_27)
+                                (id spk_s52_27)
                                 (nominal x (id String) x val x)
                               )
                               (call
@@ -257,7 +257,7 @@
                               )
                             )
                             (+
-                              (reference (id spk_s48_27))
+                              (reference (id spk_s52_27))
                               (call
                                 (. (reference (id spk_n2_a)) (id string))
                                 x
@@ -668,18 +668,18 @@
                 (seq
                   (seq
                     (=
-                      (let (id spk_s75_25) (nominal x (id String) x val x))
+                      (let (id spk_s79_25) (nominal x (id String) x val x))
                       (call (. (reference (id ok)) (id string)) x x x)
                     )
                     (=
-                      (let (id spk_s75_31) (nominal x (id String) x val x))
+                      (let (id spk_s79_31) (nominal x (id String) x val x))
                       (call (. (reference (id big)) (id string)) x x x)
                     )
                     (+
                       (+
                         (+
-                          (+ (reference (id spk_s75_25)) " " x)
-                          (reference (id spk_s75_31))
+                          (+ (reference (id spk_s79_25)) " " x)
+                          (reference (id spk_s79_31))
                           x
                         )
                         " "
@@ -719,7 +719,7 @@
                 (seq
                   (seq
                     (=
-                      (let (id spk_s77_25) (nominal x (id String) x val x))
+                      (let (id spk_s81_25) (nominal x (id String) x val x))
                       (call
                         (.
                           (seq
@@ -756,7 +756,7 @@
                       )
                     )
                     (=
-                      (let (id spk_s77_31) (nominal x (id String) x val x))
+                      (let (id spk_s81_31) (nominal x (id String) x val x))
                       (call
                         (.
                           (seq
@@ -795,8 +795,8 @@
                     (+
                       (+
                         (+
-                          (+ (reference (id spk_s77_25)) " [" x)
-                          (reference (id spk_s77_31))
+                          (+ (reference (id spk_s81_25)) " [" x)
+                          (reference (id spk_s81_31))
                           x
                         )
                         "] "

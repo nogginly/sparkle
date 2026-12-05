@@ -131,7 +131,7 @@ end
 describe "PackageSet reopenings" do
   it "marks a class named after a Pony type as reopening it, and checks it holds only methods" do
     home = RULE_HOME || pending!("ponyc not found")
-    with_tree({"app/main.spk" => "class Array(A)\n  def twice : USize = size * 2\nend\n\nclass Point\nend\n#{MAIN_SPK}"}) do |dir|
+    with_tree({"app/main.spk" => "class Array(A)\n  def twice : USize\n    size * 2\n  end\nend\n\nclass Point\nend\n#{MAIN_SPK}"}) do |dir|
       set = PackageSet.new(nil, true, home).load(File.join(dir, "app"), PackageSet.spk_files(File.join(dir, "app")))
       decls = set.programs[0].items.select(TypeDecl)
       decls.map { |decl| {decl.name, decl.reopens} }.should eq [{"Array", true}, {"Point", false}, {"Main", false}]
@@ -188,7 +188,7 @@ describe "packages end to end" do
   else
     it "puts the library's prelude in scope without a require" do
       with_tree({
-        "lib/prelude/prelude.spk" => "primitive Greeting\n  def text : String = \"hi from prelude\"\nend\n",
+        "lib/prelude/prelude.spk" => "primitive Greeting\n  def text : String\n    \"hi from prelude\"\n  end\nend\n",
         "app/main.spk"            => "actor Main\n  def self.new(env : Env)\n    env.out <~ print(Greeting.text)\n  end\nend\n",
       }) do |dir|
         old = ENV["SPARKLE_LIB"]?

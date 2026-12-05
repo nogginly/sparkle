@@ -166,8 +166,12 @@ describe "end to end" do
             @r = r
           end
 
-          def area : Float64 = Math::PI * @r * @r
-          def label : String = "#{NAME} #{SIDES}"
+          def area : Float64
+            Math::PI * @r * @r
+          end
+          def label : String
+            "#{NAME} #{SIDES}"
+          end
         end
 
         actor Main
@@ -187,7 +191,9 @@ describe "end to end" do
         class Box
           SIZE = 2 * 3
 
-          def size : Int32 = SIZE
+          def size : Int32
+            SIZE
+          end
         end
 
         actor Main
@@ -211,7 +217,9 @@ describe "end to end" do
             s
           end
 
-          def text : String = @text
+          def text : String
+            @text
+          end
         end
 
         actor Main
@@ -241,7 +249,9 @@ describe "end to end" do
             s
           end
 
-          def text : String = @text
+          def text : String
+            @text
+          end
         end
 
         actor Main
@@ -262,7 +272,9 @@ describe "end to end" do
         class Tally
           @n : Int32 = 40
 
-          def sum : Int32 = @n + 2
+          def sum : Int32
+            @n + 2
+          end
         end
 
         actor Main

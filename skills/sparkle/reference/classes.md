@@ -12,8 +12,12 @@ class Point
     @y = y
   end
 
-  def x : Int32 = @x
-  def y : Int32 = @y
+  def x : Int32
+    @x
+  end
+  def y : Int32
+    @y
+  end
 end
 
 actor Main
@@ -47,8 +51,12 @@ class Counter
   @n : UInt64 = 0
   @name : String = "counter"
 
-  def ref incr : UInt64 = @n += 1
-  def count : UInt64 = @n
+  def ref incr : UInt64
+    @n += 1
+  end
+  def count : UInt64
+    @n
+  end
 end
 ```
 
@@ -69,8 +77,12 @@ class Circle
     @r = r
   end
 
-  def area : Float64 = Math::PI * @r * @r
-  def label : String = "#{NAME} with #{SIDES} sides"
+  def area : Float64
+    Math::PI * @r * @r
+  end
+  def label : String
+    "#{NAME} with #{SIDES} sides"
+  end
 end
 
 actor Main
@@ -124,8 +136,12 @@ class Stack
     @items << item
   end
 
-  def size : USize = @items.size
-  def empty? : Bool = @items.size == 0
+  def size : USize
+    @items.size
+  end
+  def empty? : Bool
+    @items.size == 0
+  end
 end
 
 actor Main
@@ -141,7 +157,7 @@ end
 1 false
 ```
 
-- `def name(args) : Type` with a body ending in `end`, or `def name : Type = expr` on one line.
+- `def name(args) : Type`, then the body on its own lines, then `end`.
 - A method with no return type returns nothing.
 - The last expression is the value; `return x` leaves early.
 - A method may only read its fields. To change one, write `def ref`.
@@ -160,9 +176,15 @@ class Score
     @points = points
   end
 
-  def points : UInt32 = @points
-  def +(o : Score) : Score = Score.new(@points + o.points)
-  def <(o : Score) : Bool = @points < o.points
+  def points : UInt32
+    @points
+  end
+  def +(o : Score) : Score
+    Score.new(@points + o.points)
+  end
+  def <(o : Score) : Bool
+    @points < o.points
+  end
 end
 
 actor Main
@@ -185,7 +207,9 @@ Definable: `+ - * / %`, `== != < <= > >=`, `& | ^`, `<<`, `>>`, `[]`, `[]!`, `[]
 trait Shape
   abstract def area : UInt32
 
-  def big? : Bool = area > 10
+  def big? : Bool
+    area > 10
+  end
 end
 
 class Square
@@ -196,7 +220,9 @@ class Square
     @side = side
   end
 
-  def area : UInt32 = @side * @side
+  def area : UInt32
+    @side * @side
+  end
 end
 
 interface Named

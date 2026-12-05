@@ -34,7 +34,9 @@ class val Point
     @y = y
   end
 
-  def x : Int32 = @x
+  def x : Int32
+    @x
+  end
 end
 ```
 

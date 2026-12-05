@@ -23,7 +23,9 @@ class Account
     amount
   end
 
-  def balance : Int64 = @balance
+  def balance : Int64
+    @balance
+  end
 end
 
 actor Main
@@ -48,7 +50,7 @@ left 70
 | `guarantees cond, …` | after any `expects` | on each normal return | the method broke its promise |
 | `maintains cond, …` | first lines of a `class`, `struct` or `actor` | after each constructor, public `ref` method and message handler | the type broke its own rule |
 
-- The body starts at the first line that is not a clause. A one-line `def x = expr` takes none.
+- The body starts at the first line that is not a clause.
 - Commas separate conditions; each is checked and reported on its own.
 - In `guarantees`, `result` is the return value and `old(expr)` is `expr` before the body ran. `old` needs a `val` value, such as a number or `Bool`: write `old(@items.size)`, not `old(@items)`.
 - `expects`, `guarantees` and `maintains` are reserved words.

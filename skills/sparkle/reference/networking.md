@@ -18,7 +18,9 @@ actor EchoServer
     @listener = TCPListener.new(auth, "localhost", "0", self)
   end
 
-  def ref _listener : TCPListener = @listener
+  def ref _listener : TCPListener
+    @listener
+  end
 
   def ref _on_accept(fd : UInt32) : Echoer
     Echoer.new(@auth, fd, @out)
@@ -45,7 +47,9 @@ actor Echoer
     @connection = TCPConnection.server(auth, fd, self, self)
   end
 
-  def ref _connection : TCPConnection = @connection
+  def ref _connection : TCPConnection
+    @connection
+  end
 
   def ref _on_start_failure(reason : StartFailureReason)
     @out <~ print("could not start")

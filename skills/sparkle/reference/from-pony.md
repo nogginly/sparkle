@@ -6,8 +6,12 @@ Sparkle has Pony's semantics and its standard library. Only the spelling changes
 class Counter
   @n : U64 = 0
 
-  def ref incr : U64 = @n += 1
-  def count : U64 = @n
+  def ref incr : U64
+    @n += 1
+  end
+  def count : U64
+    @n
+  end
 end
 ```
 
@@ -35,7 +39,7 @@ class Counter
 | `new from_pair(a: A) =>` | `def self.from_pair(a : A)` |
 | `fun name(a: A): R =>` | `def name(a : A) : R` |
 | `fun ref push(x: A) =>` | `def ref push(x : A)` |
-| `fun name(): R => expr` | `def name : R = expr` |
+| `fun name(): R => expr` | `def name : R … end` |
 | `be run(x: U32) =>` | `on run(x : U32)` |
 | `w.run(1)`, calling a behaviour | `w <~ run(1)`, posting a message |
 | `fun first(): A ?` | `def first! : A` |

@@ -7,7 +7,8 @@ Sparkle reads like Crystal, but it has no type inference across methods and no m
 | `x = 0` is `Int32`, and mixes with other integers | `x = 0` is `Int32`, and mixes with nothing. Convert with `.u64`, `.usize`; or write `x : USize = 0` |
 | `def foo(x)` infers its types | Every parameter has a type: `def foo(x : String)` |
 | `def initialize(x)` and `Foo.new(x)` | `def self.new(x : T)` and `Foo.new(x)` |
-| `getter name`, `property name`, `record` | Write the method: `def name : String = @name` |
+| `getter name`, `property name`, `record` | Write the method: `def name : String … end`, whose body is `@name` |
+| `def x = expr`, Ruby's endless method | Not accepted: the body goes on its own lines, then `end` |
 | `yield` and `&block` | `yield` works in your own methods, which are inlined at each call; `&block` does not exist. On Pony's types, `each`, `each_with_index` and `times` are loops, and other blocks are lambdas |
 | `puts x`, `foo 1, 2` | Parentheses are required when there are arguments. Print with `env.out.print(s)` |
 | `:sym` | Not supported: no symbols. Use strings or an `enum` |
@@ -47,7 +48,9 @@ class Person
     @name = name
   end
 
-  def name : String = @name
+  def name : String
+    @name
+  end
 end
 
 actor Main
@@ -87,8 +90,12 @@ See [types](types.md) for examples.
 class Counter
   @n : UInt32 = 0
 
-  def ref incr : UInt32 = @n += 1
-  def count : UInt32 = @n
+  def ref incr : UInt32
+    @n += 1
+  end
+  def count : UInt32
+    @n
+  end
 end
 
 actor Main

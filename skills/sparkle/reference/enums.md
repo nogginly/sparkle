@@ -45,7 +45,9 @@ class Signal
     @state = @state == Light::Red ? Light::Green : Light::Red
   end
 
-  def state : Light = @state
+  def state : Light
+    @state
+  end
 end
 
 actor Main

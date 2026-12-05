@@ -9,8 +9,14 @@ class Point
     @y = y
   end
 
-  def x : Int32 = @x
-  def y : Int32 = @y
+  def x : Int32
+    @x
+  end
+  def y : Int32
+    @y
+  end
 
-  def +(other : Point) : Point = Point.new(@x + other.x, @y + other.y)
+  def +(other : Point) : Point
+    Point.new(@x + other.x, @y + other.y)
+  end
 end

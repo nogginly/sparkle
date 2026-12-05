@@ -130,7 +130,7 @@ describe Diagnostics do
   end
 
   it "adds the viewpoint type to an accessor returning a ref field" do
-    text = "Error:\nmain.spk:8:27: function body isn't the result type\n  def following : Node? = @following\n  ^\n    Info:\n    main.spk:8:19: function return type: ref Node?\n      def following : Node? = @following\n      ^\n    main.spk:2:16: box Node is not a subtype of ref Node: box is not a subcap of ref\n      @following : Node?\n      ^\n"
+    text = "Error:\nmain.spk:9:5: function body isn't the result type\n    @following\n    ^\n    Info:\n    main.spk:8:19: function return type: ref Node?\n      def following : Node?\n      ^\n    main.spk:2:16: box Node is not a subtype of ref Node: box is not a subcap of ref\n      @following : Node?\n      ^\n"
     got = Diagnostics.rewrite(text)
     got.should contain "`def following : this->Node?`"
     got.lines.index!(&.includes?("function return type")).should be < got.lines.index!(&.includes?("this->Node?"))
@@ -199,7 +199,7 @@ describe Diagnostics do
     end
 
     it "suggests this-> for an accessor returning a ref field" do
-      source = "class Node\n  @following : Node?\n\n  def self.new\n    @following = nil\n  end\n\n  def following : Node? = @following\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n"
+      source = "class Node\n  @following : Node?\n\n  def self.new\n    @following = nil\n  end\n\n  def following : Node?\n    @following\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n"
       code, text = check_source(source)
       code.should eq 1
       text.should contain "DIR/main.spk:8:19: function return type: ref Node?"

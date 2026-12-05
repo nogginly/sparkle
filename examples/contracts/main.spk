@@ -21,7 +21,9 @@ class Account
     amount
   end
 
-  def balance : Int64 = @balance
+  def balance : Int64
+    @balance
+  end
 end
 
 class Stack(A : val)
@@ -50,7 +52,9 @@ class Stack(A : val)
     @items.pop!
   end
 
-  def size : USize = @items.size
+  def size : USize
+    @items.size
+  end
 end
 
 actor Main

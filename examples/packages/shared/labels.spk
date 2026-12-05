@@ -1,5 +1,7 @@
 primitive Labels
-  def name(kind : String, n : USize) : String = "#{kind} of #{n}"
+  def name(kind : String, n : USize) : String
+    "#{kind} of #{n}"
+  end
 end
 
 actor Printer

@@ -41,7 +41,7 @@ describe "translation rules" do
     end
 
     it "writes fields before methods and makes them private" do
-      rule "class C\n  def count : UInt64 = @count\n  @count : UInt64 = 0\nend\n", <<-PONY
+      rule "class C\n  def count : UInt64\n    @count\n  end\n  @count : UInt64 = 0\nend\n", <<-PONY
         class C
           var _count: U64 = 0
 
@@ -55,7 +55,7 @@ describe "translation rules" do
     end
 
     it "primes a field whose Pony name is a method's, as a trait's _listener beside @listener" do
-      rule "class C\n  @go : UInt64 = 0\n\n  def _go : UInt64 = @go\nend\n", <<-PONY
+      rule "class C\n  @go : UInt64 = 0\n\n  def _go : UInt64\n    @go\n  end\nend\n", <<-PONY
         class C
           var _go': U64 = 0
 
@@ -348,7 +348,7 @@ describe "translation rules" do
     end
 
     it "primes locals that share a name with a method of the type" do
-      rule "class C\n  @payload : U32\n  def self.new(payload : U32)\n    @payload = payload\n  end\n  def payload : U32 = @payload\n  def g(xs : Array(U32))\n    xs.each do |payload|\n      payload\n    end\n    payload\n    payload = 1\n    payload\n  end\nend\n", <<-PONY
+      rule "class C\n  @payload : U32\n  def self.new(payload : U32)\n    @payload = payload\n  end\n  def payload : U32\n    @payload\n  end\n  def g(xs : Array(U32))\n    xs.each do |payload|\n      payload\n    end\n    payload\n    payload = 1\n    payload\n  end\nend\n", <<-PONY
         class C
           var _payload: U32
 
@@ -393,7 +393,7 @@ describe "translation rules" do
   end
 
   describe "named arguments" do
-    job = "class val Job\n  @payload : UInt32\n  def self.new(payload : UInt32)\n    @payload = payload\n  end\n  def payload : UInt32 = @payload\nend\n"
+    job = "class val Job\n  @payload : UInt32\n  def self.new(payload : UInt32)\n    @payload = payload\n  end\n  def payload : UInt32\n    @payload\n  end\nend\n"
     main = "actor Main\n  def self.new(env : Env)\n    j = Job.new(payload: 1)\n  end\nend\n"
 
     it "primes a named argument whose parameter is primed" do
@@ -901,7 +901,7 @@ describe "translation rules" do
     end
 
     it "returns the new value from a method with a return type" do
-      rule "class C\n  @n : UInt64 = 0\n  def ref incr : UInt64 = @n += 1\nend\n", <<-PONY
+      rule "class C\n  @n : UInt64 = 0\n  def ref incr : UInt64\n    @n += 1\n  end\nend\n", <<-PONY
         class C
           var _n: U64 = 0
 
@@ -912,7 +912,7 @@ describe "translation rules" do
             (_n = _n + 1; _n)
 
         PONY
-      rule "class C\n  @n : UInt64 = 0\n  def ref bump = @n += 1\nend\n", <<-PONY
+      rule "class C\n  @n : UInt64 = 0\n  def ref bump\n    @n += 1\n  end\nend\n", <<-PONY
         class C
           var _n: U64 = 0
 
