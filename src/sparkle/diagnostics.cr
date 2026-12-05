@@ -95,7 +95,8 @@ module Sparkle
     # A Pony method's header, from `lines[at]` up to its `=>`, docstring or end.
     private def self.header(lines : Array(String), at : Int32) : String
       text = [] of String
-      lines[at..].each do |line|
+      lines[at..].each_with_index do |line, k|
+        break if k > 0 && /\A\s*(?:fun|be|new)\b/.matches?(line)
         stop = line.includes?("=>") || line.includes?(%(""")) || line.strip.empty?
         text << line.split("=>").first if !line.includes?(%(""")) && !line.strip.empty?
         break if stop
