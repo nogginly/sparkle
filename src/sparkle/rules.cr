@@ -108,6 +108,12 @@ module Sparkle
     end
 
     # A name Pony reserves gets a trailing underscore.
+    # The error for `def name = expr`, quoting the method's `header` when known.
+    def self.one_line_def(header : String?) : String
+      shown = header || "def name : Type"
+      "a method's body goes on its own lines, as in Crystal: `#{shown}`, then the body, then `end`"
+    end
+
     def self.pony_ident(name : String) : String
       PONY_RESERVED.includes?(name) ? "#{name}_" : name
     end

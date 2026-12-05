@@ -34,7 +34,6 @@ flowchart LR
 | `alias Name = Type` | `type Name is Type` |
 | `@n : UInt64 = 0` in a body | `var _n: U64 = 0` |
 | `def name(a : A, b : B = 1) : R … end` | `fun name(a: A, b: B = 1): R => …` |
-| `def name = expr` (one-liner) | `fun name() => expr` |
 | `def ref push(x : A)` | `fun ref push(x: A)` |
 | `def self.new(env : Env)` | `new create(env: Env)` |
 | `def iso self.new` | `new iso create()` |
@@ -49,7 +48,7 @@ flowchart LR
 | `def name=(v : A)` | `fun ref set_name(v: A)` |
 | `def +(o : T) : T` | `fun add(o: T): T` |
 
-A `def self.name` is a constructor and returns the new object, so it cannot declare a return type; `def self.make : Int64` is an error. For a method called on the type, as on a primitive, drop `self.`.
+A method's body goes on its own lines, ending with `end`, as in Crystal; `def area : Float64 = expr` is an error. A `def self.name` is a constructor and returns the new object, so it cannot declare a return type; `def self.make : Int64` is an error. For a method called on the type, as on a primitive, drop `self.`.
 
 ### Enums
 
@@ -550,7 +549,7 @@ fun box _spk_maintains(spk_after: String) =>
   if not (_balance >= 0) then _SpkContract.fail("main.spk:2:13: contract failed after " + spk_after + ": maintains @balance >= 0") end
 ```
 
-- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods. A clause anywhere else is an error. A one-line `def x = expr` takes no clauses. The three words are reserved.
+- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods. A clause anywhere else is an error. The three words are reserved.
 - **Conditions.** A clause holds one or more conditions, separated by commas; each is checked, and reported, on its own. Each is a `Bool` expression.
 - **Read-only.** Conditions in the wrapper see `self` through `spk_view`, a `box` alias, and each argument through a `box->` alias, so calling a `ref` method in a condition is a type error. `maintains` is checked in a `box` method. An `iso` argument or result seen through `box->` is a `tag`, which a condition cannot read.
 - **`result`** is the return value, and **`old(expr)`** is `expr` evaluated before the body runs; both only in `guarantees`. `old`'s value must be `val`, which numbers, `Bool` and `String` literals are: `_SpkContract.keep` takes `Any val`, so `old(@items)` of a `ref` array is a type error. Write `old(@items.size)`.

@@ -297,20 +297,17 @@ module Sparkle
       expects = [] of Clause
       guarantees = [] of Clause
       unless bodiless
-        if accept_op("=")
-          body = parse_stmt
-        else
-          skip_separators
-          while tok.kw?("expects")
-            expects.concat(parse_clause)
-          end
-          while tok.kw?("guarantees")
-            guarantees.concat(parse_clause)
-          end
-          error("`expects` must come before `guarantees`") if tok.kw?("expects")
-          body = parse_stmts
-          expect_kw("end")
+        error(Rules.one_line_def(@lines[tok.line - 1]?.try(&.[0, tok.col - 1].strip))) if tok.op?("=")
+        skip_separators
+        while tok.kw?("expects")
+          expects.concat(parse_clause)
         end
+        while tok.kw?("guarantees")
+          guarantees.concat(parse_clause)
+        end
+        error("`expects` must come before `guarantees`") if tok.kw?("expects")
+        body = parse_stmts
+        expect_kw("end")
       end
       Method.new(start.line, start.col, kind, cap, self_recv, name, params, ret, body, nt.line, nt.col, expects, guarantees, block, forall)
     end
