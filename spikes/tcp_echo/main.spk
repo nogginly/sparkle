@@ -1,0 +1,107 @@
+# TCP echo: a server listens on a port the OS picks, then starts a client
+# that sends one line, prints the echo and closes; the server then stops.
+
+require "net"
+
+actor EchoServer
+  include TCPListenerActor
+
+  @listener : TCPListener = TCPListener.none
+  @out : OutStream
+  @auth : TCPServerAuth
+  @connect : TCPConnectAuth
+
+  def self.new(auth : TCPListenAuth, connect : TCPConnectAuth, out : OutStream)
+    @out = out
+    @auth = TCPServerAuth.new(auth)
+    @connect = connect
+    @listener = TCPListener.new(auth, "localhost", "0", self)
+  end
+
+  def ref _listener : TCPListener = @listener
+
+  def ref _on_accept(fd : UInt32) : Echoer
+    Echoer.new(@auth, fd, @out, self)
+  end
+
+  def ref _on_listening
+    port = @listener.local_address.port
+    @out <~ print("listening")
+    Client.new(@connect, "localhost", port.string, @out)
+  end
+
+  def ref _on_listen_failure
+    @out <~ print("could not listen")
+  end
+
+  on finished
+    @listener.close
+  end
+end
+
+actor Echoer
+  include TCPConnectionActor
+  include ServerLifecycleEventReceiver
+
+  @connection : TCPConnection = TCPConnection.none
+  @out : OutStream
+  @server : EchoServer
+
+  def self.new(auth : TCPServerAuth, fd : UInt32, out : OutStream, server : EchoServer)
+    @out = out
+    @server = server
+    @connection = TCPConnection.server(auth, fd, self, self)
+  end
+
+  def ref _connection : TCPConnection = @connection
+
+  def ref _on_start_failure(reason : StartFailureReason)
+    @out <~ print("server: could not start")
+  end
+
+  def ref _on_received(data : iso Array(UInt8)) : ReadAction
+    @connection.send(consume data)
+    KeepReading
+  end
+
+  def ref _on_closed
+    @out <~ print("server: connection closed")
+    @server <~ finished
+  end
+end
+
+actor Client
+  include TCPConnectionActor
+  include ClientLifecycleEventReceiver
+
+  @connection : TCPConnection = TCPConnection.none
+  @out : OutStream
+
+  def self.new(auth : TCPConnectAuth, host : String, port : String, out : OutStream)
+    @out = out
+    @connection = TCPConnection.client(auth, host, port, "", self, self)
+  end
+
+  def ref _connection : TCPConnection = @connection
+
+  def ref _on_connected
+    @connection.send("hello, echo")
+  end
+
+  def ref _on_connection_failure(reason : ConnectionFailureReason)
+    @out <~ print("client: could not connect")
+  end
+
+  def ref _on_received(data : iso Array(UInt8)) : ReadAction
+    @out <~ print("client got: #{String.from_array(consume data)}")
+    @connection.close
+    KeepReading
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    auth = TCPListenAuth.new(env.root)
+    EchoServer.new(auth, TCPConnectAuth.new(env.root), env.out)
+  end
+end

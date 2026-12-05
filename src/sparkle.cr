@@ -10,11 +10,14 @@ module Sparkle
       sparkle run PATH [--release] [-- args]   build, then run the binary
         --release checks only `expects` clauses; add --contracts=all to keep all
       sparkle caps PATH...                     capability statistics
+    translate, check, build and run take -D NAME, a build flag for ponyc,
+    as `-D openssl_3.0.x` for the net package
     TXT
 
   module CLI
     def self.run(args : Array(String)) : NoReturn
       cmd = args.shift?
+      args = defines(args)
       case cmd
       when "translate" then exit translate(args)
       when "check"     then exit args.size == 1 ? Driver.check(args[0]) : usage
@@ -25,6 +28,29 @@ module Sparkle
         STDERR.puts USAGE
         exit 2
       end
+    end
+
+    # Takes `-D NAME` and `-DNAME` out of the arguments before any `--`,
+    # for every compiler session.
+    private def self.defines(args : Array(String)) : Array(String)
+      names = [] of String
+      rest = [] of String
+      split = args.index("--") || args.size
+      i = 0
+      while i < split
+        arg = args[i]
+        if arg == "-D"
+          names << (args[i + 1]? || "")
+          i += 1
+        elsif arg.starts_with?("-D")
+          names << arg[2..]
+        else
+          rest << arg
+        end
+        i += 1
+      end
+      Ponyc.defines = names.reject(&.empty?)
+      rest + args[split..]
     end
 
     private def self.translate(args : Array(String)) : Int32

@@ -94,7 +94,7 @@ Pony requires fields before methods, so a type's fields come first, then its met
 
 A `class` or `struct` with no `def self.new` and every field initialised gets an explicit `new create() => None`. Without it Pony infers an `iso` constructor, and `x = Foo.new` could not be passed as a `ref`.
 
-Instance variables map to **private** Pony fields (`@n` → `_n`). This gives Crystal's rule that fields are private, and lets a field and a method share a name (`@count` and `def count`), which Pony otherwise forbids.
+Instance variables map to **private** Pony fields (`@n` → `_n`). This gives Crystal's rule that fields are private, and lets a field and a method share a name (`@count` and `def count`), which Pony otherwise forbids. A field whose Pony name is a method's, as `@listener` beside the `_listener` that Pony's `TCPListenerActor` requires, is primed: `_listener'`.
 
 ### Packages
 
@@ -585,6 +585,8 @@ sparkle build PATH [-o DIR] [--release [--contracts=all]]  # PATH is a .spk file
 sparkle run PATH [--release [--contracts=all]] [-- args]   # build, then run the binary
 sparkle caps PATH...                # capability statistics
 ```
+
+`translate`, `check`, `build` and `run` take `-D NAME` (or `-DNAME`), a build flag for ponyc, as `crystal build -D` and `ponyc -D` do. Pony's `net` package needs one to choose an OpenSSL version, as in `sparkle run -D openssl_3.0.x app`, even without SSL.
 
 `build` generates unoptimised code, as `crystal build` does; `--release` optimises it, which takes about twice as long, and drops `guarantees` and `maintains` checks unless `--contracts=all` is given. It lowers the package and compiles it with the `libponyc` linked into `sparkle`, writing the binary to `.sparkle/bin/` unless `-o` says otherwise, using the standard library of the Pony installation that holds `$SPARKLE_PONYC`, else `lib/pony` beside an installed `bin/sparkle` (`make install`), else the one holding the first `ponyc` found via `.tools/ponyc/bin/ponyc` (installed by `make ponyc`), then `vendor/ponyc/build/release/ponyc` (built by `make ponyc-source`), then `PATH`. Both paths are searched upward from the executable's directory and from the current directory.
 

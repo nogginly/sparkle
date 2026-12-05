@@ -27,6 +27,7 @@ Hello, world!
 | `sparkle check PATH` | Type-check a file or directory, without generating code |
 | `sparkle run PATH [-- args]` | Build a file or directory, then run it |
 | `sparkle build PATH [-o DIR]` | Build into `.sparkle/bin/` (or `DIR`) |
+| `-D NAME` | A build flag for ponyc: `-D openssl_3.0.x` for Pony's `net` package |
 | `--release` (with `build` or `run`) | Optimise the code, and check only `expects` contracts; builds take about twice as long |
 | `sparkle translate PATH` | Print the Pony syntax tree it compiles, to see how code was read |
 

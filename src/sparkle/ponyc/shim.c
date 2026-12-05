@@ -9,6 +9,7 @@
 #include "ast/error.h"
 #include "pass/pass.h"
 #include "pkg/package.h"
+#include "pkg/buildflagset.h"
 
 /* Options and error text that Crystal cannot reach without mirroring
  * pass_opt_t. */
@@ -116,6 +117,12 @@ bool spk_program_passes(ast_t* program, pass_opt_t* opt)
   ast_clearflag(program, AST_FLAG_PASS_MASK);
   opt->program_pass = PASS_PARSE;
   return ast_passes_program(program, opt);
+}
+
+/* A build flag, as `ponyc -D name`. */
+bool spk_opt_define(pass_opt_t* opt, const char* name)
+{
+  return define_userflag(opt->user_flags, name);
 }
 
 /* Optimised code generation, as `ponyc` without `--debug`; off by default. */

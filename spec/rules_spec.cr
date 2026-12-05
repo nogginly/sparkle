@@ -54,6 +54,20 @@ describe "translation rules" do
         PONY
     end
 
+    it "primes a field whose Pony name is a method's, as a trait's _listener beside @listener" do
+      rule "class C\n  @go : UInt64 = 0\n\n  def _go : UInt64 = @go\nend\n", <<-PONY
+        class C
+          var _go': U64 = 0
+
+          new create() =>
+            None
+
+          fun _go(): U64 =>
+            _go'
+
+        PONY
+    end
+
     it "adds an explicit create to classes without constructors" do
       rule "class C\nend\n", <<-PONY
         class C
