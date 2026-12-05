@@ -29,12 +29,17 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - `main` also has multiple assignment (#59): `a, b = b, a`, `q, r = pair`, `@x, @y = …`, values into temporaries first; its value is an error. A constructor that declares a return type is an error, not a ponyc crash. The N-Queens benchmark reports its children before starting them, fixing a race CI caught.
 - `main` also has the TCP echo spike (#60) and the user's decisions on its log (#61): Pony's `net` from Sparkle (`spike/tcp_echo`), with a skill page on networking. A field whose Pony name is a method's is primed (`_listener'`); `-D NAME` passes a build flag; the OpenSSL flag that `net`, `ssl` and `crypto` need is chosen from the libssl the linker finds (`src/sparkle/openssl.cr`), `-D` overriding it; a missing method of an included Pony trait names its Sparkle signature.
 - `main` also has syntax highlighting for VS Code and VSCodium (#63, #64): `editors/vscode/` layers Sparkle's words over Crystal's grammar, and `make install` copies it and says how to load it (*Install Extension from Location…*, per profile; troubleshooting in its README). Capabilities stay contextual names; other keywords used as names say "`on` is a keyword and cannot be a name". One-line methods (`def x = expr`) are gone, as Crystal has none and they could not carry contracts. Spikes live in `spike/` (#65).
+- Branch `getter-property` (PR open) adds Crystal's accessors: `getter`, `getter?`, `setter`, `property`, `property?` in a type body declare the field and its methods (parser `parse_accessors`; spec *Accessors*; `examples/accessors`). Getters return `this->T`, so a `ref` field needs no hand-written viewpoint. Setters in a `class val`, untyped accessors with no field above them, and duplicate fields are errors; `getter!`/`property!` are left out, as `!` means "can fail".
 - Left in step 2: `break` in a block whose `yield` value is used (`map { break … }`): it would have to abandon the expression around the `yield`.
 - Left in step 3: clauses on yielding, abstract and `tag` methods; `maintains` in traits, interfaces and primitives; an `old` type error points its note at the generated primitive.
 - Still not lowered: a NUL escape in a string, and statements after a jump in the same block.
 
 ## What's next
 
-1. The user's applications outside the repository. No constrained type has been wanted yet; that decision waits for more evidence.
+The user chose this order:
+
+1. **Checked arithmetic.** Overflow aborts by default, `&+ &- &*` wrap, division by zero aborts, and the checks stay in release builds. Conversions are checked too, with a `!`-style form that wraps. Spec first; operand types come from a type-check round, as `<<` does; lower through Pony's `addc` and friends with a match that aborts. Measure the cost on Savina.
+2. **A proof spike**, `docs/spike-prove.md`: SPARK's Silver level (no runtime errors) for the bank account and bounded buffer, through Z3/SMT-LIB or Why3. Constrained types wait for its report.
+3. **The user's applications**, with friction logs.
 
 Dropped for now, maybe for good: calls without parentheses. Deferred: methods inside an `enum`, flag enums, enum base types, a default type for chars, field-level invariants, constrained types. The upstream ponyc issue on the scheduler is drafted, not posted; posting is the user's call.
