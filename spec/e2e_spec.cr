@@ -65,7 +65,7 @@ describe "end to end" do
     Dir.glob(File.join(ROOT, "bench", "savina", "*", "main.spk")).sort.each do |spk|
       pending "runs bench/savina/#{File.basename(File.dirname(spk))} (ponyc not found)"
     end
-    pending "runs spikes/tcp_echo (ponyc not found)"
+    pending "runs spike/tcp_echo (ponyc not found)"
     pending "reports errors at the Sparkle line (ponyc not found)"
   else
     examples.each do |spk|
@@ -92,14 +92,14 @@ describe "end to end" do
       end
     end
 
-    it "runs spikes/tcp_echo, choosing the OpenSSL flag itself" do
+    it "runs spike/tcp_echo, choosing the OpenSSL flag itself" do
       begin
-        code, stdout, err = build_and_run(File.join("spikes", "tcp_echo", "main.spk"))
+        code, stdout, err = build_and_run(File.join("spike", "tcp_echo", "main.spk"))
       ensure
         Sparkle::Ponyc.defines = [] of String
       end
       code.should eq(0), err
-      stdout.should eq File.read(File.join(ROOT, "spikes", "tcp_echo", "expected.out"))
+      stdout.should eq File.read(File.join(ROOT, "spike", "tcp_echo", "expected.out"))
     end
 
     it "builds an example with optimised code when asked" do
