@@ -21,7 +21,9 @@ class Array(A)
     end
   end
 
-  def empty? : Bool = size == 0
+  def empty? : Bool
+    size == 0
+  end
 
   # The elements in the order of their keys, smallest first; elements with
   # equal keys keep their order.

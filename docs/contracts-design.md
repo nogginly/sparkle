@@ -27,7 +27,9 @@ class Account
     amount
   end
 
-  def balance : Int64 = @balance
+  def balance : Int64
+    @balance
+  end
 end
 ```
 
@@ -39,7 +41,7 @@ end
 
 - The body starts at the first line that is not a clause. No separator is needed, because a clause keyword cannot start a statement.
 - A clause anywhere else is an error, so an invariant cannot drift into the middle of a type.
-- A method with clauses uses the long form, `def … end`; `def x : T = expr` takes none.
+- A method with clauses uses the long form, `def … end`.
 - `result` in `guarantees` is the method's return value.
 - `old(expr)` is `expr` evaluated on entry, before the body runs.
 - `result` and `old` are keywords only inside `guarantees`, so a local named `result` elsewhere is unaffected.

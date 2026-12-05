@@ -97,7 +97,7 @@ describe Narrowing do
     end
 
     it "narrows a while with && each turn, up to the assignment that advances it" do
-      list = "class Node\n  @value : Int64\n  @following : Node?\n\n  def self.new(value : Int64, following : Node? = nil)\n    @value = value\n    @following = following\n  end\n\n  def value : Int64 = @value\n  def following : this->Node? = @following\nend\n\n"
+      list = "class Node\n  @value : Int64\n  @following : Node?\n\n  def self.new(value : Int64, following : Node? = nil)\n    @value = value\n    @following = following\n  end\n\n  def value : Int64\n    @value\n  end\n  def following : this->Node?\n    @following\n  end\nend\n\n"
       body = "list = Node.new(1, Node.new(2, Node.new(7, Node.new(3))))\ncurrent : Node? = list\nwhile current && current.value < 4\n  env.out <~ print(\"at \#{current.value}\")\n  current = current.following\nend\nn : Int64? = 3\nwhile n && n > 0\n  env.out <~ print(\"n \#{n}\")\n  n = n > 1 ? n - 1 : nil\nend\n"
       code, text = run_main(body, list)
       code.should eq(0), text
@@ -112,7 +112,7 @@ describe Narrowing do
     end
 
     it "gives x || d for any optional x, evaluated once, with a jump as d" do
-      box = "class Box\n  @inner : Int64? = nil\n\n  def maybe : Int64? = nil\n\n  def ref take(queue : Array(Int64)) : Int64\n    job = queue.shift? || return -1\n    job\n  end\n\n  def inner_or(d : Int64) : Int64 = @inner || d\nend\n\n"
+      box = "class Box\n  @inner : Int64? = nil\n\n  def maybe : Int64?\n    nil\n  end\n\n  def ref take(queue : Array(Int64)) : Int64\n    job = queue.shift? || return -1\n    job\n  end\n\n  def inner_or(d : Int64) : Int64\n    @inner || d\n  end\nend\n\n"
       body = "queue = [1, 2] of Int64\na = queue.first? || 5\nb = Box.new.maybe || 6\nbox = Box.new\nc = box.take(queue)\nd = box.take([] of Int64)\nenv.out <~ print(\"\#{a} \#{b} \#{c} \#{d} \#{box.inner_or(9)} \#{queue.size}\")\n[3, 4].each do |x|\n  y = queue.shift? || next\n  env.out <~ print(\"\#{x} \#{y}\")\nend\n"
       code, text = run_main(body, box)
       code.should eq(0), text

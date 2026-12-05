@@ -139,7 +139,9 @@ describe Contracts do
         class C(A : val)
           @items : Array(A) = [] of A
 
-          def size : USize = @items.size
+          def size : USize
+            @items.size
+          end
 
           def ref push(x : iso String)
             expects size < 3, self.size == @items.size
@@ -158,8 +160,8 @@ describe Contracts do
 
           fun ref push(x: String iso) =>
             var spk_view: C[A] box = this
-            if not (spk_view.size() < 3) then _SpkContract.fail("main.spk:7:13: contract failed in C.push: expects size < 3") end
-            if not (spk_view.size == spk_view._items.size) then _SpkContract.fail("main.spk:7:23: contract failed in C.push: expects self.size == @items.size") end
+            if not (spk_view.size() < 3) then _SpkContract.fail("main.spk:9:13: contract failed in C.push: expects size < 3") end
+            if not (spk_view.size == spk_view._items.size) then _SpkContract.fail("main.spk:9:23: contract failed in C.push: expects self.size == @items.size") end
             _spk_push(consume x)
 
           fun ref _spk_push(x: String iso) =>
@@ -180,7 +182,9 @@ describe Contracts do
             @n = n
           end
 
-          def get : Int32 = @n
+          def get : Int32
+            @n
+          end
         end
         SPK
         class C
@@ -218,7 +222,9 @@ describe Contracts do
             @n = 9
           end
 
-          def peek : Int32 = @n
+          def peek : Int32
+            @n
+          end
         end
         SPK
         actor A

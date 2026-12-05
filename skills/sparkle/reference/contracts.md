@@ -23,7 +23,9 @@ class Account
     amount
   end
 
-  def balance : Int64 = @balance
+  def balance : Int64
+    @balance
+  end
 end
 
 actor Main

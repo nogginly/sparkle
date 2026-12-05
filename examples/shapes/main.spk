@@ -2,8 +2,12 @@ trait Shape
   abstract def area : UInt32
   abstract def name : String
 
-  def describe : String = "#{name} with area #{area}"
-  def big? : Bool = area > 10
+  def describe : String
+    "#{name} with area #{area}"
+  end
+  def big? : Bool
+    area > 10
+  end
 end
 
 class Circle
@@ -14,8 +18,12 @@ class Circle
     @r = r
   end
 
-  def area : UInt32 = 3 * @r * @r
-  def name : String = "circle"
+  def area : UInt32
+    3 * @r * @r
+  end
+  def name : String
+    "circle"
+  end
 end
 
 class Square
@@ -26,8 +34,12 @@ class Square
     @side = side
   end
 
-  def area : UInt32 = @side * @side
-  def name : String = "square"
+  def area : UInt32
+    @side * @side
+  end
+  def name : String
+    "square"
+  end
 end
 
 class Vec2
@@ -39,9 +51,15 @@ class Vec2
     @y = y
   end
 
-  def x : UInt32 = @x
-  def y : UInt32 = @y
-  def +(o : Vec2) : Vec2 = Vec2.new(@x + o.@x, @y + o.@y)
+  def x : UInt32
+    @x
+  end
+  def y : UInt32
+    @y
+  end
+  def +(o : Vec2) : Vec2
+    Vec2.new(@x + o.@x, @y + o.@y)
+  end
 end
 
 class Stack(A : val)
@@ -55,8 +73,12 @@ class Stack(A : val)
     @items.pop!
   end
 
-  def size : USize = @items.size
-  def empty? : Bool = @items.size == 0
+  def size : USize
+    @items.size
+  end
+  def empty? : Bool
+    @items.size == 0
+  end
 end
 
 primitive Report

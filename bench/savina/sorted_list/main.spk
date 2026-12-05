@@ -13,8 +13,12 @@ class Node
     @following = following
   end
 
-  def value : USize = @value
-  def following : this->Node? = @following
+  def value : USize
+    @value
+  end
+  def following : this->Node?
+    @following
+  end
 
   def ref following=(node : Node?)
     @following = node
@@ -25,7 +29,9 @@ class SortedList
   @size : USize = 0
   @head : Node? = nil
 
-  def size : USize = @size
+  def size : USize
+    @size
+  end
 
   def ref add(value : USize) : Bool
     previous : Node? = nil

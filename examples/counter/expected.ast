@@ -76,7 +76,7 @@
                 (seq
                   (seq
                     (=
-                      (let (id spk_s13_33) (nominal x (id String) x val x))
+                      (let (id spk_s17_33) (nominal x (id String) x val x))
                       (call
                         (.
                           (call (. (reference (id c)) (id count)) x x x)
@@ -88,11 +88,11 @@
                       )
                     )
                     (=
-                      (let (id spk_s13_52) (nominal x (id String) x val x))
+                      (let (id spk_s17_52) (nominal x (id String) x val x))
                       (call (. (reference (id last)) (id string)) x x x)
                     )
                     (=
-                      (let (id spk_s13_65) (nominal x (id String) x val x))
+                      (let (id spk_s17_65) (nominal x (id String) x val x))
                       (call (. (reference (id a)) (id string)) x x x)
                     )
                     (+
@@ -103,19 +103,19 @@
                               (+
                                 (+
                                   "count = "
-                                  (reference (id spk_s13_33))
+                                  (reference (id spk_s17_33))
                                   x
                                 )
                                 ", last = "
                                 x
                               )
-                              (reference (id spk_s13_52))
+                              (reference (id spk_s17_52))
                               x
                             )
                             ", a = "
                             x
                           )
-                          (reference (id spk_s13_65))
+                          (reference (id spk_s17_65))
                           x
                         )
                         ", b = "

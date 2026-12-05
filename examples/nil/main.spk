@@ -32,8 +32,12 @@ class Node
     @following = following
   end
 
-  def value : Int64 = @value
-  def following : this->Node? = @following
+  def value : Int64
+    @value
+  end
+  def following : this->Node?
+    @following
+  end
 end
 
 actor Main

@@ -56,7 +56,7 @@ describe Driver do
     RULE_HOME || pending!("ponyc not found")
     dir = File.join(Dir.tempdir, "sparkle-spec-#{Process.pid}-#{Random.rand(1_000_000)}")
     Dir.mkdir_p(dir)
-    File.write(File.join(dir, "job.spk"), "class val Job\n  @payload : UInt32\n  def self.new(payload : UInt32)\n    @payload = payload\n  end\n  def payload : UInt32 = @payload\nend\n")
+    File.write(File.join(dir, "job.spk"), "class val Job\n  @payload : UInt32\n  def self.new(payload : UInt32)\n    @payload = payload\n  end\n  def payload : UInt32\n    @payload\n  end\nend\n")
     File.write(File.join(dir, "main.spk"), "actor Main\n  def self.new(env : Env)\n    j = Job.new(payload: 1)\n  end\nend\n")
     begin
       code, tree = Driver.tree_text(dir, IO::Memory.new)

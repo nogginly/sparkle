@@ -34,6 +34,8 @@ A capability used as a name, as `tag = 1`, stays a name.
 
 Run the command from the repository's root. A link keeps the extension in step with the repository; there is nothing to build.
 
+`make install` also copies the extension to `PREFIX/share/sparkle/editors/vscode` and prints the link to make. A link to that copy survives reinstalls, which replace the directory at the same path.
+
 ## Layout
 
 - `syntaxes/sparkle.tmLanguage.json`: the `.spk` grammar, which is Crystal's.

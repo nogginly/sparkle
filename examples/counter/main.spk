@@ -1,7 +1,11 @@
 class Counter
   @n : UInt64 = 0
-  def ref incr : UInt64 = @n += 1
-  def count : UInt64 = @n
+  def ref incr : UInt64
+    @n += 1
+  end
+  def count : UInt64
+    @n
+  end
 end
 
 actor Main

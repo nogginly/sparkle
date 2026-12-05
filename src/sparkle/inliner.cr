@@ -281,7 +281,7 @@ module Sparkle
       @chains[call] = methods
     end
 
-    # `def spk_yf_n : this->T = @n`, with the capability of `m`, added once;
+    # An accessor, Pony's `fun spk_yf_n(): this->T => _n`, with the capability of `m`, added once;
     # public, so that a copy in another package can call it.
     protected def accessor(owner : String, field : String, m : Method, at : Node) : String
       name = "spk_yf_#{field}"

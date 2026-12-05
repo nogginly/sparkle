@@ -10,7 +10,7 @@ end
 
 describe Parser do
   it "parses a class with fields, includes and methods" do
-    prog = Parser.parse("class Foo(A : val)\n  include Bar\n  @n : UInt64 = 0\n  def ref incr = @n += 1\nend\n")
+    prog = Parser.parse("class Foo(A : val)\n  include Bar\n  @n : UInt64 = 0\n  def ref incr\n    @n += 1\n  end\nend\n")
     d = prog.items[0].as(TypeDecl)
     d.name.should eq "Foo"
     d.tparams.map(&.name).should eq ["A"]
@@ -18,6 +18,16 @@ describe Parser do
     d.fields[0].name.should eq "n"
     d.methods[0].cap.should eq "ref"
     d.methods[0].body.try(&.size).should eq 1
+  end
+
+  it "rejects a one-line def, quoting its header" do
+    {
+      "class A\n  def area : Float64 = 1.0\nend\n"                => "`def area : Float64`",
+      "class A\n  def ref incr(by : Int32 = 1) = @n += by\nend\n" => "`def ref incr(by : Int32 = 1)`",
+    }.each do |src, header|
+      ex = expect_raises(ParseError, /body goes on its own lines/) { Parser.parse(src) }
+      (ex.message || "").should contain header
+    end
   end
 
   it "parses yield with and without parentheses" do
