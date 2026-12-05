@@ -27,14 +27,14 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - `main` also has Savina batch 3 (#56): twelve parallelism benchmarks and a trapezoid Pony twin. Threads pay for the first time: on the user's M5 Pro, trapezoid, APSP and N-queens run 8 to 9 times faster on 18 threads; fine-grained exchange (radix sort, A*, UCT, facility location) still does not.
 - `main` also has the user's decisions on batch 3's log (#57). `& | ^ >> is isnt`; `<<` a shift by type; `==`/`!=` on optionals; `abstract on` in interfaces; constants (`NAME = expr` in a type body, `Math::PI`); tuple indexing `t[0]`; `Math`, `empty?`, `sort`, `sort_by`; precise π. Inliner: `Walk` changes lists in place, unique receivers held as `ref`, an `iso` local used directly, a list's last statement a value site, give-up waits for narrowing.
 - `destructuring`, stacked on #58: multiple assignment (`a, b = b, a`, `q, r = pair`, `@x, @y = …`), values into temporaries first; its value is an error. A constructor that declares a return type is now an error, not a ponyc crash. The `implementer` wrote the specs, example and docs.
+- `tcp-echo-spike`, stacked on #59: an echo server and client using Pony's `net` (`spikes/tcp_echo`). A field whose Pony name is a method's is primed (`_listener'`), which ponyc crashed on; `-D NAME` passes a build flag, which `net` needs for OpenSSL. Friction log in `spikes/tcp_echo/NOTES.md`, three rows for review.
 - Left in step 2: `break` in a block whose `yield` value is used (`map { break … }`): it would have to abandon the expression around the `yield`.
 - Left in step 3: clauses on yielding, abstract and `tag` methods; `maintains` in traits, interfaces and primitives; an `old` type error points its note at the generated primitive.
 - Still not lowered: a NUL escape in a string, and statements after a jump in the same block.
 
 ## What's next
 
-Agreed with the user, as stacked PRs reviewed oldest first:
-
-1. A TCP echo spike, with a friction log, before the user's applications outside the repository. Note each place a constrained type would have helped; that evidence decides whether to design them.
+1. The user decides the spike's rows *for review*: choosing the OpenSSL flag automatically, a missing trait method's signature in the error, a networking page in the skill.
+2. Then the user's applications outside the repository. No constrained type was wanted by the spike; that decision waits for more evidence.
 
 Dropped for now, maybe for good: calls without parentheses. Deferred: methods inside an `enum`, flag enums, enum base types, a default type for chars, field-level invariants, constrained types. The upstream ponyc issue on the scheduler is drafted, not posted; posting is the user's call.
