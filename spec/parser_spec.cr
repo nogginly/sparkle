@@ -171,6 +171,14 @@ describe Parser do
     expr("iso = 1").should be_a(Assign)
   end
 
+  it "says a keyword cannot be a name, and keeps capabilities as names" do
+    wrap = ->(body : String) { "class A\n  def f\n    #{body}\n  end\nend\n" }
+    expect_raises(ParseError, /`on` is a keyword and cannot be a name/) { Parser.parse(wrap.call("on = 1")) }
+    expect_raises(ParseError, /`consume` is a keyword and cannot be a name/) { Parser.parse(wrap.call("consume += 1")) }
+    expect_raises(ParseError, /`actor` is a keyword and cannot be a name/) { Parser.parse("class A\n  def f(actor : Int32)\n  end\nend\n") }
+    Parser.parse(wrap.call("tag = 1\n    val = tag"))
+  end
+
   it "reports errors with line and column" do
     err = expect_raises(ParseError) { Parser.parse("class A\n  def f\n    1 +\n  end\nend\n") }
     err.line.should eq 4

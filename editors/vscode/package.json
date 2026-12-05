@@ -1,0 +1,32 @@
+{
+  "name": "sparkle-lang",
+  "displayName": "Sparkle",
+  "description": "Syntax highlighting for Sparkle: Crystal's grammar with Sparkle's words on top",
+  "version": "0.1.0",
+  "publisher": "sparkle",
+  "license": "MIT",
+  "engines": { "vscode": "^1.70.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "sparkle",
+        "aliases": ["Sparkle", "sparkle"],
+        "extensions": [".spk"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "sparkle",
+        "scopeName": "source.sparkle",
+        "path": "./syntaxes/sparkle.tmLanguage.json"
+      },
+      {
+        "scopeName": "sparkle.injection",
+        "path": "./syntaxes/sparkle-injection.tmLanguage.json",
+        "injectTo": ["source.sparkle"]
+      }
+    ]
+  }
+}

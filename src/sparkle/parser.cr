@@ -93,6 +93,7 @@ module Sparkle
     end
 
     private def expect_kind(kind : Kind, what : String) : Token
+      error("`#{tok.text}` is a keyword and cannot be a name") if kind.ident? && tok.kind.kw? && what.ends_with?("name")
       error("expected #{what} but found #{tok}") unless tok.kind == kind
       advance
     end
@@ -561,6 +562,7 @@ module Sparkle
       t = tok
       error("`#{t.text}` must open a `def` or `be`, before its body") if t.kw?("expects") || t.kw?("guarantees")
       error("`maintains` must open a type, before its fields and methods") if t.kw?("maintains")
+      error("`#{t.text}` is a keyword and cannot be a name") if t.kind.kw? && (peek.op?("=") || peek.op?(":") || peek.op?(",") || (OP_ASSIGN.has_key?(peek.text) && peek.kind.op?))
       e = if t.kind.ident? && peek.op?(":")
             advance
             advance
