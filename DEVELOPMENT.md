@@ -95,6 +95,7 @@ Path             | Holds
 `spec/fixtures/` | Programs that must fail to compile, for the diagnostics specs
 `examples/`      | Runnable programs, each with its golden tree and expected output
 `docs/`          | The translation rules, and the `libponyc` spike's findings
+`spike/`         | Experiments that settled a question, each with its findings in `docs/` or a README
 `skills/sparkle/` | The language skill and reference, for users and coding agents
 `editors/vscode/` | Syntax highlighting for VS Code and VSCodium ([README](editors/vscode/README.md))
 `vendor/ponyc/`  | Pony, as a git submodule pinned to a release tag

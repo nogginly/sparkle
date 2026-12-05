@@ -19,7 +19,7 @@ sequenceDiagram
 ```
 
 ```bash
-sparkle run spikes/tcp_echo
+sparkle run spike/tcp_echo
 ```
 
 ```text

@@ -1,6 +1,6 @@
 # Networking
 
-Pony's `net` package works from Sparkle as written. `require "net"` brings in `TCPListener`, `TCPConnection` and their traits. This echo server and client run as `sparkle run spikes/tcp_echo` ([source](../../../spikes/tcp_echo/main.spk)):
+Pony's `net` package works from Sparkle as written. `require "net"` brings in `TCPListener`, `TCPConnection` and their traits. This echo server and client run as `sparkle run spike/tcp_echo` ([source](../../../spike/tcp_echo/main.spk)):
 
 ```text
 require "net"
