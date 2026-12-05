@@ -16,7 +16,7 @@ module Sparkle
     # copied by the `Inliner` is moved to the yielding method's own line, from
     # `origins`, quoting it from `sources`, with a note giving the call. Other
     # locations, excerpts and caret lines pass through untouched.
-    def self.rewrite(output : String, names : Hash(String, String) = {} of String => String, origins : Hash({String, Int32, Int32}, Inliner::Origin) = {} of {String, Int32, Int32} => Inliner::Origin, sources : Hash(String, String) = {} of String => String) : String
+    def self.rewrite(output : String, names : Hash(String, String) = {} of String => String, origins : Hash({String, Int32, Int32}, Inliner::Origin) = {} of {String, Int32, Int32} => Inliner::Origin, sources : Hash(String, String) = {} of String => String, pony_dirs : Array(String) = [] of String) : String
       lines = output.lines(chomp: true)
       out = [] of String
       i = 0
@@ -46,12 +46,97 @@ module Sparkle
           if excerpt && m[5].starts_with?("function return type: ") && box_field?(lines, i + 3)
             viewpoint_hint(lines[i + 1]).try { |hint| out << "#{indent}    #{hint}" }
           end
+          if excerpt && (missing = NO_BODY.match(m[5]))
+            signature(lines[i + 1], missing[1], pony_dirs).try { |sig| out << "#{indent}    the type it includes requires it: write `#{sig}`" }
+          end
           out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.usize.times`" if m[2].ends_with?("collections/range.pony")
         end
         i += excerpt ? 3 : 1
       end
       text = out.join('\n')
       output.ends_with?('\n') ? text + "\n" : text
+    end
+
+    NO_BODY  = /\Ano body found for method '([A-Za-z_][A-Za-z0-9_']*)'\z/
+    INCLUDED = /\binclude\s+([A-Z][A-Za-z0-9_]*)/
+    PONY_SIG = /\A(fun|be)\s+(?:(ref|box|val|iso|trn|tag)\s+)?([A-Za-z_][A-Za-z0-9_']*)(?:\[[^\]]*\])?\s*\((.*)\)\s*(?::\s*(.+?))?\s*(\?)?\s*\z/
+
+    # The Sparkle form of method `name`, as the Pony trait or interface that
+    # the quoted `include` line names declares it in a package under
+    # `pony_dirs`; nil if it is not found.
+    private def self.signature(source : String, name : String, pony_dirs : Array(String)) : String?
+      type = INCLUDED.match(source).try(&.[1]) || return
+      decl = /\A(?:trait|interface)(?:\s+(?:ref|box|val|iso|trn|tag))?\s+#{type}\b/
+      method = /\A\s+(?:fun|be)\s+(?:(?:ref|box|val|iso|trn|tag)\s+)?#{Regex.escape(name)}\b/
+      pony_dirs.each do |dir|
+        Dir.glob(File.join(dir, "**", "*.pony")).sort.each do |file|
+          lines = File.read_lines(file)
+          start = lines.index { |line| decl.matches?(line) } || next
+          lines[(start + 1)..].each_with_index do |line, k|
+            break if !line.empty? && !line[0].whitespace?
+            next unless method.matches?(line)
+            own = lines[start, 6].join(" ").split(%(""")).first.scan(/[\[,]\s*([A-Z][A-Za-z0-9_]*)\s*:/).map(&.[1])
+            return sparkle_signature(header(lines, start + 1 + k)).try { |sig| without_own(sig, own) }
+          end
+        end
+      end
+    end
+
+    # `sig` without type arguments that are only the declaring type's own
+    # parameters, which have defaults: `TCPConnectionActor(TCP, Asio)` is
+    # written `TCPConnectionActor`.
+    private def self.without_own(sig : String, own : Array(String)) : String
+      return sig if own.empty?
+      sig.gsub(/\(([A-Z][A-Za-z0-9_]*(?:,\s*[A-Z][A-Za-z0-9_]*)*)\)/) do |args, match|
+        match[1].split(/,\s*/).all? { |arg| own.includes?(arg) } ? "" : args
+      end
+    end
+
+    # A Pony method's header, from `lines[at]` up to its `=>`, docstring or end.
+    private def self.header(lines : Array(String), at : Int32) : String
+      text = [] of String
+      lines[at..].each do |line|
+        stop = line.includes?("=>") || line.includes?(%(""")) || line.strip.empty?
+        text << line.split("=>").first if !line.includes?(%(""")) && !line.strip.empty?
+        break if stop
+      end
+      text.join(" ").gsub(/\s+/, " ").strip
+    end
+
+    # `fun ref name(a: U32): R ?` as `def ref name!(a : UInt32) : R`.
+    private def self.sparkle_signature(pony : String) : String?
+      m = PONY_SIG.match(pony) || return
+      params = split_params(m[4]).map do |param|
+        pname, _, ptype = param.partition(':')
+        ptype = ptype.split('=').first.strip
+        "#{pname.strip} : #{sparkle_type(ptype)}"
+      end
+      head = m[1] == "be" ? "on" : (m[2]? && m[2] != "box" ? "def #{m[2]}" : "def")
+      ret = m[5]?.try { |result| " : #{sparkle_type(result)}" } || ""
+      "#{head} #{m[3]}#{m[6]? ? "!" : ""}#{params.empty? ? "" : "(#{params.join(", ")})"}#{ret}"
+    end
+
+    private def self.sparkle_type(pony : String) : String
+      PonyType.parse(pony).try { |parsed| PonyType.to_sparkle(parsed) } || pony
+    end
+
+    # Splits Pony parameters at the commas outside brackets and parentheses.
+    private def self.split_params(text : String) : Array(String)
+      parts = [] of String
+      depth = 0
+      current = String::Builder.new
+      text.each_char do |char|
+        depth += 1 if char.in?('[', '(')
+        depth -= 1 if char.in?(']', ')')
+        if char == ',' && depth == 0
+          parts << current.to_s
+          current = String::Builder.new
+        else
+          current << char
+        end
+      end
+      parts << current.to_s
+      parts.map(&.strip).reject(&.empty?)
     end
 
     BOX_CHANGE = "you are trying to change state in a box function; this would be possible in a ref function"

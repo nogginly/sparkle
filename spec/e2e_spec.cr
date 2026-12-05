@@ -92,8 +92,7 @@ describe "end to end" do
       end
     end
 
-    it "runs spikes/tcp_echo, with a build flag for OpenSSL" do
-      Sparkle::Ponyc.defines = ["openssl_3.0.x"]
+    it "runs spikes/tcp_echo, choosing the OpenSSL flag itself" do
       begin
         code, stdout, err = build_and_run(File.join("spikes", "tcp_echo", "main.spk"))
       ensure

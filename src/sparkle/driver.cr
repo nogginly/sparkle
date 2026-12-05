@@ -8,6 +8,7 @@ require "./packages"
 require "./diagnostics"
 require "./ponyc/compiler"
 require "./ponyc/session"
+require "./openssl"
 
 module Sparkle
   module Driver
@@ -119,6 +120,15 @@ module Sparkle
         return
       end
       files, sources, programs = set.files, set.sources, set.programs
+      uses = programs.flat_map(&.items.select(RequireDecl).map(&.path))
+      if OpenSSL.needed?(uses, Ponyc.defines)
+        begin
+          Ponyc.defines = Ponyc.defines + [OpenSSL.flag]
+        rescue e : OpenSSL::Failure
+          err.puts "sparkle: #{e.message}"
+          return
+        end
+      end
       Project.new(files, package, sources, programs, set.units, home, Rules.primed_params(programs), Rules.enum_predicates(programs))
     end
 
@@ -182,7 +192,7 @@ module Sparkle
         ok, errors = session.verify do |packages|
           lower_project(packages, project, calls) { |i| current = i }
         end
-        err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: inliner.origins, sources: project.files.zip(project.sources).to_h)
+        err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: inliner.origins, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
         ok ? 0 : 1
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)
@@ -203,7 +213,7 @@ module Sparkle
         ok, errors = Ponyc.compile_tree(out_dir, project.package, project.home, release) do |packages|
           lower_project(packages, project, calls) { |i| current = i }
         end
-        err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: inliner.origins, sources: project.files.zip(project.sources).to_h)
+        err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: inliner.origins, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
         {ok ? 0 : 1, File.join(out_dir, project.package)}
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)
