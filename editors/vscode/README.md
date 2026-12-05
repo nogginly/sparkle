@@ -20,6 +20,8 @@ A capability used as a name, as `tag = 1`, stays a name.
 3. In VSCodium or VS Code, run **Developer: Install Extension from Location…** from the Command Palette and choose that folder.
 4. If you use profiles, repeat step 3 in each profile that should highlight Sparkle: each profile keeps its own list of extensions.
 
+The profile records the folder's location, not a copy, and `make install` replaces the folder at the same path, so later installs need only a window reload.
+
 Working on the grammar itself, you can instead link the repository's folder into the extensions folder, so that each edit shows after *Developer: Reload Window*. This reaches the default profile only:
 
 ```bash
@@ -49,7 +51,7 @@ They are hidden folders in your home folder, not in `~/Library/Application Suppo
 Install from location in that profile too.
 
 **A change to the grammar does not show.**
-After `make install`, run *Developer: Reload Window*. If the old colours remain, install from location again.
+After `make install`, run *Developer: Reload Window*. Install from location records the folder itself, not a copy, so the profile reads the new grammar.
 
 ## Layout
 
