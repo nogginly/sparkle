@@ -331,6 +331,7 @@ module Sparkle
 
     private def method(m : Method) : Node
       constructor = m.self_recv
+      raise ParseError.new(Rules::CONSTRUCTOR_RETURN, m.name_line, m.name_col) if constructor && m.ret
       kind = m.kind == "be" ? Tk::BE : (constructor ? Tk::NEW : Tk::FUN)
       cap = m.cap
       cap ||= "ref" if !constructor && m.kind != "be" && Rules.mutating_name?(m.name)
@@ -654,6 +655,7 @@ module Sparkle
 
     # In value position the assignment becomes `(target = value; target)`.
     private def assign(e : Assign, value : Bool) : Node
+      raise ParseError.new(Rules::MULTIPLE_ASSIGN_VALUE, e.line, e.col) if value && e.multiple
       target = e.target
       if target.is_a?(IVarRef)
         unsupported(e, "a typed field assignment") if e.type

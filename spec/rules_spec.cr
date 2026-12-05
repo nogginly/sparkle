@@ -946,6 +946,43 @@ describe "translation rules" do
     end
   end
 
+  describe "multiple assignment" do
+    it "evaluates every value into a temp, then assigns by consuming" do
+      rule in_main("a, b = 1_i64, 2_i64\na, b = b, a"), <<-PONY
+        actor Main
+          new create(env: Env) =>
+            var spk_d1_1 = I64(1)
+            var spk_d1_2 = I64(2)
+            var a = (consume spk_d1_1)
+            var b = (consume spk_d1_2)
+            var spk_d2_1 = b
+            var spk_d2_2 = a
+            a = (consume spk_d2_1)
+            b = (consume spk_d2_2)
+
+        PONY
+    end
+
+    it "reads one value by index" do
+      rule in_main("a, b = pair(3)"), <<-PONY
+        actor Main
+          new create(env: Env) =>
+            var spk_d1 = pair(3)
+            var a = spk_d1(0)?
+            var b = spk_d1(1)?
+
+        PONY
+    end
+
+    it "rejects a count mismatch, an invalid target, a constructor's return type and a used value" do
+      main = ->(body : String) { "actor Main\n  def self.new(env : Env)\n    #{body}\n  end\nend\n" }
+      expect_raises(ParseError, "2 targets but 3 values") { Parser.parse(main.call("a, b = 1, 2, 3")) }
+      expect_raises(ParseError, "invalid assignment target") { Parser.parse(main.call("a, 1 = 1, 2")) }
+      expect_raises(ParseError, Rules::CONSTRUCTOR_RETURN) { lower("class A\n  def self.make : Int64\n    1_i64\n  end\nend\n") }
+      expect_raises(ParseError, Rules::MULTIPLE_ASSIGN_VALUE) { lower("class A\n  def f : Int64\n    a, b = 1_i64, 2_i64\n  end\nend\n") }
+    end
+  end
+
   describe "enums" do
     it "maps a primitive per member and a union type" do
       rule "enum Colour\n  Red\n  Green = 5\n  Blue\nend\n", <<-PONY

@@ -1,6 +1,8 @@
 # Savina N-Queens: count the ways to place N queens on an N × N board so that
 # none attacks another. Workers place the first T rows, one new worker per
-# safe square; past row T a worker counts the rest of its board alone.
+# safe square; past row T a worker counts the rest of its board alone. A
+# worker tells the master how many children it has before it starts them,
+# so causal order brings that news ahead of anything the children send.
 
 actor Worker
   @n : USize
@@ -18,18 +20,19 @@ actor Worker
       @master <~ solved(Board.count(board.clone, @n))
       return
     end
-    children : USize = 0
+    cols = [] of USize
     @n.times do |col|
-      next unless Board.safe?(board, col)
+      cols << col if Board.safe?(board, col)
+    end
+    @master <~ expanded(cols.size)
+    cols.each do |col|
       extended = recover val do
         copy = board.clone
         copy << col
         consume copy
       end
-      children += 1
       Worker.new(@n, @threshold, @master) <~ place(extended)
     end
-    @master <~ expanded(children)
   end
 end
 

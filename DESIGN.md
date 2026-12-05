@@ -246,5 +246,4 @@ A spike has shown it works, on Linux with the unmodified 0.78.2 release: Crystal
 - Qualified names across packages (`Geometry::Point`), and two packages defining the same type name
 - Ranges and `times` over anything but `USize`
 - Narrowing an `iso` or `trn` optional, and narrowing again after assigning a narrowed local
-- Destructuring assignment (`a, b = pair`)
 - Field-level invariants and constrained types

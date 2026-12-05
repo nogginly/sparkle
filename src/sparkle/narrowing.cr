@@ -376,7 +376,7 @@ module Sparkle
     # literal: Pony's `t._1` for `t[0]`, as Crystal indexes a tuple.
     private def tuple_index(e : Index) : Expr
       arg = e.args.size == 1 ? e.args[0] : nil
-      return children(e) if !arg.is_a?(IntLit) || e.bang || e.nilable
+      return children(e) if !arg.is_a?(IntLit) || e.nilable
       printed = type_of(e.recv)
       e.recv = expr(e.recv)
       return e unless printed && PonyType.parse(printed).is_a?(TupleType)

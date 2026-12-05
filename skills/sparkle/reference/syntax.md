@@ -45,6 +45,26 @@ env.out <~ print("#{n} #{count}")
 - `x += 1` also works for `-=`, `*=`, `/=` and `%=`.
 - An assignment has the new value, so `a = b = 7` sets both.
 
+Several targets take several values, all evaluated before any is assigned:
+
+```crystal
+a = 1
+b = 2
+a, b = b, a
+env.out <~ print("#{a} #{b}")
+q, r = {17 / 5, 17 % 5}
+env.out <~ print("#{q} #{r}")
+```
+
+```text
+2 1
+3 2
+```
+
+- A target is a local, `@field`, `a[i]` or `x.name`. With one value on the right, each target reads it by index: a tuple, or an array (raising if an element is missing).
+- The counts must match, and there is no splat (`a, *b = …`).
+- It is a statement: its value cannot be used.
+
 ## Numbers
 
 ```crystal
