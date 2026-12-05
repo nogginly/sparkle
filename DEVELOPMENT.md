@@ -95,6 +95,7 @@ Path             | Holds
 `examples/`      | Runnable programs, each with its golden tree and expected output
 `docs/`          | The translation rules, and the `libponyc` spike's findings
 `skills/sparkle/` | The language skill and reference, for users and coding agents
+`editors/vscode/` | Syntax highlighting for VS Code and VSCodium ([README](editors/vscode/README.md))
 `vendor/ponyc/`  | Pony, as a git submodule pinned to a release tag
 `.tools/`        | The downloaded `ponyc` (not committed)
 `lib/`           | Installed shards, which is only `ameba` (not committed)
@@ -177,7 +178,7 @@ flowchart LR
 2. Teach the lexer or parser the syntax, with a spec.
 3. Teach the lowerer the translation, with a spec in `spec/rules_spec.cr`: the Sparkle, and the Pony it must lower to.
 4. Use the feature in an example under `examples/`, or add a new one with `main.spk`, `expected.ast` and `expected.out`.
-5. Describe it for users on its page in `skills/sparkle/reference/`, with a small example (see below).
+5. Describe it for users on its page in `skills/sparkle/reference/`, with a small example (see below). A new keyword also goes in `editors/vscode/syntaxes/sparkle-injection.tmLanguage.json`.
 6. Run `UPDATE_GOLDEN=1 crystal spec spec/e2e_spec.cr` and read the golden diff.
 7. Run `make test` with `ponyc` installed, so the end-to-end tier runs.
 8. Run `make lint` and `crystal tool format`.
@@ -208,6 +209,7 @@ Document                                 | Update it when
 [docs/spike-libponyc.md](docs/spike-libponyc.md) | A spike finding is confirmed or overturned
 DEVELOPMENT.md                           | The way to build, test or lint changes
 [skills/sparkle/](skills/sparkle)         | A language feature, its syntax or a limit changes, from the user's side
+[editors/vscode/](editors/vscode)        | A keyword is added, or a word's meaning depends on a new position
 [HANDOFF.md](HANDOFF.md)                 | A piece of work ends: rewrite it, do not append
 [.claude/](.claude)                      | The way work is delegated, or a review yields a lesson for `implementer.md`
 

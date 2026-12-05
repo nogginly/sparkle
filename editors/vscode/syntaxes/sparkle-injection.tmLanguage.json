@@ -1,0 +1,130 @@
+{
+  "scopeName": "sparkle.injection",
+  "injectionSelector": "L:source.sparkle -comment -string -constant.other.symbol",
+  "patterns": [
+    {
+      "include": "#declaration"
+    },
+    {
+      "include": "#handler"
+    },
+    {
+      "include": "#post"
+    },
+    {
+      "include": "#method-capability"
+    },
+    {
+      "include": "#viewpoint"
+    },
+    {
+      "include": "#recover"
+    },
+    {
+      "include": "#type-capability"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#old"
+    }
+  ],
+  "repository": {
+    "declaration": {
+      "match": "^\\s*(actor|primitive|trait|interface|class|struct)\\s+(?:(iso|trn|ref|val|box|tag)\\s+)?([A-Z][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.class.sparkle"
+        },
+        "2": {
+          "name": "storage.modifier.capability.sparkle"
+        },
+        "3": {
+          "name": "entity.name.type.class.sparkle"
+        }
+      }
+    },
+    "handler": {
+      "match": "^\\s*(?:(abstract)\\s+)?(on)\\s+([a-z_][A-Za-z0-9_]*[?!]?)",
+      "captures": {
+        "1": {
+          "name": "keyword.other.abstract.sparkle"
+        },
+        "2": {
+          "name": "keyword.control.def.sparkle"
+        },
+        "3": {
+          "name": "entity.name.function.handler.sparkle"
+        }
+      }
+    },
+    "post": {
+      "match": "(<~)\\s*([a-z_][A-Za-z0-9_]*[?!]?)?",
+      "captures": {
+        "1": {
+          "name": "keyword.operator.message.sparkle"
+        },
+        "2": {
+          "name": "entity.name.function.handler.sparkle"
+        }
+      }
+    },
+    "method-capability": {
+      "match": "\\b(def)\\s+(iso|trn|ref|val|box|tag)\\b",
+      "captures": {
+        "1": {
+          "name": "keyword.control.def.sparkle"
+        },
+        "2": {
+          "name": "storage.modifier.capability.sparkle"
+        }
+      }
+    },
+    "viewpoint": {
+      "match": "\\b(this)(->)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.capability.sparkle"
+        },
+        "2": {
+          "name": "keyword.operator.viewpoint.sparkle"
+        }
+      }
+    },
+    "recover": {
+      "match": "\\b(recover)\\b(?:\\s+(iso|trn|ref|val|box|tag)\\b)?",
+      "captures": {
+        "1": {
+          "name": "keyword.control.recover.sparkle"
+        },
+        "2": {
+          "name": "storage.modifier.capability.sparkle"
+        }
+      }
+    },
+    "type-capability": {
+      "comment": "A capability before a type (val Array(UInt8)), after a type parameter's colon (A : val), or ephemeral (iso^).",
+      "match": "\\b(iso|trn|ref|val|box|tag)(\\^|!)?(?=\\s+[A-Z(]|(?<=\\^|!))|(?<=:\\s)(iso|trn|ref|val|box|tag)\\b(?!\\s*[=(.,])",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.capability.sparkle"
+        },
+        "2": {
+          "name": "keyword.operator.ephemeral.sparkle"
+        },
+        "3": {
+          "name": "storage.modifier.capability.sparkle"
+        }
+      }
+    },
+    "keyword": {
+      "match": "\\b(consume|expects|guarantees|maintains)\\b",
+      "name": "keyword.other.sparkle"
+    },
+    "old": {
+      "match": "\\b(old)(?=\\()",
+      "name": "support.function.contract.sparkle"
+    }
+  }
+}

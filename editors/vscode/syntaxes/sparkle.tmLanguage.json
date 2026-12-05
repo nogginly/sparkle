@@ -1,0 +1,5 @@
+{
+  "name": "Sparkle",
+  "scopeName": "source.sparkle",
+  "patterns": [{ "include": "source.crystal" }]
+}
