@@ -80,7 +80,7 @@ Command                          | Description
 ├── lib/pony/             Pony's packages/ and lib/<arch>/ (runtime), from .tools/ponyc
 ├── share/sparkle/stdlib/ the Sparkle library, once the repository has one
 ├── share/sparkle/skills/ the language skill and reference, for coding agents
-├── share/sparkle/editors/vscode/ syntax highlighting; install prints the link to make
+├── share/sparkle/editors/vscode/ syntax highlighting; install says how to load it
 └── .sparkle-install      marker, with the Sparkle and Pony versions
 ```
 

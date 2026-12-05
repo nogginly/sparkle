@@ -58,9 +58,8 @@ case $action in
     echo "add it to your PATH, for example in ~/.profile:"
     echo "  export PATH=\"$prefix/bin:\$PATH\""
     echo "the language skill for coding agents is in $prefix/share/sparkle/skills/sparkle"
-    echo "for syntax highlighting, link the editor extension (VSCodium, then VS Code):"
-    echo "  ln -s $prefix/share/sparkle/editors/vscode ~/.vscode-oss/extensions/sparkle-lang"
-    echo "  ln -s $prefix/share/sparkle/editors/vscode ~/.vscode/extensions/sparkle-lang"
+    echo "for syntax highlighting in VSCodium or VS Code, run 'Developer: Install Extension from Location...'"
+    echo "in each profile, and choose $prefix/share/sparkle/editors/vscode"
     ;;
   *)
     echo "usage: $0 install PREFIX PONY_HOME | uninstall PREFIX" >&2
