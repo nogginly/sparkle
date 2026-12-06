@@ -205,13 +205,7 @@ module Sparkle
         elsif t.kw?("maintains")
           error("`maintains` must come before the fields and methods of #{kw.text} #{name}", t) unless decl.fields.empty? && decl.methods.empty?
           decl.maintains.concat(parse_clause)
-        elsif t.kind.inst_var?
-          decl.fields << parse_field
-        elsif t.kind.const? && peek.op?("=")
-          error("write a constant's name in capitals, as Crystal does: `#{t.text.upcase}`", t) unless Rules.constant_name?(t.text)
-          advance
-          advance
-          decl.constants << Constant.new(t.line, t.col, t.text, parse_expr)
+        elsif parse_data_member(decl)
         elsif t.kw?("be")
           error("`be` is written `on` in Sparkle", t)
         elsif t.kw?("def") || t.kw?("on") || t.kw?("abstract")
@@ -248,6 +242,68 @@ module Sparkle
       type = parse_type
       init = accept_op("=") ? parse_expr : nil
       Field.new(t.line, t.col, t.text, type, init)
+    end
+
+    # A field, accessor or constant at the current token, added to `decl`;
+    # false when the token starts none of them.
+    private def parse_data_member(decl : TypeDecl) : Bool
+      t = tok
+      if t.kind.inst_var?
+        decl.fields << parse_field
+      elsif t.kind.ident? && ACCESSORS.includes?(t.text) && peek.kind.ident?
+        parse_accessors(decl)
+      elsif t.kind.const? && peek.op?("=")
+        error("write a constant's name in capitals, as Crystal does: `#{t.text.upcase}`", t) unless Rules.constant_name?(t.text)
+        advance
+        advance
+        decl.constants << Constant.new(t.line, t.col, t.text, parse_expr)
+      else
+        return false
+      end
+      true
+    end
+
+    ACCESSORS = {"getter", "getter?", "setter", "property", "property?"}
+
+    # `getter a : T, b : U = v` and the like: a field for each typed name and
+    # the methods the word asks for, added to `decl`.
+    private def parse_accessors(decl : TypeDecl) : Nil
+      t = advance
+      word = t.text
+      error("a #{decl.kind} val cannot change its fields, so it has no setters; write `getter`", t) if decl.cap == "val" && !word.starts_with?("getter")
+      loop do
+        n = expect_kind(Kind::Ident, "a field name")
+        error("an accessor's name cannot end in `?` or `!`; write `getter? #{n.text.rchop}`", n) if n.text.ends_with?('?') || n.text.ends_with?('!')
+        type = if accept_op(":")
+                 declared = parse_type
+                 init = accept_op("=") ? parse_expr : nil
+                 error("@#{n.text} is already declared", n) if decl.fields.any? { |field| field.name == n.text }
+                 decl.fields << Field.new(n.line, n.col, n.text, declared, init)
+                 declared
+               else
+                 decl.fields.find { |field| field.name == n.text }.try(&.type) ||
+                   error("`#{word} #{n.text}` needs a type, `#{word} #{n.text} : Type`, or a field @#{n.text} declared above it", n)
+               end
+        decl.methods.concat(accessor_methods(word, n, type))
+        break unless accept_op(",")
+        skip_nl
+      end
+    end
+
+    private def accessor_methods(word : String, n : Token, type : TypeNode) : Array(Method)
+      methods = [] of Method
+      unless word == "setter"
+        name = word.ends_with?('?') ? "#{n.text}?" : n.text
+        ret = ArrowType.new(n.line, n.col, NamedType.new(n.line, n.col, "this"), type)
+        body = [IVarRef.new(n.line, n.col, n.text)] of Expr
+        methods << Method.new(n.line, n.col, "def", nil, false, name, [] of Param, ret, body, n.line, n.col)
+      end
+      unless word.starts_with?("getter")
+        param = Param.new(n.line, n.col, "value", type, nil)
+        body = [Assign.new(n.line, n.col, IVarRef.new(n.line, n.col, n.text), Ident.new(n.line, n.col, "value"), nil)] of Expr
+        methods << Method.new(n.line, n.col, "def", nil, false, "#{n.text}=", [param], nil, body, n.line, n.col)
+      end
+      methods
     end
 
     private def cap_follows? : Bool

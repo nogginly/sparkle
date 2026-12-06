@@ -61,9 +61,54 @@ end
 ```
 
 - A field is `@name : Type`, with an optional default. The type is required.
-- Fields are private to the type. Reach one from outside through a method; `def count` may share a name with `@count`.
+- Fields are private to the type. Reach one from outside through a method, or declare it with `getter` or `property` (see below); `def count` may share a name with `@count`.
 - A constructor must set every field that has no default.
 - `o.@x` reads field `x` of another object of the same type, and never calls a method.
+
+## Accessors
+
+`getter`, `setter` and `property` declare a field and the methods that read or write it.
+
+```crystal
+class Node
+  getter name : String
+  property count : Int32 = 0
+  property? open : Bool = false
+
+  def self.new(name : String)
+    @name = name
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    n = Node.new("root")
+    n.count += 2
+    n.open = true
+    env.out <~ print("#{n.name} #{n.count} #{n.open?}")
+  end
+end
+```
+
+```text
+root 2 true
+```
+
+| Write | You get |
+|---|---|
+| `getter name : String` | `@name : String` and `def name : this->String` |
+| `getter? done : Bool` | `@done : Bool` and `def done? : this->Bool` |
+| `setter name : String` | `@name : String` and `def name=(value : String)` |
+| `property name : String` | both of the above |
+| `property? done : Bool` | `done?` and `done=` |
+| `getter x : Int32, y : Int32` | one of each per name |
+| `getter name` | the accessor alone, for a field `@name : T` declared above it |
+
+- A default works as for a field: `property count : Int32 = 0`.
+- A getter returns `this->T`, so it also works for a field that holds a `ref` object, in a `def` without `ref`.
+- `setter` and `property` are an error in a `class val`.
+- `getter!` and `property!` are not supported. Write the method.
+- Outside a type's body, `getter` is an ordinary name.
 
 ## Constants
 

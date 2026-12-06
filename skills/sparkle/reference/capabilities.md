@@ -211,6 +211,8 @@ An accessor returns a field as `box`, since a `def` without `ref` sees its field
 a `def` without `ref` sees its fields as `box`, read-only: to return one, give the caller the same access as it has to the object, `def following : this->Node?`
 ```
 
+`getter following : Node?` declares the field and writes this accessor for you; see [classes](classes.md).
+
 | Message says | Usually means |
 |---|---|
 | `ref Foo is not a subtype of val^ Foo` | A `ref` object is going where a `val` is needed. Build it in `recover val`, or give the class `val`. |

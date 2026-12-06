@@ -7,7 +7,7 @@ Sparkle reads like Crystal, but it has no type inference across methods and no m
 | `x = 0` is `Int32`, and mixes with other integers | `x = 0` is `Int32`, and mixes with nothing. Convert with `.u64`, `.usize`; or write `x : USize = 0` |
 | `def foo(x)` infers its types | Every parameter has a type: `def foo(x : String)` |
 | `def initialize(x)` and `Foo.new(x)` | `def self.new(x : T)` and `Foo.new(x)` |
-| `getter name`, `property name`, `record` | Write the method: `def name : String … end`, whose body is `@name` |
+| `getter name : T`, `setter`, `property`, and the `?` forms | Supported inside a type's body; the type is required unless the field is declared above. `getter!` and `property!` are not: write the method. `record` and other macros are not supported |
 | `def x = expr`, Ruby's endless method | Not accepted: the body goes on its own lines, then `end` |
 | `yield` and `&block` | `yield` works in your own methods, which are inlined at each call; `&block` does not exist. On Pony's types, `each`, `each_with_index` and `times` are loops, and other blocks are lambdas |
 | `puts x`, `foo 1, 2` | Parentheses are required when there are arguments. Print with `env.out.print(s)` |
