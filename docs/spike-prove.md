@@ -117,6 +117,37 @@ Each step ends with specs, and the spike's code stays on its branch until the fi
 5. **Calls in a class cost precision.** A call on another object may change a class's fields through an alias, so the prover forgets them; a check after it can fail with no named values to show. An actor's fields change only through its own methods, so an actor keeps them. Capabilities could narrow this for classes: a call that cannot reach `self` as `ref` cannot change it.
 6. **Branches and loops cover most of the rest.** Every "not covered" in the three programs is an `if`, a `while`, an inlined loop or a block. Step 3 is where the coverage comes from.
 
+### Step 3: branches and early `return`
+
+The walk follows `if`, `unless`, the ternary, `case` and `return`; a `raise` ends its path.
+
+```mermaid
+flowchart TD
+    C["if a < 255"] --> Y["then arm<br/>assumes a < 255"]
+    C --> N["else arm<br/>assumes not (a < 255)"]
+    Y --> J{{"both arms live?"}}
+    N --> J
+    J -- yes --> M["join: each arm's facts under its guard;<br/>a field takes (ite guard then else)"]
+    J -- "one ended" --> K["keep the live arm,<br/>assume its guard"]
+    style C stroke:#1565c0,stroke-width:3px
+    style M stroke:#2e7d32,stroke-width:3px
+```
+
+1. **An arm is walked under its guard**, so `a + 1` in `if a < 255` is proved for a `UInt8`.
+2. **After the branch**, what each arm learned holds under that arm's guard, and a field each arm set takes the value its guard selects.
+3. **An arm that returns or raises** ends its path. A `return` proves the `guarantees` and `maintains` there, reported with "(return at L:C)". After the branch, the walk assumes that path was not taken, so `raise if a < 1` lets `a - 1` be proved.
+4. **A `case`** guards each `when` with its patterns where they compare the subject with a literal, and with an unknown flag otherwise, such as a type pattern. Earlier `when`s are negated, and so is every `when` for the `else`.
+
+| Program | Proved | Counterexample | Not covered | Step 1 |
+|---|---|---|---|---|
+| `examples/contracts` | 7 | 1 | 6 | 7 · 1 · 6 |
+| `bench/savina/bank_transaction` | 5 | 6 | 3 | 5 · 6 · 4 |
+| `bench/savina/bounded_buffer` | 1 | 13 | 10 | 0 · 8 · 11 |
+
+1. **Coverage moved less than step 1 predicted.** Branches were rarely the last obstacle. Behind each one sat a loop, a block (`each`) or an inlined `shift?`, and those stop the walk just as before. The buffer's `produce` is now walked to the end: its `% 1_000` is proved, and its hash's `*` and `+` overflow, as they can.
+2. **`if x = @a.shift?` is a loop.** `shift?` is inlined from a yielding method, so the walk meets a loop it cannot see in the source. The report names the line and says "in an inlined method", since the inlined copy's column means nothing to a reader. Step 5, which models `shift?` as a size that goes down by one, lifts this.
+3. **The counters remain the bulk.** Of the buffer's 13 counterexamples, 6 are a counter or a sum at the type's maximum.
+
 ## Decisions
 
 1. **Integers** are mathematical integers with range facts.

@@ -36,6 +36,14 @@ module Sparkle
     class Untranslatable < Exception
     end
 
+    # The path being walked has ended, at a `return` or `raise`.
+    class PathEnd < Exception
+    end
+
+    # A branch's walk: the variables at its end, the facts it added, and
+    # its value; nil when every path through it ended.
+    private record Arm, vars : Hash(String, Term), facts : Array(String), value : Term?
+
     private record Term, text : String, int : Bool
 
     @file = ""
@@ -49,6 +57,8 @@ module Sparkle
     @counter = 0
     @clause = false
     @result : Term? = nil
+    @method : Method? = nil
+    @label = ""
 
     def initialize(@files : Array(String), @programs : Array(Program), @root : Array(Int32))
     end
@@ -85,6 +95,8 @@ module Sparkle
     private def method(decl : TypeDecl, m : Method) : Nil
       reset
       label = "#{decl.name}.#{m.name}"
+      @method = m
+      @label = label
       m.params.each { |param| input(param.name, param.name, param.type) }
       fields = decl.fields
       if m.self_recv
@@ -100,19 +112,36 @@ module Sparkle
       @entry = @vars.dup
       body = m.body || return
       begin
-        body.each_with_index do |stmt, i|
-          if i == body.size - 1 && m.ret
-            @result = value(stmt)
-          else
-            statement(stmt)
-          end
-        end
+        result = block(body, !m.ret.nil?)
+        finish(result, nil)
+      rescue PathEnd
       rescue e : Uncovered
         uncovered(e.node, "#{e.message}; the rest of #{label} is not checked")
-        return
       end
-      m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}") }
-      decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{label}") } if maintained?(m)
+    end
+
+    # The `guarantees` and `maintains` the method must establish where a
+    # path ends with `result`; `at` names an early `return`.
+    private def finish(result : Term?, at : Return?) : Nil
+      m = @method || return
+      decl = @decl || return
+      @result = result
+      where = at ? " (return at #{at.line}:#{at.col})" : ""
+      m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}#{where}") }
+      decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}") } if maintained?(m)
+    end
+
+    # Walks a list of statements; the last one's value when `value` is set.
+    private def block(list : Array(Expr), value : Bool) : Term?
+      result = nil
+      list.each_with_index do |stmt, i|
+        if value && i == list.size - 1
+          result = value(stmt)
+        else
+          statement(stmt)
+        end
+      end
+      result
     end
 
     private def reset : Nil
@@ -185,12 +214,20 @@ module Sparkle
     # would have stopped otherwise.
     private def obligation(at : Node, what : String, claim : String) : Nil
       query = Smt::Query.new(@decls.dup, @facts.dup, claim, @inputs.keys)
-      @obligations << Obligation.new(@file, at.line, at.col, what, query, @inputs.dup)
+      col, inlined = column(at)
+      @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup)
       @facts << claim
     end
 
     private def uncovered(at : Node, reason : String) : Nil
-      @obligations << Obligation.new(@file, at.line, at.col, "not covered", nil, {} of String => String, reason)
+      col, inlined = column(at)
+      @obligations << Obligation.new(@file, at.line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"))
+    end
+
+    # A node's column, or column 1 and a note for a node copied in by
+    # inlining a yielding method, whose column is synthetic.
+    private def column(at : Node) : {Int32, String}
+      at.col < Inliner::SYNTHETIC_COLUMN ? {at.col, ""} : {1, " in an inlined method"}
     end
 
     private def statement(e : Expr) : Nil
@@ -225,13 +262,122 @@ module Sparkle
     # unknown value, after the checks inside it.
     private def other(e : Expr) : Term
       case e
-      when If, Case, While, Ternary, Begin, RunOnce then raise Uncovered.new(e, "a branch or loop")
-      when Return, Break, Next, Raise, Yield        then raise Uncovered.new(e, "a jump")
-      when Lambda                                   then raise Uncovered.new(e, "a block")
+      when If                    then return if_(e)
+      when Ternary               then return ternary(e)
+      when Case                  then return case_(e)
+      when Return                then return return_(e)
+      when Raise                 then raise PathEnd.new
+      when While, Begin, RunOnce then raise Uncovered.new(e, "a loop")
+      when Break, Next, Yield    then raise Uncovered.new(e, "a jump")
+      when Lambda                then raise Uncovered.new(e, "a block")
       end
       raise Untranslatable.new if @clause
       Walk.map_children(e) { |child| value(child); child }
       unknown(e)
+    end
+
+    private def if_(e : If) : Term
+      raise Untranslatable.new if @clause
+      cond = bool(value(e.cond))
+      cond = "(not #{cond})" if e.negate
+      yes = arm(cond) { block(e.then_, true) }
+      no = arm("(not #{cond})") { (list = e.else_) ? block(list, true) : nil }
+      merge(cond, yes, no)
+    end
+
+    private def ternary(e : Ternary) : Term
+      raise Untranslatable.new if @clause
+      cond = bool(value(e.cond))
+      merge(cond, arm(cond) { value(e.then_) }, arm("(not #{cond})") { value(e.else_) })
+    end
+
+    # A `case`: each `when` is a branch, guarded by its patterns where they
+    # compare the subject with a literal, and by an unknown flag otherwise.
+    private def case_(e : Case) : Term
+      raise Untranslatable.new if @clause
+      subject = value(e.subject)
+      arms = [] of {String, Arm?}
+      taken = [] of String
+      e.whens.each do |branch|
+        guards = branch.patterns.map { |pattern| pattern_guard(subject, pattern) }
+        guard = guards.size == 1 ? guards[0] : "(or #{guards.join(' ')})"
+        if (extra = branch.guard) && !branch.patterns.empty?
+          guard = "(and #{guard} #{bool(value(extra))})"
+        end
+        guard = "(and #{guard} #{taken.map { |earlier| "(not #{earlier})" }.join(' ')})" unless taken.empty?
+        arms << {guard, arm(guard) { block(branch.body, true) }}
+        taken << guard
+      end
+      rest = taken.empty? ? "true" : "(and #{taken.map { |earlier| "(not #{earlier})" }.join(' ')})"
+      arms << {rest, arm(rest) { (list = e.else_) ? block(list, true) : nil }}
+      merge_all(arms)
+    end
+
+    private def pattern_guard(subject : Term, pattern : Expr) : String
+      case pattern
+      when TypePattern
+        @vars[pattern.name] = subject
+      when IntLit, BoolLit
+        literal = value(pattern)
+        return "(= #{subject.text} #{literal.text})" if literal.int == subject.int
+      end
+      bool(fresh("match", type: NamedType.new(0, 0, "Bool")))
+    end
+
+    # Walks one branch under `guard`, keeping what it changes apart.
+    private def arm(guard : String, & : -> Term?) : Arm?
+      vars, facts = @vars.dup, @facts.dup
+      @facts << guard
+      begin
+        result = yield
+        Arm.new(@vars, @facts[(facts.size + 1)..], result)
+      rescue PathEnd
+        nil
+      ensure
+        @vars, @facts = vars, facts
+      end
+    end
+
+    private def merge(cond : String, yes : Arm?, no : Arm?) : Term
+      merge_all([{cond, yes}, {"(not #{cond})", no}])
+    end
+
+    # Joins branches: the facts each added hold under its guard, and a
+    # variable takes each branch's value under its guard. A branch whose
+    # every path ended adds the negation of its guard instead.
+    private def merge_all(arms : Array({String, Arm?})) : Term
+      live = arms.compact_map { |guard, a| a ? {guard, a} : nil }
+      raise PathEnd.new if live.empty?
+      arms.each { |guard, a| @facts << "(not #{guard})" unless a }
+      if live.size == 1
+        guard, only = live[0]
+        @facts << guard
+        @facts.concat(only.facts)
+        @vars = only.vars
+        return only.value || fresh("value")
+      end
+      live.each { |guard, a| a.facts.each { |fact| @facts << "(=> #{guard} #{fact})" } }
+      names = live.map { |_, a| a.vars.keys.to_set }.reduce { |x, y| x & y }
+      @vars = names.to_h { |name| {name, choose(live.map { |guard, a| {guard, a.vars[name]} })} }
+      values = live.map { |guard, a| {guard, a.value} }
+      known = values.compact_map { |guard, v| v ? {guard, v} : nil }
+      known.size == values.size ? choose(known) : fresh("value")
+    end
+
+    # The value that each guard selects: `(ite g1 v1 (ite g2 v2 … vn))`.
+    private def choose(options : Array({String, Term})) : Term
+      first = options[0][1]
+      return first if options.all? { |_, term| term.text == first.text }
+      return fresh("value") unless options.all? { |_, term| term.int == first.int }
+      text = options[0...-1].reverse.reduce(options.last[1].text) { |rest, (guard, t)| "(ite #{guard} #{t.text} #{rest})" }
+      Term.new(text, first.int)
+    end
+
+    private def return_(e : Return) : Term
+      raise Untranslatable.new if @clause
+      result = (v = e.value) ? value(v) : nil
+      finish(result, e)
+      raise PathEnd.new
     end
 
     private def unknown(e : Expr) : Term

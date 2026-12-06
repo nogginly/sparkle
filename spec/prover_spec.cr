@@ -149,11 +149,11 @@ describe "sparkle prove" do
     code.should eq 1
   end
 
-  it "does not cover a branch, and exits 0 when nothing fails" do
+  it "does not cover a loop, and exits 0 when nothing fails" do
     code, lines = prove(<<-SPK)
       class C
         def m(a : Int32) : Bool
-          if a > 1
+          while a > 1
             return true
           end
           false
@@ -161,10 +161,136 @@ describe "sparkle prove" do
       end
       SPK
     lines.should eq [
-      "p.spk:3:5: not covered: a branch or loop; the rest of C.m is not checked",
+      "p.spk:3:5: not covered: a loop; the rest of C.m is not checked",
       "0 proved, 0 counterexample, 0 unknown, 1 not covered, 0 wrapping",
     ]
     code.should eq 0
+  end
+
+  it "proves each branch of an if under its condition" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(a : UInt8) : UInt8
+          if a < 255
+            a + 1
+          else
+            a - 1
+          end
+        end
+
+        def n(a : UInt8) : UInt8
+          unless a == 0
+            a - 1
+          else
+            a + 1
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:7: overflow: proved",
+      "p.spk:6:7: overflow: proved",
+      "p.spk:12:7: overflow: proved",
+      "p.spk:14:7: overflow: proved",
+      "4 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
+  it "joins the branches' values and fields after an if" do
+    _, lines = prove(<<-SPK)
+      class C
+        @x : Int32 = 0
+
+        def ref m(a : Int32) : Int32
+          guarantees result >= 0, @x <= 10
+          if a > 10
+            @x = 10
+          else
+            @x = 0
+          end
+          b = a > 0 ? a : 0
+          b
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:5:16: guarantees result >= 0: proved",
+      "p.spk:5:29: guarantees @x <= 10: proved",
+      "2 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
+  it "proves guarantees at each early return" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(a : Int32) : Int32
+          guarantees result > 0
+          return 1 if a < 1
+          return 2 unless a < 100
+          a
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:16: guarantees result > 0 (return at 4:5): proved",
+      "p.spk:3:16: guarantees result > 0 (return at 5:5): proved",
+      "p.spk:3:16: guarantees result > 0: proved",
+      "3 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
+  it "assumes what a path that raises does not reach" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m!(a : Int32) : Int32
+          raise if a < 1
+          a - 1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:5: overflow: proved",
+      "1 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
+  it "takes a case's when under its pattern and the else under none" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(a : Int8) : Int8
+          case a
+          when -128 then 0
+          when 127 then a - 1
+          else a + 1
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:5:19: overflow: proved",
+      "p.spk:6:10: overflow: proved",
+      "2 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
+  it "ends the walk when every branch returns" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(a : Int32) : Int32
+          guarantees result != 0
+          if a > 0
+            return a
+          else
+            return 1
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:16: guarantees result != 0 (return at 5:7): proved",
+      "p.spk:3:16: guarantees result != 0 (return at 7:7): proved",
+      "2 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
   end
 
   it "does not cover a clause that calls a method" do
