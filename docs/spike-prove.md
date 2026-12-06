@@ -98,6 +98,24 @@ The last two are the interesting results: they show where per-method proof stops
 
 Each step ends with specs, and the spike's code stays on its branch until the findings are read.
 
+## Findings so far
+
+### Step 1: straight-line methods
+
+`sparkle prove` exists, and walks each method until a branch, loop, jump or block.
+
+| Program | Proved | Counterexample | Not covered |
+|---|---|---|---|
+| `examples/contracts` | 7 | 1 | 6 |
+| `bench/savina/bank_transaction` | 5 | 6 | 4 |
+| `bench/savina/bounded_buffer` | 0 | 8 | 11 |
+
+1. **The predictions held.** `Account.deposit`'s `@balance += amount` fails at `@balance = 9223372036854775807, amount = 1`; `withdraw`, with `amount <= @balance`, is proved, as are its `guarantees`. The bounded buffer's `@promised -= 1` fails at `@promised = 0`, in `data` and in `exhausted`: the protocol keeps it positive, and one handler's proof cannot see the protocol.
+2. **A gap the tests never hit.** The bank's `Account.new` breaks `maintains @balance >= 0` when given a negative balance: it has no `expects balance >= 0`. The runtime check would catch it, but only on the run that passes one.
+3. **Counters are noise.** `@completed += 1` on a `USize` fails at `USize::MAX`. True for one method alone, unreachable in practice: it would take 2⁶⁴ messages. Most of the buffer's counterexamples are these. A bound in `maintains` would prove them, at the cost of writing it; or the report could group them.
+4. **Wrapped inputs.** The bank's `transactions.i64 * 1_000` overflows for a large `transactions`, which comes from the command line through a wrapping `.i64`. A real finding: `to_i64` would have stopped at the conversion instead.
+5. **Branches and loops cover most of the rest.** Every "not covered" in the three programs is an `if`, a `while`, an inlined loop or a block. Step 3 is where the coverage comes from.
+
 ## Decisions
 
 1. **Integers** are mathematical integers with range facts.
