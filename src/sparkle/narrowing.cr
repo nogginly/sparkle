@@ -408,6 +408,24 @@ module Sparkle
       e
     end
 
+    # `x.to_u8` and the other conversions, marked with the type of `x` once a
+    # round gives it, when it is a number (spec, *Checked arithmetic*).
+    private def conversion(e : Call, recv : Expr) : Expr
+      e.recv = expr(recv)
+      return e if e.converts
+      printed = case recv
+                when IntLit   then recv.suffix || "I32"
+                when FloatLit then recv.suffix || "F64"
+                else               type_of(recv)
+                end
+      return e unless printed && (INTEGER.matches?(printed) || FLOAT.matches?(printed))
+      e.converts = PonyType.parse(printed)
+      @decided = true
+      e
+    end
+
+    FLOAT = /\AF(?:32|64)\b/
+
     INTEGER = /\A[IU](?:8|16|32|64|128|Size|Long)\b/
 
     # `a << b`: a shift when `a` is an integer, by its type from a round, and
@@ -468,6 +486,7 @@ module Sparkle
     # otherwise.
     private def call(e : Call) : Expr
       recv = e.recv
+      return conversion(e, recv) if recv && Rules::CONVERSIONS.has_key?(e.name) && e.args.empty? && e.named.empty? && !e.block
       if recv && e.name == "try" && e.args.size <= 1 && (e.block || e.args[0]?.is_a?(AmpMethod))
         type = optional(recv) || return children(e)
         name, body = try_body(e)

@@ -151,6 +151,11 @@ describe "end to end" do
       "unary minus of the Int32 minimum" => {"m : Int32 = -2147483647 - 1", "k = -m", 9, "arithmetic overflow"},
       "division by a zero variable"      => {"d : Int32 = 0", "q = 10 / d", 9, "division by zero"},
       "remainder by a zero variable"     => {"d : Int32 = 0", "r = 10 % d", 9, "division by zero"},
+      "Int32 300 to UInt8"               => {"x : Int32 = 300", "y = x.to_u8", 9, "arithmetic overflow"},
+      "Int32 -1 to UInt64"               => {"x : Int32 = -1", "y = x.to_u64", 9, "arithmetic overflow"},
+      "the UInt64 maximum to Int64"      => {"x : UInt64 = 18446744073709551615", "y = x.to_i64", 9, "arithmetic overflow"},
+      "Float64 1e20 to Int32"            => {"x = 1e20", "y = x.to_i32", 9, "arithmetic overflow"},
+      "NaN to Int32"                     => {"x = 0.0 / 0.0", "y = x.to_i", 9, "arithmetic overflow"},
     }.each do |name, (setup, statement, col, message)|
       it "stops on #{name}, naming the operation's place" do
         source = "actor Main\n  def self.new(env : Env)\n    #{setup}\n    #{statement}\n  end\nend\n"
@@ -158,6 +163,13 @@ describe "end to end" do
         code.should eq 1
         err.should eq "main.spk:4:#{col}: #{message}\n"
       end
+    end
+
+    it "keeps the arithmetic checks in a release build" do
+      source = "actor Main\n  def self.new(env : Env)\n    n : Int32 = 2147483647\n    m = n + 1\n  end\nend\n"
+      code, _, err = run_source(source, release: true)
+      code.should eq 1
+      err.should eq "main.spk:4:9: arithmetic overflow\n"
     end
 
     it "checks only expects in a release build" do

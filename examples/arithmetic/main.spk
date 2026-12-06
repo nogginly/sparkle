@@ -59,5 +59,10 @@ actor Main
 
     greeting = "ab" + "cd"
     env.out <~ print(greeting)
+
+    wide : Int32 = 200
+    real = -3.7
+    env.out <~ print("#{wide.to_u8} #{wide.to_i64} #{real.to_i32} #{300.to_i16}")
+    env.out <~ print("#{(wide + 100).u8} #{wide.to_f64 / 8.0}")
   end
 end

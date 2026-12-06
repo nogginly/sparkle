@@ -100,4 +100,14 @@ SUPPORT = <<-'PONY'
       if c._2 then _SpkContract.fail(at + ": arithmetic overflow") end
       c._1
 
+    fun convert[S: (Integer[S] val & Number), D: (Integer[D] val & Number)](x: S, at: String): D =>
+      let r = D.from[S](x)
+      if (S.from[D](r) != x) or ((x < (x - x)) != (r < (r - r))) then _SpkContract.fail(at + ": arithmetic overflow") end
+      r
+
+    fun convert_float[S: (FloatingPoint[S] val & Number), D: (Integer[D] val & Number)](x: S, at: String): D =>
+      let r = D.from[S](x)
+      if x.nan() or (S.from[D](r) != x.trunc()) then _SpkContract.fail(at + ": arithmetic overflow") end
+      r
+
   PONY

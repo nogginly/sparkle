@@ -41,7 +41,7 @@ describe Diagnostics do
     exhaustive = Diagnostics.rewrite("Error:\nmain.spk:3:5: match marked \\exhaustive\\ is not exhaustive\n")
     exhaustive.should contain "this `case` has `in` branches, so they must cover every case"
     range = "Error:\nmain.spk:4:5: argument not assignable to parameter\n    n.times do |i|\n    ^\n    Info:\n    /pony/packages/collections/range.pony:70:21: parameter type requires val^ USize\n      new till(from: A, to: A, step: A = 1) =>\n                        ^\n"
-    Diagnostics.rewrite(range).should contain "`times` and ranges count in `USize`: convert first, as in `n.usize.times`"
+    Diagnostics.rewrite(range).should contain "`times` and ranges count in `USize`: convert first, as in `n.to_usize.times`"
   end
 
   it "rewrites Info frames and types in messages" do

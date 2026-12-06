@@ -49,7 +49,7 @@ module Sparkle
           if excerpt && (missing = NO_BODY.match(m[5]))
             signature(lines[i + 1], missing[1], pony_dirs).try { |sig| out << "#{indent}    the type it includes requires it: write `#{sig}`" }
           end
-          out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.usize.times`" if m[2].ends_with?("collections/range.pony")
+          out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.to_usize.times`" if m[2].ends_with?("collections/range.pony")
         end
         i += excerpt ? 3 : 1
       end

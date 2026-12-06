@@ -24,7 +24,7 @@ What Sparkle does not do, and what to write instead.
 | Gap | Instead |
 |---|---|
 | Overflow and division by zero stop the program; there is no `OverflowError` to `rescue` | Test the operands first, or use `&+ &- &*` to wrap |
-| `x.u8` truncates where Crystal's `to_u8` raises | Compare against the range before converting |
+| A float within rounding of the largest `Int64` or `UInt64` converts without failing | Compare against the range before converting |
 
 ## Typeless translation
 

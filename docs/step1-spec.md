@@ -344,7 +344,21 @@ Integer arithmetic stops the program on overflow, as Crystal's does; Pony's own 
 - **The helpers** are generic functions of `_SpkContract`, which a package that needs them gains as it gains `fail`. Each calls Pony's `addc`, `subc`, `mulc`, `divc` or `remc`, which return the result and an overflow flag, and calls `fail` when the flag is set. Division checks for zero first, so the message says which.
 - **Stopping** prints the position and the cause to standard error and exits with status 1, as a broken contract does. It is not an error a `rescue` can catch, as Crystal's `OverflowError` is.
 - **Builds.** The checks stay in every build, `--release` too: a wrapped integer is a wrong answer, not a slow one.
-- **Not checked:** `<<` and `>>`, which drop bits as Crystal's do, and conversions such as `x.u8`, which truncate as Pony's do (see *Known semantic gaps*).
+- **Not checked:** `<<` and `>>`, which drop bits as Crystal's do.
+
+Conversions follow Crystal's names and are checked the same way; Pony's names are the wrapping form, as `&+` is for `+`.
+
+| Sparkle, on a number `x` | Pony | On failure |
+|---|---|---|
+| `x.to_u8` (also `to_i8` … `to_i128`, `to_u16` … `to_u128`, `to_isize`, `to_usize`) | `_SpkContract.convert[S, U8](x, "main.spk:4:9")` | `main.spk:4:9: arithmetic overflow`, when the value does not fit |
+| `x.to_i`, `x.to_u` | as `to_i32`, `to_u32` | as above |
+| `f.to_i32`, `f` a float | `_SpkContract.convert_float[S, I32](f, …)`: truncates toward zero | overflow when out of range, infinite or NaN |
+| `x.to_f64`, `x.to_f`, `x.to_f32` | `x.f64()`, `x.f32()` | none |
+| `x.u8`, `x.i32`, … | `x.u8()`, …: Pony's, which wrap, and saturate from a float | none |
+
+- `S` is the type of `x`, from a round as for operators; a literal is its own type, `Int32` unless a suffix says otherwise. On any other receiver, `to_u8` is an ordinary call.
+- `convert` turns `x` into the target with Pony's `from`, and fails unless turning the result back gives `x` and the sign is kept. `convert_float` fails unless the result, turned back, equals `x` truncated.
+- `to_isize` and `to_usize` are Sparkle's, for Pony's `ISize` and `USize`; Crystal has no such types.
 
 ### Literals
 
@@ -648,4 +662,4 @@ Macros (`record`, `getter!`, `property!`), methods inside an `enum`, calls with 
 - A continuation line inside parentheses may not start with an operator; end the previous line with it instead.
 - A field used as a receiver, `@items.push(next_item)`, is read after the arguments (see *Order of evaluation*), so an argument that reassigns that field changes which object the call reaches. Binding the field would break an `iso` field, which cannot be aliased.
 - `def pop` and `def pop!` both become `pop`; `def empty?` and `def is_empty` both become `is_empty`. Defining both is an error from `ponyc`.
-- A conversion between integer types, `x.u8`, truncates as Pony's does; Crystal's `to_u8` stops on a value out of range. Checked conversions are not built yet.
+- A float within rounding of the largest `Int64` or `UInt64` converts without failing: `18446744073709551616.0.to_u64` saturates to `UInt64::MAX`, which turns back into the same float.

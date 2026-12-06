@@ -133,6 +133,8 @@ module Sparkle
       ]
       CHECKED.each_value { |name, method| members << checked_fun(name, method, pos) }
       members << checked_fun("neg", "subc", pos)
+      members << conversion_fun("convert", "Integer", pos)
+      members << conversion_fun("convert_float", "FloatingPoint", pos)
       @tree.add(@tree.node(Tk::PRIMITIVE, pos, [id(Contracts::SUPPORT, pos), none, none, none, @tree.node(Tk::MEMBERS, pos, members), none, none], scope: true))
       @tree.use_ffi(ffi_decl("exit", nominal("None", pos), pos, params([{"status", nominal("I32", pos)}], pos)))
       @tree.use_ffi(ffi_decl("pony_os_stderr", @tree.nominal("Pointer", pos, [nominal("U8", pos)]), pos, none))
@@ -172,6 +174,43 @@ module Sparkle
       @tree.node(Tk::FUN, pos, [none, id(name, pos), type_params, params(list, pos), t.call, none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
     end
 
+    # `fun convert[S: (Integer[S] val & Number), D: (Integer[D] val & Number)](x: S, at: String): D`,
+    # which returns `D.from[S](x)` and calls `fail` with `at` unless turning
+    # it back gives `x` with its sign. `convert_float`, from a
+    # `FloatingPoint`, fails unless turning it back gives `x.trunc()`, and
+    # on NaN.
+    private def conversion_fun(name : String, source : String, pos : {Int32, Int32}) : Node
+      ref = ->(local : String) { reference(local, pos) }
+      paren = ->(node : Node) { @tree.node(Tk::SEQ, pos, [node]) }
+      bound = ->(param : String, kind : String) do
+        constraint = @tree.node(Tk::ISECTTYPE, pos, [@tree.nominal(kind, pos, [nominal(param, pos)], Tk::VAL), nominal("Number", pos)])
+        @tree.node(Tk::TYPEPARAM, pos, [id(param, pos), constraint, none])
+      end
+      from = ->(to : String, of : String, value : Node) do
+        method = @tree.node(Tk::QUALIFY, pos, [@tree.node(Tk::DOT, pos, [ref.call(to), id("from", pos)]), @tree.node(Tk::TYPEARGS, pos, [nominal(of, pos)])])
+        @tree.node(Tk::CALL, pos, [method, @tree.node(Tk::POSITIONALARGS, pos, [@tree.node(Tk::SEQ, pos, [value])]), none, none])
+      end
+      binary = ->(kind : Tk, left : Node, right : Node) { @tree.node(kind, pos, [left, right, none]) }
+      negative = ->(local : String) { binary.call(Tk::LT, ref.call(local), paren.call(binary.call(Tk::MINUS, ref.call(local), ref.call(local)))) }
+      type_params = @tree.node(Tk::TYPEPARAMS, pos, [bound.call("S", source), bound.call("D", "Integer")])
+      cond = if name == "convert"
+               binary.call(Tk::OR, paren.call(binary.call(Tk::NE, from.call("S", "D", ref.call("r")), ref.call("x"))), paren.call(binary.call(Tk::NE, paren.call(negative.call("x")), paren.call(negative.call("r")))))
+             else
+               nan = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [ref.call("x"), id("nan", pos)]), none, none, none])
+               trunc = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [ref.call("x"), id("trunc", pos)]), none, none, none])
+               binary.call(Tk::OR, nan, paren.call(binary.call(Tk::NE, from.call("S", "D", ref.call("r")), trunc)))
+             end
+      text = @tree.node(Tk::PLUS, pos, [ref.call("at"), @tree.named(Tk::STRING, ": arithmetic overflow", pos), none])
+      fail = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id("fail", pos)]), @tree.node(Tk::POSITIONALARGS, pos, [@tree.node(Tk::SEQ, pos, [text])]), none, none])
+      body = [
+        @tree.node(Tk::ASSIGN, pos, [@tree.node(Tk::LET, pos, [id("r", pos), none]), from.call("D", "S", ref.call("x"))]),
+        @tree.node(Tk::IF, pos, [@tree.node(Tk::SEQ, pos, [cond]), @tree.node(Tk::SEQ, pos, [fail], scope: true), none], scope: true),
+        ref.call("r"),
+      ]
+      list = params([{"x", nominal("S", pos)}, {"at", nominal("String", pos)}], pos)
+      @tree.node(Tk::FUN, pos, [none, id(name, pos), type_params, list, nominal("D", pos), none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
+    end
+
     # `_SpkContract.name[type](args…, "file:line:col")`, for a checked
     # operator at `e`.
     private def checked_call(name : String, type : TypeNode, args : Array(Node), e : Expr) : Node
@@ -185,6 +224,23 @@ module Sparkle
 
     # `left op right`, through a `_SpkContract` helper when `checked` gives
     # the integer type.
+    # `x.to_u8`, `x` of type `from`: a checked `_SpkContract.convert` to an
+    # integer, or Pony's `f64()` or `f32()` to a float.
+    private def conversion(c : Call, recv : Expr, from : TypeNode) : Node
+      target = Rules::CONVERSIONS[c.name]
+      name_at = {c.name_line, c.name_col}
+      if target.starts_with?('F')
+        return @tree.node(Tk::CALL, name_at, [@tree.node(Tk::DOT, name_at, [receiver(recv), id(target.downcase, name_at)]), none, none, none])
+      end
+      helper = from.is_a?(NamedType) && from.name.starts_with?('F') ? "convert_float" : "convert"
+      pos = at(c)
+      contract_support(pos)
+      method = @tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id(helper, pos)])
+      callee = @tree.node(Tk::QUALIFY, pos, [method, @tree.node(Tk::TYPEARGS, pos, [type(from), nominal(target, pos)])])
+      args = [expr(recv), @tree.named(Tk::STRING, "#{File.basename(@file)}:#{c.line}:#{c.col}", pos)]
+      @tree.node(Tk::CALL, pos, [callee, @tree.node(Tk::POSITIONALARGS, pos, args.map { |arg| @tree.node(Tk::SEQ, pos, [arg]) }), none, none])
+    end
+
     # An op-assignment's probe, if it has one, holds the operation.
     private def arithmetic(op : String, kind : Tk, checked : TypeNode?, left : Node, right : Node, e : Expr) : Node
       if checked && (helper = CHECKED[op]?)
@@ -1151,6 +1207,9 @@ module Sparkle
     # A call; during a type-check round, a call the inliner is probing is
     # preceded by its probe and keeps its stubbed value.
     private def call(c : Call) : Node
+      if (from = c.converts) && (recv = c.recv)
+        return conversion(c, recv, from)
+      end
       probe = @probes[{@file, c.name_line, c.name_col}]?
       return @tree.node(Tk::SEQ, at(c), [unstubbed { expr(probe) }, unprobed(c)]) if probe
       unprobed(c)

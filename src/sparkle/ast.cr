@@ -61,7 +61,7 @@ module Sparkle
   node NamedArg, Node, name : String, value : Expr
   node Lambda, Expr, params : Array(Param), body : Array(Expr), brace : Bool = false
   node AmpMethod, Expr, name : String
-  node Call, Expr, recv : Expr?, name : String, args : Array(Expr), named : Array(NamedArg), block : Lambda?, parens : Bool, name_line : Int32, name_col : Int32, post : Bool = false
+  node Call, Expr, recv : Expr?, name : String, args : Array(Expr), named : Array(NamedArg), block : Lambda?, parens : Bool, name_line : Int32, name_col : Int32, post : Bool = false, converts : TypeNode? = nil
   node FieldRead, Expr, recv : Expr, name : String
   # `bang` is `a[i]!`, which may fail; `nilable` is `a[i]?`, nil instead.
   node Index, Expr, recv : Expr, args : Array(Expr), bang : Bool, nilable : Bool = false
