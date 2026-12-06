@@ -212,9 +212,60 @@ flowchart TD
 4. **Its 13 counterexamples** are 7 counters and sums, 2 `@promised -= 1` that the protocol keeps safe, and 4 in the producer's hash, which can overflow.
 5. **Aliasing is assumed away at entry.** Two fields are taken to hold different arrays. Within a method, an alias made there is followed.
 
+### Step 6: what a proof rests on
+
+A proof that takes a method's promise on trust says so. A promise is a method's `guarantees`, or the type's `maintains` after it. A method keeps its promises when its walk reached the end and each of them is proved soundly.
+
+| Heading | Meaning |
+|---|---|
+| **proved** | nothing unproved is assumed |
+| **proved, assuming T.m** | proved, if the methods named keep their promises |
+| **unproved** | a counterexample, unknown, or not covered |
+
+```mermaid
+flowchart TD
+    A["Counter.add<br/>maintains after: proved"] -- "assumes" --> F["Counter.fill<br/>a loop: not covered"]
+    A -- "assumes maintains on entry,<br/>kept by every ref method" --> A
+    F --> V{{"fill keeps its promises?"}}
+    V -- "no: not covered" --> R["add: proved, assuming Counter.fill"]
+    V -- "yes, once its loop is proved" --> P["add: proved"]
+    style F stroke:#c62828,stroke-width:3px
+    style P stroke:#2e7d32,stroke-width:3px
+```
+
+1. **Each obligation records the promises it took on trust.** These are a callee's `guarantees` and `maintains`, and the type's `maintains` on entry, which rests on every method that must keep it.
+2. **Methods may rely on each other.** Every handler assumes `maintains` on entry and proves it on exit. That is induction, not a circle, so a group of methods that rely on each other keeps its promises unless one of them fails.
+3. **The report names the root.** If `take` relies on `fill`, which relies on `grow`, and only `grow` is not proved, `take` reads "assuming Chain.grow".
+4. **A failed check does not break a promise.** An overflow stops the program, so what comes after it is never reached. It is an unproved obligation of its own.
+5. **Strict by default.** A promise counts as assumed whether or not the proof needed it. z3 can tell which facts a proof used, through its unsat core; that would loosen this later.
+6. **Counters are grouped.** `@f += 1`, whose only counterexample is the counter at its largest value, is listed under "unbounded counters", one line each. A sum, `@sum += x`, stays apart: a large `x` overflows it at once.
+
+| Program | Proved | Proved assuming | Unproved | of which counterexample · not covered | Counters |
+|---|---|---|---|---|---|
+| `examples/contracts` | 15 | 0 | 4 | 1 · 3 | 0 |
+| `bench/savina/bank_transaction` | 0 | 6 | 8 | 6 · 2 | 2 |
+| `bench/savina/bounded_buffer` | 2 | 7 | 17 | 13 · 4 | 4 |
+
+1. **The bank's proofs all rest on `Account.new`.** Its counterexample, a negative opening balance, means `maintains @balance >= 0` can fail from the start, so nothing that assumes it is proved outright. An `expects balance >= 0` on `new` would move all six to "proved".
+2. **The buffer's rest on `Manager.release` and `Manager.start`**, a `while` loop and an `each`. A loop invariant is what moves them.
+
+## Conclusions
+
+**Can Sparkle prove that its checks cannot fail?** For code without loops, yes. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
+
+What stands between the benchmarks and a full proof, in order of what it would unlock:
+
+1. **Loops and blocks.** A `while`, and `each` or `times` once inlined. Every remaining "not covered" in the buffer is one, and so is every "assuming". A loop invariant is the next step.
+2. **Missing contracts.** `Account.new` lacks `expects balance >= 0`, and the `deposit` handlers lack a ceiling. The prover finds these and the programmer adds them; that is the point of it.
+3. **Counters.** Grouped, they are no longer noise. Proving them needs a bound in `maintains`, or a rule that a counter of 64 bits does not overflow, which is an assumption to make in the open, if at all.
+4. **Other objects' fields.** `account.withdraw(30)` expects `amount <= @balance`, a field the caller cannot see. Following fields through calls needs aliasing ruled out; Pony's capabilities could do that, as an `iso` object has one name.
+5. **Protocols between actors.** `@promised -= 1` is safe because producers only send `data` when promised. One handler's proof cannot see that.
+
 ## Decisions
 
 1. **Integers** are mathematical integers with range facts.
 2. **Loops** are not covered in the spike. A loop invariant comes in a later change, with its name settled then. It changes what the prover can prove, not how it is built: a loop's checks, and any check after it that depends on what the loop changed, wait for it.
 3. **`sparkle prove`** is a command of its own, and the only one that needs z3. `sparkle check` keeps no dependency beyond the compiler linked into `sparkle`.
 4. **No switch turns checks off.** Wrapping is chosen per operation, with `&+ &- &*` and Pony's conversions, so the unchecked code in a program can be listed for an audit. `prove` reports each wrapping operation beside its obligations; a listing in `check`, which needs no solver, can follow.
+5. **The report has three headings**: proved, proved assuming, and unproved. It is strict at first: a promise taken on trust counts whether or not the proof needed it, and can be loosened later.
+6. **Counters are grouped** under "unbounded counters", each still listed.

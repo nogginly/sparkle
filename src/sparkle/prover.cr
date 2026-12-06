@@ -10,12 +10,18 @@ module Sparkle
   # must establish becomes an `Obligation`, a query for z3.
   class Prover
     # One thing to prove at a place: `query` is nil when the prover cannot
-    # model it, and `reason` says why.
-    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil
+    # model it, and `reason` says why. `method` is where it arises; `assumed`
+    # names the methods whose promises the proof takes on trust; `promise`
+    # marks a `guarantees` or `maintains` the method gives, or a gap that
+    # leaves them unchecked; `counter` is the source of a counter, such as
+    # `@made += 1`.
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil
 
     # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
     # or `:not_covered`, with the inputs' values for a counterexample.
-    record Result, obligation : Obligation, verdict : Symbol, values : Array({String, String})
+    # `assuming` lists, for a proved obligation, the methods whose
+    # promises are not proved and on which it rests.
+    record Result, obligation : Obligation, verdict : Symbol, values : Array({String, String}), assuming : Array(String) = [] of String
 
     # A wrapping operation, `&+` or a Pony conversion, listed for an audit.
     record Wrapping, file : String, line : Int32, col : Int32, op : String
@@ -42,7 +48,7 @@ module Sparkle
 
     # A branch's walk: the variables at its end, the facts it added, and
     # its value; nil when every path through it ended.
-    private record Arm, vars : Hash(String, Term), facts : Array(String), value : Term?
+    private record Arm, vars : Hash(String, Term), facts : Array(String), value : Term?, assumed : Set(String)
 
     # A value: its SMT-LIB text, and whether it is an integer. An array
     # names the variable `#k` that holds its size, shared by every alias;
@@ -64,6 +70,9 @@ module Sparkle
     @elements = {} of String => TypeNode?
     @raises : Array(Arm)? = nil
     @depth = 0
+    @assumed = Set(String).new
+    @promising = false
+    @walked = Set(String).new
     @label = ""
 
     @path = ""
@@ -86,7 +95,11 @@ module Sparkle
         @programs[i].items.each do |item|
           next if !item.is_a?(TypeDecl) || Rules.inline_only?(item)
           @decl = item
-          item.methods.each { |method| method(item, method) if method.body }
+          item.methods.each do |method|
+            next unless method.body
+            @walked << "#{item.name}.#{method.name}"
+            method(item, method)
+          end
         end
       end
       self
@@ -96,7 +109,7 @@ module Sparkle
     def results : Array(Result)
       queries = @obligations.compact_map(&.query)
       answers = Smt.answer(queries).each
-      @obligations.map do |obligation|
+      linked = @obligations.map do |obligation|
         answer = obligation.query ? answers.next : nil
         if answer.is_a?(Smt::Answer)
           used = obligation.query.try(&.claim.scan(/[A-Za-z_]\w*/).map(&.[0]).to_set) || Set(String).new
@@ -106,6 +119,7 @@ module Sparkle
           Result.new(obligation, :not_covered, [] of {String, String})
         end
       end
+      Promises.new(linked, @walked).link
     end
 
     private def method(decl : TypeDecl, m : Method) : Nil
@@ -123,6 +137,7 @@ module Sparkle
       else
         fields.each { |field| input("@#{field.name}", "f_#{field.name}", field.type) }
         decl.maintains.each { |clause| assume(clause) }
+        @assumed.concat(maintainers(decl)) unless decl.maintains.empty?
       end
       m.expects.each { |clause| assume(clause) }
       @entry = @vars.dup
@@ -132,8 +147,16 @@ module Sparkle
         finish(result, nil)
       rescue PathEnd
       rescue e : Uncovered
+        @promising = true
         uncovered(e.node, "#{e.message}; the rest of #{label} is not checked")
+      ensure
+        @promising = false
       end
+    end
+
+    # The methods that must keep `decl`'s `maintains`.
+    private def maintainers(decl : TypeDecl) : Array(String)
+      decl.methods.select { |method| method.body && maintained?(method) }.map { |method| "#{decl.name}.#{method.name}" }
     end
 
     # The `guarantees` and `maintains` the method must establish where a
@@ -143,8 +166,11 @@ module Sparkle
       decl = @decl || return
       @result = result
       where = at ? " (return at #{at.line}:#{at.col})" : ""
+      @promising = true
       m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}#{where}") }
       decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}") } if maintained?(m)
+    ensure
+      @promising = false
     end
 
     # Walks a list of statements; the last one's value when `value` is set.
@@ -170,6 +196,7 @@ module Sparkle
       @counter = 0
       @result = nil
       @raises = nil
+      @assumed = Set(String).new
     end
 
     # Whether `maintains` must hold after `m`, as Contracts checks it.
@@ -247,13 +274,21 @@ module Sparkle
     private def obligation(at : Node, what : String, claim : String) : Nil
       query = Smt::Query.new(@decls.dup, @facts.dup, claim, @inputs.keys)
       col, inlined = column(at)
-      @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup)
+      @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what))
       @facts << claim
     end
 
     private def uncovered(at : Node, reason : String) : Nil
       col, inlined = column(at)
-      @obligations << Obligation.new(@file, at.line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"))
+      @obligations << Obligation.new(@file, at.line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"), method: @label, promise: @promising)
+    end
+
+    # `@f += 1`, or another literal: a counter, whose overflow is reported
+    # with the others.
+    private def counter(at : Node, what : String) : String?
+      return unless what == "overflow" && at.is_a?(OpAssign) && at.op == "+"
+      target, amount = at.target, at.value
+      "@#{target.name} += #{amount.text}" if target.is_a?(IVarRef) && amount.is_a?(IntLit)
     end
 
     # A node's column, or column 1 and a note for a node copied in by
@@ -366,15 +401,15 @@ module Sparkle
 
     # Walks one branch under `guard`, keeping what it changes apart.
     private def arm(guard : String, & : -> Term?) : Arm?
-      vars, facts = @vars.dup, @facts.dup
+      vars, facts, assumed = @vars.dup, @facts.dup, @assumed.dup
       @facts << guard
       begin
         result = yield
-        Arm.new(@vars, @facts[(facts.size + 1)..], result)
+        Arm.new(@vars, @facts[(facts.size + 1)..], result, @assumed)
       rescue PathEnd
         nil
       ensure
-        @vars, @facts = vars, facts
+        @vars, @facts, @assumed = vars, facts, assumed
       end
     end
 
@@ -394,9 +429,11 @@ module Sparkle
         @facts << guard
         @facts.concat(only.facts)
         @vars = only.vars
+        @assumed = only.assumed
         return only.value || fresh("value")
       end
       @facts << "(or #{live.map(&.[0]).join(' ')})"
+      @assumed = live.reduce(Set(String).new) { |all, (_, a)| all | a.assumed }
       live.each { |guard, a| a.facts.each { |fact| @facts << "(=> #{guard} #{fact})" } }
       names = live.map { |_, a| a.vars.keys.to_set }.reduce { |x, y| x & y }
       @vars = names.to_h { |name| {name, choose(live.map { |guard, a| {guard, a.vars[name]} })} }
@@ -666,10 +703,12 @@ module Sparkle
       return result if e.post
       after = scope.merge({"result" => result})
       after.merge!(fields(@vars)) if own
+      kept = own && maintained?(m)
       in_scope(after, entry, decl) do
         m.guarantees.each { |clause| assume(clause) }
-        decl.maintains.each { |clause| assume(clause) } if own && maintained?(m)
+        decl.maintains.each { |clause| assume(clause) } if kept
       end
+      @assumed << "#{decl.name}.#{m.name}" if !m.guarantees.empty? || (kept && !decl.maintains.empty?)
       result
     end
 
@@ -878,14 +917,14 @@ module Sparkle
     # walk goes on assuming `cond`.
     private def may_raise(cond : String) : Nil
       if raises = @raises
-        raises << Arm.new(@vars.dup, @facts + ["(not #{cond})"], nil)
+        raises << Arm.new(@vars.dup, @facts + ["(not #{cond})"], nil, @assumed.dup)
       end
       @facts << cond
     end
 
     private def raise_ : Term
       if raises = @raises
-        raises << Arm.new(@vars.dup, @facts.dup, nil)
+        raises << Arm.new(@vars.dup, @facts.dup, nil, @assumed.dup)
       end
       raise PathEnd.new
     end
@@ -906,7 +945,7 @@ module Sparkle
       ensure
         @raises = outer
       end
-      points = raises.map { |point| added = point.facts[base..]; {conjunction(added), Arm.new(point.vars, added, nil)} }
+      points = raises.map { |point| added = point.facts[base..]; {conjunction(added), Arm.new(point.vars, added, nil, point.assumed)} }
       rescued = points.empty? ? nil : arm("(or #{points.map(&.[0]).join(' ')})") do
         merge_all(points.map { |guard, point| {guard, point.as(Arm?)} })
         block(rescue_body, true)
@@ -924,27 +963,103 @@ module Sparkle
 
   # Prints `sparkle prove`'s report: a line per obligation and wrapping
   # operation, in source order, then the totals.
-  module ProofReport
-    LABELS = {proved: "proved", counterexample: "counterexample", unknown: "unknown", not_covered: "not covered"}
+  # Which methods keep their promises, their `guarantees` and `maintains`,
+  # and which proved obligations rest on one that is not proved.
+  class Promises
+    def initialize(@results : Array(Prover::Result), @walked : Set(String))
+      @by_method = @results.group_by(&.obligation.method).as(Hash(String, Array(Prover::Result)))
+      @sound = @results.map { |result| result.verdict == :proved }.as(Array(Bool))
+    end
 
+    # The results, with each proved one's unproved assumptions. A method
+    # keeps its promises when it was walked to the end and each of its
+    # promises is proved soundly; an obligation is sound when it is proved
+    # and every method it assumes keeps its promises. Methods that rely on
+    # each other, as `maintains` does, keep them unless one fails.
+    def link : Array(Prover::Result)
+      loop do
+        changed = false
+        @results.each_with_index do |result, i|
+          next unless @sound[i] && result.obligation.assumed.any? { |name| !keeps?(name) }
+          @sound[i] = false
+          changed = true
+        end
+        break unless changed
+      end
+      @results.map_with_index do |result, i|
+        next result if @sound[i] || result.verdict != :proved
+        result.copy_with(assuming: roots(result.obligation.assumed, Set(String).new).to_a.sort)
+      end
+    end
+
+    private def keeps?(name : String) : Bool
+      return false unless @walked.includes?(name)
+      @results.each_with_index.all? { |result, i| result.obligation.method != name || !result.obligation.promise || @sound[i] }
+    end
+
+    # The methods that break a promise themselves, rather than through
+    # what they assume.
+    private def roots(names : Set(String), seen : Set(String)) : Set(String)
+      found = Set(String).new
+      names.each do |name|
+        next if keeps?(name) || !seen.add?(name)
+        promises = (@by_method[name]? || [] of Prover::Result).select(&.obligation.promise)
+        if !@walked.includes?(name) || promises.any? { |result| result.verdict != :proved }
+          found << name
+        else
+          promises.each { |result| found.concat(roots(result.obligation.assumed, seen)) }
+        end
+      end
+      found
+    end
+  end
+
+  module ProofReport
     def self.text(results : Array(Prover::Result), wrapping : Array(Prover::Wrapping)) : String
-      lines = results.map do |result|
+      counters = results.select { |result| counter?(result) }
+      lines = (results - counters).map do |result|
         o = result.obligation
-        line = case result.verdict
-               when :not_covered    then "not covered: #{o.reason}"
-               when :counterexample then "#{o.what}: counterexample#{when_(result.values)}"
-               else                      "#{o.what}: #{LABELS[result.verdict]}"
-               end
-        {o.file, o.line, o.col, line}
+        {o.file, o.line, o.col, line(result)}
       end
       wrapping.each { |op| lines << {op.file, op.line, op.col, "wraps: #{op.op}"} }
       String.build do |io|
         lines.sort_by { |file, line, col, _| {file, line, col} }.each do |file, line, col, text|
           io << file << ':' << line << ':' << col << ": " << text << '\n'
         end
-        counts = LABELS.keys.map { |verdict| {verdict, results.count { |result| result.verdict == verdict }} }
-        io << counts.map { |verdict, count| "#{count} #{LABELS[verdict]}" }.join(", ") << ", #{wrapping.size} wrapping\n"
+        unless counters.empty?
+          io << "unbounded counters (" << counters.size << "): each overflows only after its type's largest number of steps\n"
+          counters.sort_by { |result| {result.obligation.file, result.obligation.line, result.obligation.col} }.each do |result|
+            o = result.obligation
+            io << "  " << o.file << ':' << o.line << ':' << o.col << ": " << o.counter << '\n'
+          end
+        end
+        io << totals(results) << ", #{wrapping.size} wrapping\n"
       end
+    end
+
+    # A counter whose only counterexample is the counter itself, at its
+    # largest value.
+    private def self.counter?(result : Prover::Result) : Bool
+      counter = result.obligation.counter || return false
+      result.verdict == :counterexample && result.values.size == 1 && result.values[0][0] == counter.split(' ')[0]
+    end
+
+    private def self.line(result : Prover::Result) : String
+      o = result.obligation
+      case result.verdict
+      when :not_covered    then "not covered: #{o.reason}"
+      when :counterexample then "#{o.what}: counterexample#{when_(result.values)}"
+      when :unknown        then "#{o.what}: unknown"
+      else                      "#{o.what}: proved#{result.assuming.empty? ? "" : ", assuming " + result.assuming.join(", ")}"
+      end
+    end
+
+    private def self.totals(results : Array(Prover::Result)) : String
+      count = ->(verdict : Symbol) { results.count { |result| result.verdict == verdict } }
+      proved = results.count { |result| result.verdict == :proved && result.assuming.empty? }
+      assuming = count.call(:proved) - proved
+      unproved = results.size - count.call(:proved)
+      "#{proved} proved, #{assuming} proved assuming, #{unproved} unproved (#{count.call(:counterexample)} counterexample, #{count.call(:unknown)} unknown, #{count.call(:not_covered)} not covered)"
     end
 
     private def self.when_(values : Array({String, String})) : String

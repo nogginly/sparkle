@@ -58,7 +58,7 @@ describe "sparkle prove" do
       "p.spk:8:5: overflow: counterexample, when @balance = 9223372036854775807, amount = 1",
       "p.spk:13:16: guarantees @balance == old(@balance) - amount: proved",
       "p.spk:14:5: overflow: proved",
-      "4 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "4 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
     code.should eq 1
   end
@@ -76,7 +76,7 @@ describe "sparkle prove" do
       SPK
     lines.should eq [
       "p.spk:2:13: maintains @balance >= 0 after Bad.new: counterexample, when balance = -1",
-      "0 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "0 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
     code.should eq 1
   end
@@ -106,7 +106,7 @@ describe "sparkle prove" do
       "p.spk:8:5: overflow: counterexample, when a = -2147483648, b = -1",
       "p.spk:13:5: division by zero: proved",
       "p.spk:13:5: overflow: proved",
-      "3 proved, 3 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "3 proved, 0 proved assuming, 3 unproved (3 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
     code.should eq 1
   end
@@ -127,7 +127,7 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:3:5: overflow: counterexample, when x = 256",
       "p.spk:8:5: overflow: proved",
-      "1 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "1 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
     code.should eq 1
   end
@@ -144,7 +144,7 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:3:20: division by zero: proved",
       "p.spk:3:20: overflow: counterexample, when a = -2147483648, b = -1",
-      "1 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "1 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
     code.should eq 1
   end
@@ -162,7 +162,7 @@ describe "sparkle prove" do
       SPK
     lines.should eq [
       "p.spk:3:5: not covered: a loop; the rest of C.m is not checked",
-      "0 proved, 0 counterexample, 0 unknown, 1 not covered, 0 wrapping",
+      "0 proved, 0 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
     ]
     code.should eq 0
   end
@@ -192,7 +192,7 @@ describe "sparkle prove" do
       "p.spk:6:7: overflow: proved",
       "p.spk:12:7: overflow: proved",
       "p.spk:14:7: overflow: proved",
-      "4 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "4 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -216,7 +216,7 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:5:16: guarantees result >= 0: proved",
       "p.spk:5:29: guarantees @x <= 10: proved",
-      "2 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "2 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -235,7 +235,7 @@ describe "sparkle prove" do
       "p.spk:3:16: guarantees result > 0 (return at 4:5): proved",
       "p.spk:3:16: guarantees result > 0 (return at 5:5): proved",
       "p.spk:3:16: guarantees result > 0: proved",
-      "3 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "3 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -250,7 +250,7 @@ describe "sparkle prove" do
       SPK
     lines.should eq [
       "p.spk:4:5: overflow: proved",
-      "1 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "1 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -269,7 +269,7 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:5:19: overflow: proved",
       "p.spk:6:10: overflow: proved",
-      "2 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "2 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -289,7 +289,7 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:3:16: guarantees result != 0 (return at 5:7): proved",
       "p.spk:3:16: guarantees result != 0 (return at 7:7): proved",
-      "2 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "2 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -323,7 +323,7 @@ describe "sparkle prove" do
       "p.spk:10:5: overflow: counterexample",
       "p.spk:15:9: expects a >= 0 of C.half: proved",
       "p.spk:16:5: overflow: proved",
-      "6 proved, 2 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "6 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -354,7 +354,7 @@ describe "sparkle prove" do
       "p.spk:17:11: expects size > 0 of Box.new: counterexample, when n = 0",
       "p.spk:18:5: expects n > 0 of Box.take: proved",
       "p.spk:18:5: not covered: expects n <= @size of Box.take: it uses something the prover cannot model",
-      "1 proved, 1 counterexample, 0 unknown, 1 not covered, 0 wrapping",
+      "1 proved, 0 proved assuming, 2 unproved (1 counterexample, 0 unknown, 1 not covered), 0 wrapping",
     ]
   end
 
@@ -379,7 +379,7 @@ describe "sparkle prove" do
       "p.spk:6:16: guarantees @count == n: proved",
       "p.spk:11:5: expects n < 10 of Counter.add: counterexample, when n = 10",
       "p.spk:12:5: overflow: counterexample, when @count = 255",
-      "1 proved, 2 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "1 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -406,7 +406,7 @@ describe "sparkle prove" do
       "p.spk:2:13: maintains @x >= 0 after C.m: proved",
       "p.spk:7:5: overflow: proved",
       "p.spk:12:5: maintains @x >= 0 before C.bump: counterexample, when a = -1",
-      "3 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "3 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -439,12 +439,12 @@ describe "sparkle prove" do
       end
       SPK
     lines.should eq [
-      "p.spk:2:13: maintains @items.size <= @limit after Stack.push: proved",
+      "p.spk:2:13: maintains @items.size <= @limit after Stack.push: proved, assuming Stack.add",
       "p.spk:2:13: maintains @items.size <= @limit after Stack.add: counterexample, when @items.size = 0, @limit = 0",
-      "p.spk:2:13: maintains @items.size <= @limit after Stack.pop!: proved",
-      "p.spk:9:16: guarantees size == old(size) + 1: proved",
-      "p.spk:18:16: guarantees size == old(size) - 1: proved",
-      "4 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "p.spk:2:13: maintains @items.size <= @limit after Stack.pop!: proved, assuming Stack.add",
+      "p.spk:9:16: guarantees size == old(size) + 1: proved, assuming Stack.add",
+      "p.spk:18:16: guarantees size == old(size) - 1: proved, assuming Stack.add",
+      "0 proved, 4 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -469,7 +469,7 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:2:13: maintains @items.size == @count after Queue.take: proved",
       "p.spk:9:7: overflow: proved",
-      "2 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "2 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -503,7 +503,7 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:5:16: guarantees result <= 1: counterexample, when @items.size = 2, i = 6",
       "p.spk:16:16: guarantees result <= 1: proved",
-      "1 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "1 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -521,7 +521,90 @@ describe "sparkle prove" do
       SPK
     lines.should eq [
       "p.spk:5:16: guarantees @items.size == old(@items.size) + 1: proved",
-      "1 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "1 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "proves under the assumption that a method not proved keeps its promises" do
+    _, lines = prove(<<-SPK)
+      class Counter
+        maintains @n <= 10
+
+        @n : Int32 = 0
+        @items : Array(Int32) = [] of Int32
+
+        def ref fill
+          while @items.size < 5
+            @items << 1
+            @n += 3
+          end
+        end
+
+        def ref add
+          expects @n < 10
+          @n += 1
+          fill
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @n <= 10 after Counter.add: proved, assuming Counter.fill",
+      "p.spk:8:5: not covered: a loop; the rest of Counter.fill is not checked",
+      "p.spk:16:5: overflow: proved, assuming Counter.fill",
+      "p.spk:17:5: maintains @n <= 10 before Counter.fill: proved, assuming Counter.fill",
+      "0 proved, 3 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+    ]
+  end
+
+  it "names the method that breaks a promise, not those that rely on it" do
+    _, lines = prove(<<-SPK)
+      class Chain
+        @x : Int32 = 0
+
+        def ref grow
+          guarantees @x >= 0
+          while @x < 0
+            @x = 0
+          end
+        end
+
+        def ref fill
+          guarantees @x >= 0
+          grow
+        end
+
+        def ref take : Int32
+          guarantees result >= 0
+          fill
+          @x
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:6:5: not covered: a loop; the rest of Chain.grow is not checked",
+      "p.spk:12:16: guarantees @x >= 0: proved, assuming Chain.grow",
+      "p.spk:17:16: guarantees result >= 0: proved, assuming Chain.grow",
+      "0 proved, 2 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+    ]
+  end
+
+  it "groups the counters, and keeps a sum apart" do
+    _, lines = prove(<<-SPK)
+      actor Tally
+        @count : USize = 0
+        @sum : USize = 0
+
+        on add(x : USize)
+          @count += 1
+          @sum += x
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:7:5: overflow: counterexample, when @sum = 1, x = 18446744073709551615",
+      "unbounded counters (1): each overflows only after its type's largest number of steps",
+      "  p.spk:6:5: @count += 1",
+      "0 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -540,7 +623,7 @@ describe "sparkle prove" do
       SPK
     lines.should eq [
       "p.spk:7:16: not covered: guarantees size(1) == 1: it uses something the prover cannot model",
-      "0 proved, 0 counterexample, 0 unknown, 1 not covered, 0 wrapping",
+      "0 proved, 0 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
     ]
     code.should eq 0
   end
@@ -557,7 +640,7 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:3:9: wraps: .u8",
       "p.spk:4:5: wraps: &*",
-      "0 proved, 0 counterexample, 0 unknown, 0 not covered, 2 wrapping",
+      "0 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 2 wrapping",
     ]
     code.should eq 0
   end
@@ -573,7 +656,7 @@ describe "sparkle prove" do
       SPK
     lines.should eq [
       "p.spk:4:5: overflow: proved",
-      "1 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "1 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
     code.should eq 0
   end
@@ -609,7 +692,7 @@ describe "sparkle prove" do
       "p.spk:9:5: overflow: counterexample",
       "p.spk:14:13: maintains @n < 100 after Keeper.bump: proved",
       "p.spk:21:5: overflow: proved",
-      "2 proved, 2 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+      "2 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
     code.should eq 1
   end
