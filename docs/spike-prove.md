@@ -1,0 +1,105 @@
+# Spike: proving the absence of runtime errors
+
+A plan for roadmap step 7, brought forward. The question it answers: can Sparkle prove, before a program runs, that its checks never fail, as SPARK does at its Silver level?
+
+## What "Silver" means here
+
+Every check that can stop a Sparkle program at run time becomes a proof obligation:
+
+| Check | Comes from | Obligation |
+|---|---|---|
+| Overflow, division by zero | `+ - * / %`, unary `-`, `to_u8` and friends | the result fits the type; the divisor is not zero |
+| `expects` | a method's clause | every caller establishes it |
+| `guarantees` | a method's clause | the body establishes it |
+| `maintains` | a type's clause | the constructor establishes it; each public `ref` method and handler keeps it |
+
+Each obligation ends in one of four verdicts: **proved**, **counterexample** (with the values that break it), **unknown** (the solver gave up), or **not covered** (a construct the spike cannot model yet).
+
+## How it works
+
+```mermaid
+flowchart TD
+    S["Sparkle source"] --> R["Type-check rounds<br/>(as for checked arithmetic)"]
+    R --> W["Walk each method:<br/>assume expects and maintains,<br/>follow each path"]
+    W --> O["One SMT-LIB query per obligation"]
+    O --> Z["z3"]
+    Z --> V{{"unsat?"}}
+    V -- yes --> P["proved"]
+    V -- "sat" --> C["counterexample,<br/>from z3's model"]
+    V -- "unknown" --> U["unknown"]
+    style S stroke:#1565c0,stroke-width:3px
+    style P stroke:#2e7d32,stroke-width:3px
+    style C stroke:#c62828,stroke-width:3px
+```
+
+1. **Types** come from the rounds that checked arithmetic already runs: every integer operation knows its type.
+2. **One method at a time.** A method assumes its `expects` and the type's `maintains`. A call to another method assumes that method's `guarantees`; its body is not looked at. This is how SPARK and Dafny scale.
+3. **Paths.** The walk follows each branch of an `if`, `case` and `&&`, carrying the conditions that lead there. At each check, it asks z3 whether the check can fail under those conditions.
+4. **Integers** are mathematical integers with range facts (`0 <= x <= 255` for a `UInt8`). SPARK and Why3 do this, and it keeps the solver fast; bit-vectors are exact, but slow on multiplication.
+5. **Arrays** are their `size`: a natural number that `<<` raises by one and a successful `shift?` lowers by one. Their contents are not modelled.
+6. **z3** runs as a process, reading SMT-LIB text on standard input. It installs from the system's packages or from the `z3-solver` wheel. Why3 was weighed and set aside: it needs OCaml and adds a layer the spike does not need.
+
+### An example
+
+```crystal
+on deposit(amount : Int64, from : Account, teller : Teller)
+  expects amount > 0
+  @balance += amount
+```
+
+The query for the overflow check, in outline:
+
+```lisp
+(declare-const balance Int)
+(declare-const amount Int)
+(assert (and (<= -9223372036854775808 balance) (<= balance 9223372036854775807)))
+(assert (and (<= -9223372036854775808 amount) (<= amount 9223372036854775807)))
+(assert (>= balance 0))          ; maintains
+(assert (> amount 0))            ; expects
+(assert (> (+ balance amount) 9223372036854775807))   ; the check fails
+(check-sat)                      ; sat: a counterexample
+```
+
+z3 answers `sat`, with a balance near the maximum, and the report reads:
+
+```text
+main.spk:23:5: overflow may happen: @balance += amount
+  when @balance = 9223372036854775807, amount = 1
+```
+
+That is a correct finding. The fix is the programmer's: a ceiling in `expects` or `maintains`, or a wider type.
+
+## What the spike will run on
+
+| Program | Expected |
+|---|---|
+| `examples/contracts` (a counter and a stack) | mostly proved |
+| `bench/savina/bank_transaction`, `Account` | `transfer` proved; `deposit` a counterexample, as above |
+| `bench/savina/bounded_buffer`, `Manager` | `@promised -= 1` in `data` a counterexample: it is safe only because of the protocol between actors, which one actor's proof cannot see |
+
+The last two are the interesting results: they show where per-method proof stops and where a program needs more contract to be proved.
+
+## Not in the spike
+
+- **Loops.** A `while` or `times` needs a loop invariant, which Sparkle cannot state yet. Its checks are reported as **not covered**.
+- **Messages between actors.** A message handler is proved alone; what one actor promises another is not modelled.
+- Floats, strings, generics, array contents, `yield` methods before inlining.
+- **Removing checks** that are proved. That is the payoff (nqueens pays about 35% for its checks), but it changes generated code and comes after the spike reports.
+- Gold level: proving `guarantees` that describe what a method computes, beyond the absence of errors. The machinery is the same, so `guarantees` are proved where the spike can, but the targets are not chosen for it.
+
+## Steps
+
+1. A command, `sparkle prove PATH`, that runs the rounds and prints one line per obligation.
+2. Straight-line methods: assignments, arithmetic, `expects`, `maintains`, `guarantees` with `old`.
+3. Branches and early `return`.
+4. Calls: assume the callee's `guarantees`.
+5. Arrays' `size`, `<<` and `shift?`.
+6. Run on the three targets, and write the findings into this document.
+
+Each step ends with specs, and the spike's code stays on its branch until the findings are read.
+
+## Decisions for the user
+
+1. **Integers.** Mathematical integers with range facts (recommended), or bit-vectors.
+2. **Loops.** Report them as not covered in the spike (recommended), or add an `invariant` clause now.
+3. **The command.** A separate `sparkle prove` (recommended), or part of `sparkle check`.
