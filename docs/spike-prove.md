@@ -98,8 +98,9 @@ The last two are the interesting results: they show where per-method proof stops
 
 Each step ends with specs, and the spike's code stays on its branch until the findings are read.
 
-## Decisions for the user
+## Decisions
 
-1. **Integers.** Mathematical integers with range facts (recommended), or bit-vectors.
-2. **Loops.** Report them as not covered in the spike (recommended), or add an `invariant` clause now.
-3. **The command.** A separate `sparkle prove` (recommended), or part of `sparkle check`.
+1. **Integers** are mathematical integers with range facts.
+2. **Loops** are not covered in the spike. A loop invariant comes in a later change, with its name settled then. It changes what the prover can prove, not how it is built: a loop's checks, and any check after it that depends on what the loop changed, wait for it.
+3. **`sparkle prove`** is a command of its own, and the only one that needs z3. `sparkle check` keeps no dependency beyond the compiler linked into `sparkle`.
+4. **No switch turns checks off.** Wrapping is chosen per operation, with `&+ &- &*` and Pony's conversions, so the unchecked code in a program can be listed for an audit. `prove` reports each wrapping operation beside its obligations; a listing in `check`, which needs no solver, can follow.
