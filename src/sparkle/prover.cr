@@ -1,0 +1,474 @@
+require "./ast"
+require "./rules"
+require "./contracts"
+require "./smt"
+
+module Sparkle
+  # Proves, one method at a time, that a package's checks cannot fail
+  # (docs/spike-prove.md). A method assumes its `expects` and its type's
+  # `maintains`; each checked operation, `guarantees` and `maintains` it
+  # must establish becomes an `Obligation`, a query for z3.
+  class Prover
+    # One thing to prove at a place: `query` is nil when the prover cannot
+    # model it, and `reason` says why.
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil
+
+    # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
+    # or `:not_covered`, with the inputs' values for a counterexample.
+    record Result, obligation : Obligation, verdict : Symbol, values : Array({String, String})
+
+    # A wrapping operation, `&+` or a Pony conversion, listed for an audit.
+    record Wrapping, file : String, line : Int32, col : Int32, op : String
+
+    getter obligations = [] of Obligation
+    getter wrapping = [] of Wrapping
+
+    # A construct the prover cannot model; the walk of its method stops.
+    class Uncovered < Exception
+      getter node : Node
+
+      def initialize(@node : Node, message : String)
+        super(message)
+      end
+    end
+
+    # A clause that cannot be turned into a term.
+    class Untranslatable < Exception
+    end
+
+    private record Term, text : String, int : Bool
+
+    @file = ""
+    @decl : TypeDecl? = nil
+    @decls = [] of String
+    @facts = [] of String
+    @vars = {} of String => Term
+    @entry = {} of String => Term
+    @inputs = {} of String => String
+    @types = {} of String => String
+    @counter = 0
+    @clause = false
+    @result : Term? = nil
+
+    def initialize(@files : Array(String), @programs : Array(Program), @root : Array(Int32))
+    end
+
+    # Collects the obligations of every method in the root package.
+    def collect : self
+      @root.each do |i|
+        @file = File.basename(@files[i])
+        @programs[i].items.each do |item|
+          next if !item.is_a?(TypeDecl) || Rules.inline_only?(item)
+          @decl = item
+          item.methods.each { |method| method(item, method) if method.body }
+        end
+      end
+      self
+    end
+
+    # Asks z3 about every obligation that has a query.
+    def results : Array(Result)
+      queries = @obligations.compact_map(&.query)
+      answers = Smt.answer(queries).each
+      @obligations.map do |obligation|
+        answer = obligation.query ? answers.next : nil
+        if answer.is_a?(Smt::Answer)
+          used = obligation.query.try(&.claim.scan(/[A-Za-z_]\w*/).map(&.[0]).to_set) || Set(String).new
+          values = answer.values.compact_map { |sym, value| (name = obligation.names[sym]?) && used.includes?(sym) ? {name, value} : nil }
+          Result.new(obligation, answer.verdict, values.sort)
+        else
+          Result.new(obligation, :not_covered, [] of {String, String})
+        end
+      end
+    end
+
+    private def method(decl : TypeDecl, m : Method) : Nil
+      reset
+      label = "#{decl.name}.#{m.name}"
+      m.params.each { |param| input(param.name, param.name, param.type) }
+      fields = decl.fields
+      if m.self_recv
+        fields.each do |field|
+          init = field.init
+          @vars["@#{field.name}"] = init ? value(init) : fresh("@#{field.name}", Smt.integer(field.type), field.type)
+        end
+      else
+        fields.each { |field| input("@#{field.name}", "f_#{field.name}", field.type) }
+        decl.maintains.each { |clause| assume(clause) }
+      end
+      m.expects.each { |clause| assume(clause) }
+      @entry = @vars.dup
+      body = m.body || return
+      begin
+        body.each_with_index do |stmt, i|
+          if i == body.size - 1 && m.ret
+            @result = value(stmt)
+          else
+            statement(stmt)
+          end
+        end
+      rescue e : Uncovered
+        uncovered(e.node, "#{e.message}; the rest of #{label} is not checked")
+        return
+      end
+      m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}") }
+      decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{label}") } if maintained?(m)
+    end
+
+    private def reset : Nil
+      @decls = [] of String
+      @facts = [] of String
+      @vars = {} of String => Term
+      @inputs = {} of String => String
+      @types = {} of String => String
+      @counter = 0
+      @result = nil
+    end
+
+    # Whether `maintains` must hold after `m`, as Contracts checks it.
+    private def maintained?(m : Method) : Bool
+      return false if m.name.starts_with?('_') || m.kind == "abstract"
+      m.self_recv || m.kind == "be" || (m.cap || (Rules.mutating_name?(m.name) ? "ref" : nil)) == "ref"
+    end
+
+    # An input of the method: a parameter, or a field's value on entry.
+    private def input(name : String, symbol : String, type : TypeNode?) : Nil
+      int = Smt.integer(type)
+      bool = type.is_a?(NamedType) && type.name == "Bool"
+      return unless int || bool
+      sym = symbol(symbol)
+      @decls << "(declare-const #{sym} #{int ? "Int" : "Bool"})"
+      @facts << Smt.in_range(sym, int) if int
+      @types[name] = int if int
+      @inputs[sym] = name
+      @vars[name] = Term.new(sym, !bool)
+    end
+
+    private def symbol(base : String) : String
+      @counter += 1
+      "#{base.gsub(/[^A-Za-z0-9_]/, "_")}_#{@counter}"
+    end
+
+    # A new unknown value, within `int`'s bounds when given.
+    private def fresh(base : String, int : String? = nil, type : TypeNode? = nil) : Term
+      bool = type.is_a?(NamedType) && type.name == "Bool"
+      sym = symbol("u_#{base}")
+      @decls << "(declare-const #{sym} #{bool ? "Bool" : "Int"})"
+      @facts << Smt.in_range(sym, int) if int
+      Term.new(sym, !bool)
+    end
+
+    private def assume(clause : Clause) : Nil
+      @facts << bool(clause_term(clause.cond))
+    rescue Untranslatable
+    end
+
+    private def prove_clause(clause : Clause, what : String) : Nil
+      saved = @vars
+      @vars = @vars.merge({"result" => @result}.compact)
+      term = bool(clause_term(clause.cond))
+      obligation(clause, what, term)
+    rescue Untranslatable
+      uncovered(clause, "#{what}: it uses something the prover cannot model")
+    ensure
+      @vars = saved if saved
+    end
+
+    private def clause_term(e : Expr) : Term
+      @clause = true
+      value(e)
+    ensure
+      @clause = false
+    end
+
+    # Records that `claim` must hold here, then assumes it, as the program
+    # would have stopped otherwise.
+    private def obligation(at : Node, what : String, claim : String) : Nil
+      query = Smt::Query.new(@decls.dup, @facts.dup, claim, @inputs.keys)
+      @obligations << Obligation.new(@file, at.line, at.col, what, query, @inputs.dup)
+      @facts << claim
+    end
+
+    private def uncovered(at : Node, reason : String) : Nil
+      @obligations << Obligation.new(@file, at.line, at.col, "not covered", nil, {} of String => String, reason)
+    end
+
+    private def statement(e : Expr) : Nil
+      case e
+      when Assign   then assign(e)
+      when OpAssign then op_assign(e)
+      else               value(e)
+      end
+    end
+
+    # The term for `e`, recording the obligations of the checks inside it.
+    private def value(e : Expr) : Term
+      case e
+      when IntLit    then Term.new(Smt.number(integer(e.text)), true)
+      when BoolLit   then Term.new(e.value.to_s, false)
+      when Ident     then @vars[e.name]? || unknown(e)
+      when IVarRef   then @vars["@#{e.name}"]? || unknown(e)
+      when Paren     then value(e.expr)
+      when Binary    then binary(e)
+      when Unary     then unary(e)
+      when Call      then call(e)
+      when Old       then old(e)
+      when ResultRef then @vars["result"]? || unknown(e)
+      when Sequence  then sequence(e)
+      when Assign    then assign(e) || unknown(e)
+      when OpAssign  then op_assign(e) || unknown(e)
+      else                other(e)
+      end
+    end
+
+    # A branch, loop, jump or block stops the walk; anything else is an
+    # unknown value, after the checks inside it.
+    private def other(e : Expr) : Term
+      case e
+      when If, Case, While, Ternary, Begin, RunOnce then raise Uncovered.new(e, "a branch or loop")
+      when Return, Break, Next, Raise, Yield        then raise Uncovered.new(e, "a jump")
+      when Lambda                                   then raise Uncovered.new(e, "a block")
+      end
+      raise Untranslatable.new if @clause
+      Walk.map_children(e) { |child| value(child); child }
+      unknown(e)
+    end
+
+    private def unknown(e : Expr) : Term
+      raise Untranslatable.new if @clause
+      fresh("value")
+    end
+
+    private def integer(text : String) : BigInt
+      digits = text.delete('_')
+      negative = digits.starts_with?('-')
+      digits = digits.lchop('-')
+      parsed = case digits
+               when .starts_with?("0x") then BigInt.new(digits[2..], 16)
+               when .starts_with?("0b") then BigInt.new(digits[2..], 2)
+               else                          BigInt.new(digits)
+               end
+      negative ? -parsed : parsed
+    end
+
+    private def int(t : Term) : String
+      t.int ? t.text : fresh("value").text
+    end
+
+    private def bool(t : Term) : String
+      t.int ? fresh("flag", type: NamedType.new(0, 0, "Bool")).text : t.text
+    end
+
+    private def sequence(e : Sequence) : Term
+      return unknown(e) if e.body.empty?
+      e.body[0...-1].each { |stmt| statement(stmt) }
+      value(e.body.last)
+    end
+
+    private def old(e : Old) : Term
+      saved = @vars
+      @vars = @entry
+      value(e.expr)
+    ensure
+      @vars = saved if saved
+    end
+
+    COMPARE = {"==" => "=", "<" => "<", "<=" => "<=", ">" => ">", ">=" => ">="}
+
+    private def binary(e : Binary) : Term
+      case e.op
+      when "&&", "||" then logical(e)
+      when "==", "!=", "<", "<=", ">", ">="
+        l, r = value(e.left), value(e.right)
+        return Term.new(bool(fresh("flag", type: NamedType.new(0, 0, "Bool"))), false) unless l.int == r.int
+        compared = "(#{COMPARE[e.op]? || "="} #{l.text} #{r.text})"
+        Term.new(e.op == "!=" ? "(not #{compared})" : compared, false)
+      when "+", "-", "*", "/", "%"
+        arithmetic(e, e.op, value(e.left), value(e.right), Smt.integer(e.checked))
+      else
+        value(e.left)
+        value(e.right)
+        @wrapping << Wrapping.new(@file, e.line, e.col, e.op) if e.op.starts_with?('&') && e.op.size == 2
+        unknown(e)
+      end
+    end
+
+    # `a && b` and `a || b`: the checks in `b` hold only where `b` runs, so
+    # the facts they add are guarded by `a`, or by its negation.
+    private def logical(e : Binary) : Term
+      l = bool(value(e.left))
+      guard = e.op == "&&" ? l : "(not #{l})"
+      before = @facts.size
+      @facts << guard
+      r = bool(value(e.right))
+      added = @facts[(before + 1)..]
+      @facts = @facts[0, before] + added.map { |fact| "(=> #{guard} #{fact})" }
+      Term.new("(#{e.op == "&&" ? "and" : "or"} #{l} #{r})", false)
+    end
+
+    # The mathematical result of `a op b`; when `type` says the operation
+    # is checked, an obligation that it fits, and for `/` and `%` that `b`
+    # is not zero.
+    private def arithmetic(at : Node, op : String, a : Term, b : Term, type : String?) : Term
+      x, y = int(a), int(b)
+      result = case op
+               when "+" then "(+ #{x} #{y})"
+               when "-" then "(- #{x} #{y})"
+               when "*" then "(* #{x} #{y})"
+               when "/" then Smt.quotient(x, y)
+               else          Smt.remainder(x, y)
+               end
+      return Term.new(result, true) if @clause
+      return fresh("value") unless type
+      obligation(at, "division by zero", "(not (= #{y} 0))") if op == "/" || op == "%"
+      obligation(at, "overflow", Smt.in_range(result, type))
+      Term.new(result, true)
+    end
+
+    private def unary(e : Unary) : Term
+      operand = value(e.operand)
+      return Term.new("(not #{bool(operand)})", false) if e.op == "!"
+      result = "(- #{int(operand)})"
+      return Term.new(result, true) if @clause
+      type = Smt.integer(e.checked) || return fresh("value")
+      obligation(e, "overflow", Smt.in_range(result, type))
+      Term.new(result, true)
+    end
+
+    private def assign(e : Assign) : Term?
+      raise Untranslatable.new if @clause
+      v = value(e.value)
+      target = e.target
+      name = case target
+             when Ident   then target.name
+             when IVarRef then "@#{target.name}"
+             end
+      unless name
+        Walk.map_children(target) { |child| value(child); child }
+        havoc if changes_self?(target)
+        return
+      end
+      int = Smt.integer(e.type) || @types[name]?
+      if int && v.int
+        @facts << Smt.in_range(v.text, int)
+        @types[name] = int
+      end
+      @vars[name] = v
+    end
+
+    private def op_assign(e : OpAssign) : Term?
+      raise Untranslatable.new if @clause
+      target = e.target
+      name = case target
+             when Ident   then target.name
+             when IVarRef then "@#{target.name}"
+             end
+      rhs = value(e.value)
+      unless name
+        Walk.map_children(target) { |child| value(child); child }
+        havoc if changes_self?(target)
+        return
+      end
+      current = @vars[name]? || fresh(name)
+      type = @types[name]?
+      v = if e.op.starts_with?('&')
+            @wrapping << Wrapping.new(@file, e.line, e.col, "#{e.op}=")
+            type ? Term.new(Smt.wrap("(#{e.op[1]} #{int(current)} #{int(rhs)})", type), true) : fresh(name)
+          elsif checked = Smt.integer(e.checked)
+            arithmetic(e, e.op, current, rhs, checked)
+          else
+            fresh(name)
+          end
+      @vars[name] = v
+    end
+
+    private def call(e : Call) : Term
+      raise Untranslatable.new if @clause
+      raise Uncovered.new(e, "a block") if e.block
+      recv = e.recv
+      if (from = e.converts) && recv
+        return conversion(e, recv, from)
+      end
+      if recv.nil? && Rules::CONVERSIONS.has_key?(e.name)
+        return unknown(e)
+      end
+      if recv && PONY_CONVERSIONS.includes?(e.name) && e.args.empty?
+        value(recv)
+        @wrapping << Wrapping.new(@file, e.line, e.col, ".#{e.name}")
+        return fresh("value")
+      end
+      value(recv) if recv
+      e.args.each { |arg| value(arg) }
+      e.named.each { |arg| value(arg.value) }
+      havoc if !e.post && changes_self?(e)
+      fresh("value")
+    end
+
+    PONY_CONVERSIONS = %w[i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 isize usize ilong ulong]
+
+    # `x.to_u8` and the like: an obligation that the value fits the target.
+    private def conversion(e : Call, recv : Expr, from : TypeNode) : Term
+      v = value(recv)
+      target = Rules::CONVERSIONS[e.name]
+      return fresh("value") unless Smt::RANGES.has_key?(target)
+      unless Smt.integer(from)
+        uncovered(e, "a conversion from a float")
+        return fresh("value", target)
+      end
+      obligation(e, "overflow", Smt.in_range(int(v), target))
+      v
+    end
+
+    # Whether evaluating `e` may change a field of the object whose method
+    # is being proved. An actor's fields change only through its own
+    # methods; a class's, through any object that holds it.
+    private def changes_self?(e : Expr) : Bool
+      recv = case e
+             when Call  then e.recv
+             when Index then e.recv
+             else            return true
+             end
+      return true if recv.nil? || recv.is_a?(SelfRef)
+      return false if recv.is_a?(TypeRef)
+      @decl.try(&.kind) != "actor"
+    end
+
+    # Forgets what is known about the fields, keeping their bounds.
+    private def havoc : Nil
+      @vars.keys.select(&.starts_with?('@')).each do |name|
+        old = @vars[name]
+        @vars[name] = fresh(name, @types[name]?, old.int ? nil : NamedType.new(0, 0, "Bool"))
+      end
+    end
+  end
+
+  # Prints `sparkle prove`'s report: a line per obligation and wrapping
+  # operation, in source order, then the totals.
+  module ProofReport
+    LABELS = {proved: "proved", counterexample: "counterexample", unknown: "unknown", not_covered: "not covered"}
+
+    def self.text(results : Array(Prover::Result), wrapping : Array(Prover::Wrapping)) : String
+      lines = results.map do |result|
+        o = result.obligation
+        line = case result.verdict
+               when :not_covered    then "not covered: #{o.reason}"
+               when :counterexample then "#{o.what}: counterexample#{when_(result.values)}"
+               else                      "#{o.what}: #{LABELS[result.verdict]}"
+               end
+        {o.file, o.line, o.col, line}
+      end
+      wrapping.each { |op| lines << {op.file, op.line, op.col, "wraps: #{op.op}"} }
+      String.build do |io|
+        lines.sort_by { |file, line, col, _| {file, line, col} }.each do |file, line, col, text|
+          io << file << ':' << line << ':' << col << ": " << text << '\n'
+        end
+        counts = LABELS.keys.map { |verdict| {verdict, results.count { |result| result.verdict == verdict }} }
+        io << counts.map { |verdict, count| "#{count} #{LABELS[verdict]}" }.join(", ") << ", #{wrapping.size} wrapping\n"
+      end
+    end
+
+    private def self.when_(values : Array({String, String})) : String
+      values.empty? ? "" : ", when " + values.map { |name, value| "#{name} = #{value}" }.join(", ")
+    end
+  end
+end

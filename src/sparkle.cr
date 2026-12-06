@@ -6,6 +6,7 @@ module Sparkle
     usage:
       sparkle translate PATH                   print the lowered tree
       sparkle check PATH                       type-check without generating code
+      sparkle prove PATH                       prove the checks cannot fail (needs z3)
       sparkle build PATH [-o DIR] [--release]  compile; --release optimises the code
       sparkle run PATH [--release] [-- args]   build, then run the binary
         --release checks only `expects` clauses; add --contracts=all to keep all
@@ -21,6 +22,7 @@ module Sparkle
       case cmd
       when "translate" then exit translate(args)
       when "check"     then exit args.size == 1 ? Driver.check(args[0]) : usage
+      when "prove"     then exit args.size == 1 ? Driver.prove(args[0]) : usage
       when "build"     then exit build(args)
       when "run"       then exit run_program(args)
       when "caps"      then exit caps(args)
