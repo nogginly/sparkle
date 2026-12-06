@@ -179,6 +179,39 @@ flowchart TD
 2. **Another object's fields are the new wall.** `account.withdraw(30)` expects `amount <= @balance`, a field of `account`, which the caller cannot see. Proving it needs each object's fields modelled at the caller, and a call's `guarantees` about them (`deposit` raises `@balance`), and aliasing: two names for one object. That is the step from SPARK's Silver towards what Dafny does with frames, and beyond the spike.
 3. **Sizes are the other wall.** `size < @limit` and the buffer's `@buffer.size` wait for step 5.
 
+### Step 5: arrays, and code that may raise
+
+An array is its size. `size` and `empty?` read it; `push`, `<<` and `unshift` add one; `pop!`, `shift!` and `delete_at!` take one away, and raise on an empty array or a bad index; `clear` empties it. Any other call on it forgets its size.
+
+```mermaid
+flowchart TD
+    B["begin<br/>  @items.pop!<br/>  1<br/>rescue<br/>  @items.size<br/>end"] --> P["pop! may raise:<br/>keep the state where size = 0"]
+    P --> N["normal end:<br/>size > 0, size - 1, value 1"]
+    P --> R["rescue, from each kept state:<br/>value = size = 0"]
+    N --> J["join under each path's conditions"]
+    R --> J
+    style B stroke:#1565c0,stroke-width:3px
+    style J stroke:#2e7d32,stroke-width:3px
+```
+
+1. **Sizes belong to the array, not the name.** `shift?` is a prelude method, inlined as `y3_self = @idle` and then `begin y3_self.shift! rescue nil end`. The size goes down for every name that holds that array.
+2. **`begin … rescue`** keeps the state at each point in the body that may raise: a partial call (`!`), `x[i]!`, or `raise`. The rescue runs from those states. A partial call outside a `begin` ends the path when it fails, as the method raises.
+3. **An optional knows when it is present.** `nil` is absent and an array's element is present, so `if item = @buffer.shift?` takes its `then` branch exactly when the buffer was not empty. The narrowing marks its own type patterns so that the prover can trust them; a pattern a programmer writes keeps an unknown part.
+4. **A one-expression method that cannot change its object**, such as `def size : USize`, is read in place, in code and in clauses. `guarantees size == old(size) + 1` is now proved.
+5. **A call on `self` to a method that is not `ref`** keeps the fields: a `box` method cannot change them.
+
+| Program | Proved | Counterexample | Not covered | Step 4 |
+|---|---|---|---|---|
+| `examples/contracts` | 15 | 1 | 3 | 10 · 1 · 9 |
+| `bench/savina/bank_transaction` | 6 | 6 | 2 | 6 · 6 · 3 |
+| `bench/savina/bounded_buffer` | 9 | 13 | 4 | 1 · 13 · 11 |
+
+1. **The stack is proved**: its `maintains` after each method, and `push`'s and `pop!`'s `guarantees`.
+2. **The buffer's `maintains @buffer.size + @promised <= @capacity` is proved** after every handler, and before each call to `release`. One hole remains: `release` is a loop, so its own proof is not covered, and the handlers rest on it.
+3. **What is left is loops, blocks and other objects.** The buffer's four "not covered" are a `while` (`release`) and three blocks (`each`, `times`). The stack's caller still cannot see another object's fields.
+4. **Its 13 counterexamples** are 7 counters and sums, 2 `@promised -= 1` that the protocol keeps safe, and 4 in the producer's hash, which can overflow.
+5. **Aliasing is assumed away at entry.** Two fields are taken to hold different arrays. Within a method, an alias made there is followed.
+
 ## Decisions
 
 1. **Integers** are mathematical integers with range facts.

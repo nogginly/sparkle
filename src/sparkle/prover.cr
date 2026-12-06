@@ -44,7 +44,10 @@ module Sparkle
     # its value; nil when every path through it ended.
     private record Arm, vars : Hash(String, Term), facts : Array(String), value : Term?
 
-    private record Term, text : String, int : Bool
+    # A value: its SMT-LIB text, and whether it is an integer. An array
+    # names the variable `#k` that holds its size, shared by every alias;
+    # an optional may say when it is present.
+    private record Term, text : String, int : Bool, array : String? = nil, present : String? = nil
 
     @file = ""
     @decl : TypeDecl? = nil
@@ -58,6 +61,9 @@ module Sparkle
     @clause = false
     @result : Term? = nil
     @method : Method? = nil
+    @elements = {} of String => TypeNode?
+    @raises : Array(Arm)? = nil
+    @depth = 0
     @label = ""
 
     @path = ""
@@ -160,18 +166,34 @@ module Sparkle
       @vars = {} of String => Term
       @inputs = {} of String => String
       @types = {} of String => String
+      @elements = {} of String => TypeNode?
       @counter = 0
       @result = nil
+      @raises = nil
     end
 
     # Whether `maintains` must hold after `m`, as Contracts checks it.
     private def maintained?(m : Method) : Bool
       return false if m.name.starts_with?('_') || m.kind == "abstract"
-      m.self_recv || m.kind == "be" || (m.cap || (Rules.mutating_name?(m.name) ? "ref" : nil)) == "ref"
+      m.self_recv || m.kind == "be" || mutates?(m)
+    end
+
+    # Whether a method may change its receiver: a `ref` method, written so
+    # or so by its name.
+    private def mutates?(m : Method) : Bool
+      m.kind != "def" || (m.cap || (Rules.mutating_name?(m.name) ? "ref" : nil)).in?("ref", "iso", "trn")
     end
 
     # An input of the method: a parameter, or a field's value on entry.
     private def input(name : String, symbol : String, type : TypeNode?) : Nil
+      if array?(type)
+        sym = symbol("#{symbol}_size")
+        @decls << "(declare-const #{sym} Int)"
+        @facts << Smt.in_range(sym, "USize")
+        @inputs[sym] = "#{name}.size"
+        @vars[name] = new_array(element_type(type), sym)
+        return
+      end
       int = Smt.integer(type)
       bool = type.is_a?(NamedType) && type.name == "Bool"
       return unless int || bool
@@ -272,14 +294,18 @@ module Sparkle
     # unknown value, after the checks inside it.
     private def other(e : Expr) : Term
       case e
-      when If                    then return if_(e)
-      when Ternary               then return ternary(e)
-      when Case                  then return case_(e)
-      when Return                then return return_(e)
-      when Raise                 then raise PathEnd.new
-      when While, Begin, RunOnce then raise Uncovered.new(e, "a loop")
-      when Break, Next, Yield    then raise Uncovered.new(e, "a jump")
-      when Lambda                then raise Uncovered.new(e, "a block")
+      when NilLit             then return Term.new(fresh("nil").text, true, present: "false")
+      when ArrayLit           then return array_literal(e)
+      when Index              then return index(e)
+      when If                 then return if_(e)
+      when Ternary            then return ternary(e)
+      when Case               then return case_(e)
+      when Return             then return return_(e)
+      when Raise              then raise_
+      when Begin              then return begin_(e)
+      when While, RunOnce     then raise Uncovered.new(e, "a loop")
+      when Break, Next, Yield then raise Uncovered.new(e, "a jump")
+      when Lambda             then raise Uncovered.new(e, "a block")
       end
       raise Untranslatable.new if @clause
       Walk.map_children(e) { |child| value(child); child }
@@ -327,6 +353,10 @@ module Sparkle
       case pattern
       when TypePattern
         @vars[pattern.name] = subject
+        if present = subject.present
+          return present if pattern.narrows
+          return "(and #{present} #{bool(fresh("match", type: NamedType.new(0, 0, "Bool")))})"
+        end
       when IntLit, BoolLit
         literal = value(pattern)
         return "(= #{subject.text} #{literal.text})" if literal.int == subject.int
@@ -366,6 +396,7 @@ module Sparkle
         @vars = only.vars
         return only.value || fresh("value")
       end
+      @facts << "(or #{live.map(&.[0]).join(' ')})"
       live.each { |guard, a| a.facts.each { |fact| @facts << "(=> #{guard} #{fact})" } }
       names = live.map { |_, a| a.vars.keys.to_set }.reduce { |x, y| x & y }
       @vars = names.to_h { |name| {name, choose(live.map { |guard, a| {guard, a.vars[name]} })} }
@@ -377,10 +408,17 @@ module Sparkle
     # The value that each guard selects: `(ite g1 v1 (ite g2 v2 … vn))`.
     private def choose(options : Array({String, Term})) : Term
       first = options[0][1]
-      return first if options.all? { |_, term| term.text == first.text }
-      return fresh("value") unless options.all? { |_, term| term.int == first.int }
-      text = options[0...-1].reverse.reduce(options.last[1].text) { |rest, (guard, t)| "(ite #{guard} #{t.text} #{rest})" }
-      Term.new(text, first.int)
+      return first if options.all? { |_, term| term == first }
+      same = options.all? { |_, term| term.int == first.int }
+      text = same ? ite(options.map { |guard, term| {guard, term.text} }) : fresh("value").text
+      array = options.all? { |_, term| term.array == first.array } ? first.array : nil
+      presents = options.compact_map { |guard, term| (present = term.present) ? {guard, present} : nil }
+      Term.new(text, same ? first.int : true, array, presents.size == options.size ? ite(presents) : nil)
+    end
+
+    private def ite(options : Array({String, String})) : String
+      return options[0][1] if options.all? { |_, text| text == options[0][1] }
+      options[0...-1].reverse.reduce(options.last[1]) { |rest, (guard, text)| "(ite #{guard} #{text} #{rest})" }
     end
 
     private def return_(e : Return) : Term
@@ -442,6 +480,12 @@ module Sparkle
       when "+", "-", "*", "/", "%"
         arithmetic(e, e.op, value(e.left), value(e.right), Smt.integer(e.checked))
       else
+        if e.op == "<<" && (arr = array_value(e.left)) && (id = arr.array)
+          value(e.right)
+          raise Untranslatable.new if @clause
+          @vars[id] = Term.new("(+ #{@vars[id].text} 1)", true)
+          return arr
+        end
         value(e.left)
         value(e.right)
         @wrapping << Wrapping.new(@file, e.line, e.col, e.op) if e.op.starts_with?('&') && e.op.size == 2
@@ -538,10 +582,24 @@ module Sparkle
       @vars[name] = v
     end
 
+    # A call on an array, or to a getter, read in place.
+    private def read_call(e : Call) : Term?
+      recv = e.recv
+      return if e.block
+      if recv && (arr = array_value(recv))
+        array_call(e, arr)
+      elsif (recv.nil? || recv.is_a?(SelfRef)) && e.args.empty? && e.named.empty? && (body = getter(e.name))
+        inline(body)
+      end
+    end
+
     private def call(e : Call) : Term
+      if read = read_call(e)
+        return read
+      end
+      recv = e.recv
       raise Untranslatable.new if @clause
       raise Uncovered.new(e, "a block") if e.block
-      recv = e.recv
       if (from = e.converts) && recv
         return conversion(e, recv, from)
       end
@@ -556,12 +614,43 @@ module Sparkle
       value(recv) if recv
       args = e.args.map { |arg| value(arg) }
       named = e.named.to_h { |arg| {arg.name, value(arg.value)} }
+      (args + named.values).each { |arg| forget(arg) }
       if target = callee(e)
         contracted(e, target, args, named)
       else
         havoc if !e.post && changes_self?(e)
+        partial(e)
         fresh("value")
       end
+    end
+
+    # A call whose name ends in `!` may raise.
+    private def partial(e : Call) : Nil
+      may_raise(bool(fresh("ok", type: NamedType.new(0, 0, "Bool")))) if e.name.ends_with?('!')
+    end
+
+    # An array passed to a call may come back with another size.
+    private def forget(arg : Term) : Nil
+      id = arg.array || return
+      @vars[id] = fresh("size", "USize")
+    end
+
+    # The body of a method on this object that cannot change it and is one
+    # expression, such as `def size : USize`, which is read in its place.
+    private def getter(name : String) : Expr?
+      return if @depth >= 3
+      m = @decl.try(&.methods.find { |each| each.name == name && !each.self_recv }) || return
+      return unless m.params.empty? && m.kind == "def" && m.expects.empty?
+      return if mutates?(m)
+      body = m.body || return
+      body.size == 1 ? body[0] : nil
+    end
+
+    private def inline(body : Expr) : Term
+      @depth += 1
+      value(body)
+    ensure
+      @depth -= 1
     end
 
     # A call to a method the prover found: its `expects` are proved, and
@@ -571,12 +660,13 @@ module Sparkle
       scope = bindings(m, args, named)
       entry = own ? scope.merge(fields(@vars)) : scope
       expects(e, decl, m, own, entry)
-      havoc if !e.post && changes_self?(e)
+      havoc if !e.post && changes_self?(e) && (!own || mutates?(m))
+      partial(e)
       result = fresh("value", Smt.integer(m.ret), m.ret)
       return result if e.post
       after = scope.merge({"result" => result})
       after.merge!(fields(@vars)) if own
-      in_scope(after, entry) do
+      in_scope(after, entry, decl) do
         m.guarantees.each { |clause| assume(clause) }
         decl.maintains.each { |clause| assume(clause) } if own && maintained?(m)
       end
@@ -586,6 +676,9 @@ module Sparkle
     # A bare name that is no variable: a call on `self` when the type has a
     # method of that name.
     private def bare_call(e : Ident) : Term
+      if body = getter(e.name)
+        return inline(body)
+      end
       return unknown(e) if @clause || @decl.try(&.methods.none? { |method| method.name == e.name && !method.self_recv })
       call(Call.new(e.line, e.col, nil, e.name, [] of Expr, [] of NamedArg, nil, false, e.line, e.col))
     end
@@ -623,7 +716,7 @@ module Sparkle
     end
 
     private def fields(vars : Hash(String, Term)) : Hash(String, Term)
-      vars.select { |name, _| name.starts_with?('@') }
+      vars.select { |name, _| name.starts_with?('@') || name.starts_with?('#') }
     end
 
     # The callee's `expects` must hold at the call, and so must the type's
@@ -635,21 +728,21 @@ module Sparkle
         decl.maintains.each { |clause| clauses << {clause, "maintains #{clause.text} before #{label}"} }
       end
       clauses.each do |clause, what|
-        in_scope(scope, scope) { obligation(e, what, bool(clause_term(clause.cond))) }
+        in_scope(scope, scope, decl) { obligation(e, what, bool(clause_term(clause.cond))) }
       rescue Untranslatable
         uncovered(e, "#{what}: it uses something the prover cannot model")
       end
     end
 
-    # Runs the block with `vars` as the names in scope and `entry` as what
-    # `old` reads.
-    private def in_scope(vars : Hash(String, Term), entry : Hash(String, Term), &) : Nil
-      saved = {@vars, @entry}
-      @vars, @entry = vars, entry
+    # Runs the block with `vars` as the names in scope, `entry` as what
+    # `old` reads, and `decl` as the type whose methods are read.
+    private def in_scope(vars : Hash(String, Term), entry : Hash(String, Term), decl : TypeDecl, &) : Nil
+      saved = {@vars, @entry, @decl}
+      @vars, @entry, @decl = vars, entry, decl
       begin
         yield
       ensure
-        @vars, @entry = saved
+        @vars, @entry, @decl = saved
       end
     end
 
@@ -684,10 +777,148 @@ module Sparkle
 
     # Forgets what is known about the fields, keeping their bounds.
     private def havoc : Nil
-      @vars.keys.select(&.starts_with?('@')).each do |name|
+      @vars.keys.select { |name| name.starts_with?('@') || name.starts_with?('#') }.each do |name|
         old = @vars[name]
+        next if old.array
         @vars[name] = fresh(name, @types[name]?, old.int ? nil : NamedType.new(0, 0, "Bool"))
       end
+    end
+
+    private def array?(type : TypeNode?) : Bool
+      type.is_a?(NamedType) && type.name == "Array"
+    end
+
+    private def element_type(type : TypeNode?) : TypeNode?
+      type.is_a?(NamedType) ? type.args[0]? : nil
+    end
+
+    # A new array of `size` elements of type `element`.
+    private def new_array(element : TypeNode?, size : String) : Term
+      id = "#" + symbol("array")
+      @vars[id] = Term.new(size, true)
+      @types[id] = "USize"
+      @elements[id] = element
+      Term.new(fresh("array").text, true, array: id)
+    end
+
+    private def array_literal(e : ArrayLit) : Term
+      raise Untranslatable.new if @clause
+      e.elems.each { |elem| value(elem) }
+      new_array(e.of_type, e.elems.size.to_s)
+    end
+
+    # The array a variable holds, when the prover knows its size.
+    private def array_value(e : Expr) : Term?
+      term = case e
+             when Ident   then @vars[e.name]?
+             when IVarRef then @vars["@#{e.name}"]?
+             end
+      term if term && (id = term.array) && @vars.has_key?(id)
+    end
+
+    private def element(id : String) : Term
+      type = @elements[id]?
+      t = fresh("element", Smt.integer(type), type)
+      Term.new(t.text, t.int, present: "true")
+    end
+
+    # A call on an array of known size: `size` and `empty?` read it, `push`,
+    # `<<`, `unshift`, `pop!`, `shift!`, `delete_at!` and `clear` change it,
+    # and a partial one may raise. Any other call may change it.
+    private def array_call(e : Call, arr : Term) : Term
+      id = arr.array || return fresh("value")
+      size = @vars[id].text
+      case {e.name, e.args.size}
+      when {"size", 0}   then return Term.new(size, true)
+      when {"empty?", 0} then return Term.new("(= #{size} 0)", false)
+      end
+      raise Untranslatable.new if @clause
+      args = e.args.map { |arg| value(arg) }
+      e.named.each { |arg| value(arg.value) }
+      case {e.name, args.size}
+      when {"push", 1}, {"<<", 1}, {"unshift", 1}
+        @vars[id] = Term.new("(+ #{size} 1)", true)
+        return arr
+      when {"pop!", 0}, {"shift!", 0}
+        may_raise("(> #{size} 0)")
+      when {"delete_at!", 1}, {"delete!", 1}
+        may_raise("(< #{int(args[0])} #{size})")
+      when {"clear", 0}
+        @vars[id] = Term.new("0", true)
+        return fresh("value")
+      else
+        raise Uncovered.new(e, "a block") if e.block
+        forget(arr)
+        havoc if changes_self?(e)
+        partial(e)
+        return fresh("value")
+      end
+      @vars[id] = Term.new("(- #{size} 1)", true)
+      element(id)
+    end
+
+    # `a[i]` and `a[i]!`: the second raises when `i` is out of range.
+    private def index(e : Index) : Term
+      raise Untranslatable.new if @clause
+      arr = array_value(e.recv)
+      value(e.recv) unless arr
+      args = e.args.map { |arg| value(arg) }
+      return fresh("value") unless e.bang
+      id = arr.try(&.array)
+      if id && args.size == 1
+        may_raise("(< #{int(args[0])} #{@vars[id].text})")
+        return element(id)
+      end
+      may_raise(bool(fresh("ok", type: NamedType.new(0, 0, "Bool"))))
+      fresh("value")
+    end
+
+    # A point where the walk may raise when `cond` is false: inside a
+    # `begin` with `rescue`, the state there is kept for the rescue; the
+    # walk goes on assuming `cond`.
+    private def may_raise(cond : String) : Nil
+      if raises = @raises
+        raises << Arm.new(@vars.dup, @facts + ["(not #{cond})"], nil)
+      end
+      @facts << cond
+    end
+
+    private def raise_ : Term
+      if raises = @raises
+        raises << Arm.new(@vars.dup, @facts.dup, nil)
+      end
+      raise PathEnd.new
+    end
+
+    # `begin … rescue … end`: the body's normal end, joined with the rescue
+    # walked from every point in the body that may raise.
+    private def begin_(e : Begin) : Term
+      raise Untranslatable.new if @clause
+      raise Uncovered.new(e, "an ensure") if e.ensure_body
+      rescue_body = e.rescue_body
+      return block(e.body, true) || fresh("value") unless rescue_body
+      outer = @raises
+      raises = [] of Arm
+      @raises = raises
+      base = @facts.size + 1
+      normal = begin
+        arm("true") { block(e.body, true) }
+      ensure
+        @raises = outer
+      end
+      points = raises.map { |point| added = point.facts[base..]; {conjunction(added), Arm.new(point.vars, added, nil)} }
+      rescued = points.empty? ? nil : arm("(or #{points.map(&.[0]).join(' ')})") do
+        merge_all(points.map { |guard, point| {guard, point.as(Arm?)} })
+        block(rescue_body, true)
+      end
+      arms = [] of {String, Arm?}
+      arms << {normal ? conjunction(normal.facts) : "false", normal}
+      arms << {rescued ? "(or #{points.map(&.[0]).join(' ')})" : "false", rescued}
+      merge_all(arms)
+    end
+
+    private def conjunction(facts : Array(String)) : String
+      facts.empty? ? "true" : "(and #{facts.join(' ')})"
     end
   end
 

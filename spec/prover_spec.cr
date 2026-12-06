@@ -410,21 +410,136 @@ describe "sparkle prove" do
     ]
   end
 
+  it "follows an array's size through push and pop!, and reads a one-line getter" do
+    _, lines = prove(<<-SPK)
+      class Stack
+        maintains @items.size <= @limit
+
+        @items : Array(USize) = [] of USize
+        @limit : USize = 4
+
+        def ref push(x : USize)
+          expects size < @limit
+          guarantees size == old(size) + 1
+          @items.push(x)
+        end
+
+        def ref add(x : USize)
+          @items << x
+        end
+
+        def ref pop! : USize
+          guarantees size == old(size) - 1
+          @items.pop!
+        end
+
+        def size : USize
+          @items.size
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @items.size <= @limit after Stack.push: proved",
+      "p.spk:2:13: maintains @items.size <= @limit after Stack.add: counterexample, when @items.size = 0, @limit = 0",
+      "p.spk:2:13: maintains @items.size <= @limit after Stack.pop!: proved",
+      "p.spk:9:16: guarantees size == old(size) + 1: proved",
+      "p.spk:18:16: guarantees size == old(size) - 1: proved",
+      "4 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
+  it "knows an optional from shift? is present only when the array was not empty" do
+    _, lines = prove(<<-SPK)
+      class Queue
+        maintains @items.size == @count
+
+        @items : Array(USize) = [] of USize
+        @count : USize = 0
+
+        def ref take : USize
+          if item = @items.shift?
+            @count -= 1
+            item
+          else
+            0
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @items.size == @count after Queue.take: proved",
+      "p.spk:9:7: overflow: proved",
+      "2 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
+  it "walks a rescue from each point in the body that may raise" do
+    _, lines = prove(<<-SPK)
+      class C
+        @items : Array(USize) = [] of USize
+
+        def ref drop(i : USize) : USize
+          guarantees result <= 1
+          begin
+            raise if i > 5
+            @items.pop!
+            1
+          rescue
+            @items.size
+          end
+        end
+
+        def ref pop : USize
+          guarantees result <= 1
+          begin
+            @items.pop!
+            1
+          rescue
+            @items.size
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:5:16: guarantees result <= 1: counterexample, when @items.size = 2, i = 6",
+      "p.spk:16:16: guarantees result <= 1: proved",
+      "1 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
+  it "changes an array's size through every alias of it" do
+    _, lines = prove(<<-SPK)
+      class C
+        @items : Array(USize) = [] of USize
+
+        def ref m
+          guarantees @items.size == old(@items.size) + 1
+          other = @items
+          other << 1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:5:16: guarantees @items.size == old(@items.size) + 1: proved",
+      "1 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
   it "does not cover a clause that calls a method" do
     code, lines = prove(<<-SPK)
       class C
-        def size : Int32
-          1
+        def size(x : Int32) : Int32
+          x
         end
 
         def one : Int32
-          guarantees size == 1
+          guarantees size(1) == 1
           1
         end
       end
       SPK
     lines.should eq [
-      "p.spk:7:16: not covered: guarantees size == 1: it uses something the prover cannot model",
+      "p.spk:7:16: not covered: guarantees size(1) == 1: it uses something the prover cannot model",
       "0 proved, 0 counterexample, 0 unknown, 1 not covered, 0 wrapping",
     ]
     code.should eq 0
@@ -472,7 +587,7 @@ describe "sparkle prove" do
 
         def ref bump
           expects @n < 99
-          @items.push(1)
+          @items.truncate(1)
           @n += 1
         end
       end
@@ -484,7 +599,7 @@ describe "sparkle prove" do
 
         on bump
           expects @n < 99
-          @items.push(1)
+          @items.truncate(1)
           @n += 1
         end
       end

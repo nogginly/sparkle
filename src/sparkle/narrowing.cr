@@ -272,7 +272,7 @@ module Sparkle
         if term.kind == :present && local && type
           name = term.expr.is_a?(Assign) && @assigned[local] == 1 ? local : fresh(local)
           subjects << subject_of(term, local, name, at)
-          patterns << TypePattern.new(at.line, at.col, name, type)
+          patterns << TypePattern.new(at.line, at.col, name, type, narrows: true)
           renames << {local, name} unless name == local
         else
           guards << term
