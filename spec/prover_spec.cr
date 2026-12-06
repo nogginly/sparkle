@@ -125,7 +125,7 @@ describe "sparkle prove" do
       end
       SPK
     lines.should eq [
-      "p.spk:3:5: overflow: counterexample, when x = 256",
+      "p.spk:3:5: overflow: counterexample, when x = -1",
       "p.spk:8:5: overflow: proved",
       "1 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
@@ -601,7 +601,7 @@ describe "sparkle prove" do
       end
       SPK
     lines.should eq [
-      "p.spk:7:5: overflow: counterexample, when @sum = 1, x = 18446744073709551615",
+      "p.spk:7:5: overflow: counterexample, when @sum = 18446744073709551615, x = 1",
       "unbounded counters (1): each overflows only after its type's largest number of steps",
       "  p.spk:6:5: @count += 1",
       "0 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",

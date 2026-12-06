@@ -61,16 +61,37 @@ module Sparkle
     record Answer, verdict : Symbol, values : Hash(String, String) = {} of String => String
 
     # Answers each query with one z3 process; raises `Failure` when z3 cannot
-    # be run.
+    # be run. A counterexample's integers are the smallest that break the
+    # claim, each in turn, so that every version of z3 gives the same ones.
     def self.answer(queries : Array(Query), timeout_ms : Int32 = 5000) : Array(Answer)
       return [] of Answer if queries.empty?
+      answers = run(queries, timeout_ms, minimize: false)
+      found = (0...queries.size).select { |i| answers[i].verdict == :counterexample && !queries[i].shown.empty? }
+      return answers if found.empty?
+      smallest = run(found.map { |i| queries[i] }, timeout_ms, minimize: true)
+      found.each_with_index do |i, k|
+        answers[i] = smallest[k] if smallest[k].verdict == :counterexample && !smallest[k].values.empty?
+      end
+      answers
+    end
+
+    # One z3 process for `queries`. With `minimize`, each shown integer's
+    # distance from zero is minimised, in order; z3 then optimises every
+    # later query too, so these run apart from the others.
+    private def self.run(queries : Array(Query), timeout_ms : Int32, minimize : Bool) : Array(Answer)
       script = String.build do |io|
         io << "(set-option :timeout " << timeout_ms << ")\n"
         queries.each do |query|
           io << "(push)\n"
           query.declarations.each { |decl| io << decl << '\n' }
           query.facts.each { |fact| io << "(assert " << fact << ")\n" }
-          io << "(assert (not " << query.claim << "))\n(check-sat)\n"
+          io << "(assert (not " << query.claim << "))\n"
+          if minimize
+            query.shown.each do |sym|
+              io << "(minimize (ite (< " << sym << " 0) (- " << sym << ") " << sym << "))\n" if query.declarations.includes?("(declare-const #{sym} Int)")
+            end
+          end
+          io << "(check-sat)\n"
           io << "(get-value (" << query.shown.join(' ') << "))\n" unless query.shown.empty?
           io << "(pop)\n"
         end

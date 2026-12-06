@@ -238,7 +238,8 @@ flowchart TD
 3. **The report names the root.** If `take` relies on `fill`, which relies on `grow`, and only `grow` is not proved, `take` reads "assuming Chain.grow".
 4. **A failed check does not break a promise.** An overflow stops the program, so what comes after it is never reached. It is an unproved obligation of its own.
 5. **Strict by default.** A promise counts as assumed whether or not the proof needed it. z3 can tell which facts a proof used, through its unsat core; that would loosen this later.
-6. **Counters are grouped.** `@f += 1`, whose only counterexample is the counter at its largest value, is listed under "unbounded counters", one line each. A sum, `@sum += x`, stays apart: a large `x` overflows it at once.
+6. **A counterexample's values are the smallest.** Two versions of z3 may pick different values that break the same claim, as CI's 4.8 and a newer 5.5 did. A second pass asks z3's optimiser for each input as close to zero as it can, in the order the inputs are declared; this gives one answer on any version. It runs apart from the first pass, because once z3 optimises it does so for every later query, and then gave up on queries it otherwise proves. Where the optimiser gives up, as on the buffer's hash, which mixes `*` and `%`, the first pass's values stand.
+7. **Counters are grouped.** `@f += 1`, whose only counterexample is the counter at its largest value, is listed under "unbounded counters", one line each. A sum, `@sum += x`, stays apart: a large `x` overflows it at once.
 
 | Program | Proved | Proved assuming | Unproved | of which counterexample · not covered | Counters |
 |---|---|---|---|---|---|
