@@ -60,13 +60,23 @@ module Sparkle
     @method : Method? = nil
     @label = ""
 
-    def initialize(@files : Array(String), @programs : Array(Program), @root : Array(Int32))
+    @path = ""
+    @named = {} of String => TypeDecl
+
+    # `receivers` holds the printed receiver type of each call, by the
+    # file, line and column of its method name, as a type-check round
+    # reports it.
+    def initialize(@files : Array(String), @programs : Array(Program), @root : Array(Int32), @receivers = {} of {String, Int32, Int32} => String)
+      @programs.each do |program|
+        program.items.each { |item| @named[item.name] = item if item.is_a?(TypeDecl) }
+      end
     end
 
     # Collects the obligations of every method in the root package.
     def collect : self
       @root.each do |i|
-        @file = File.basename(@files[i])
+        @path = @files[i]
+        @file = File.basename(@path)
         @programs[i].items.each do |item|
           next if !item.is_a?(TypeDecl) || Rules.inline_only?(item)
           @decl = item
@@ -243,7 +253,7 @@ module Sparkle
       case e
       when IntLit    then Term.new(Smt.number(integer(e.text)), true)
       when BoolLit   then Term.new(e.value.to_s, false)
-      when Ident     then @vars[e.name]? || unknown(e)
+      when Ident     then @vars[e.name]? || bare_call(e)
       when IVarRef   then @vars["@#{e.name}"]? || unknown(e)
       when Paren     then value(e.expr)
       when Binary    then binary(e)
@@ -544,10 +554,103 @@ module Sparkle
         return fresh("value")
       end
       value(recv) if recv
-      e.args.each { |arg| value(arg) }
-      e.named.each { |arg| value(arg.value) }
+      args = e.args.map { |arg| value(arg) }
+      named = e.named.to_h { |arg| {arg.name, value(arg.value)} }
+      if target = callee(e)
+        contracted(e, target, args, named)
+      else
+        havoc if !e.post && changes_self?(e)
+        fresh("value")
+      end
+    end
+
+    # A call to a method the prover found: its `expects` are proved, and
+    # unless it is a message, its `guarantees` are assumed for the result.
+    private def contracted(e : Call, target : {TypeDecl, Method, Bool}, args : Array(Term), named : Hash(String, Term)) : Term
+      decl, m, own = target
+      scope = bindings(m, args, named)
+      entry = own ? scope.merge(fields(@vars)) : scope
+      expects(e, decl, m, own, entry)
       havoc if !e.post && changes_self?(e)
-      fresh("value")
+      result = fresh("value", Smt.integer(m.ret), m.ret)
+      return result if e.post
+      after = scope.merge({"result" => result})
+      after.merge!(fields(@vars)) if own
+      in_scope(after, entry) do
+        m.guarantees.each { |clause| assume(clause) }
+        decl.maintains.each { |clause| assume(clause) } if own && maintained?(m)
+      end
+      result
+    end
+
+    # A bare name that is no variable: a call on `self` when the type has a
+    # method of that name.
+    private def bare_call(e : Ident) : Term
+      return unknown(e) if @clause || @decl.try(&.methods.none? { |method| method.name == e.name && !method.self_recv })
+      call(Call.new(e.line, e.col, nil, e.name, [] of Expr, [] of NamedArg, nil, false, e.line, e.col))
+    end
+
+    # The type and method a call reaches, and whether it is on the object
+    # being proved, when the prover can tell: a call on `self`, on a named
+    # type, or on a receiver whose type a round reported.
+    private def callee(e : Call) : {TypeDecl, Method, Bool}?
+      recv = e.recv
+      decl = case recv
+             when Nil, SelfRef then @decl
+             when TypeRef      then (type = recv.type).is_a?(NamedType) ? @named[type.name]? : nil
+             else                   receiver_decl(e)
+             end
+      decl || return
+      static = recv.is_a?(TypeRef)
+      m = decl.methods.find { |each| each.name == e.name && each.self_recv == static } || return
+      {decl, m, !static && (recv.nil? || recv.is_a?(SelfRef))}
+    end
+
+    private def receiver_decl(e : Call) : TypeDecl?
+      printed = @receivers[{@path, e.name_line, e.name_col}]? || return
+      name = printed.split("->").last.split(/[\[ ]/).first
+      @named[name]?
+    end
+
+    # The callee's parameters, bound to the arguments' terms.
+    private def bindings(m : Method, args : Array(Term), named : Hash(String, Term)) : Hash(String, Term)
+      bound = {} of String => Term
+      m.params.each_with_index do |param, i|
+        arg = named[param.name]? || args[i]?
+        bound[param.name] = arg if arg
+      end
+      bound
+    end
+
+    private def fields(vars : Hash(String, Term)) : Hash(String, Term)
+      vars.select { |name, _| name.starts_with?('@') }
+    end
+
+    # The callee's `expects` must hold at the call, and so must the type's
+    # `maintains` when the callee is on this object and assumes it.
+    private def expects(e : Call, decl : TypeDecl, m : Method, own : Bool, scope : Hash(String, Term)) : Nil
+      label = "#{decl.name}.#{m.name}"
+      clauses = m.expects.map { |clause| {clause, "expects #{clause.text} of #{label}"} }
+      if own && !e.post && maintained?(m)
+        decl.maintains.each { |clause| clauses << {clause, "maintains #{clause.text} before #{label}"} }
+      end
+      clauses.each do |clause, what|
+        in_scope(scope, scope) { obligation(e, what, bool(clause_term(clause.cond))) }
+      rescue Untranslatable
+        uncovered(e, "#{what}: it uses something the prover cannot model")
+      end
+    end
+
+    # Runs the block with `vars` as the names in scope and `entry` as what
+    # `old` reads.
+    private def in_scope(vars : Hash(String, Term), entry : Hash(String, Term), &) : Nil
+      saved = {@vars, @entry}
+      @vars, @entry = vars, entry
+      begin
+        yield
+      ensure
+        @vars, @entry = saved
+      end
     end
 
     PONY_CONVERSIONS = %w[i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 isize usize ilong ulong]

@@ -148,6 +148,37 @@ flowchart TD
 2. **`if x = @a.shift?` is a loop.** `shift?` is inlined from a yielding method, so the walk meets a loop it cannot see in the source. The report names the line and says "in an inlined method", since the inlined copy's column means nothing to a reader. Step 5, which models `shift?` as a size that goes down by one, lifts this.
 3. **The counters remain the bulk.** Of the buffer's 13 counterexamples, 6 are a counter or a sum at the type's maximum.
 
+### Step 4: calls
+
+A call proves what the callee `expects`, then assumes what it `guarantees`.
+
+```mermaid
+flowchart TD
+    A["b = half(a)"] --> F{{"callee found?"}}
+    F -- "no" --> H["result unknown;<br/>fields forgotten if it may change them"]
+    F -- yes --> E["prove its expects,<br/>with its parameters bound to the arguments"]
+    E --> S{{"a message, <~ ?"}}
+    S -- yes --> R["result unknown:<br/>the handler runs later"]
+    S -- "no" --> G["assume its guarantees:<br/>result, and old() as before the call"]
+    style A stroke:#1565c0,stroke-width:3px
+    style G stroke:#2e7d32,stroke-width:3px
+```
+
+1. **The callee is found** for a call on `self`, on a type (`Box.new`), or on a receiver whose type one more type-check round reports. `prove` asks for that round; `check` never runs it.
+2. **A call on `self`** to a public method must also establish the type's `maintains`, which the callee assumes, and afterwards may assume the callee kept it.
+3. **A message** proves the handler's `expects` at the send. Its `guarantees` describe a later moment, so the sender assumes nothing.
+4. **A bare name** such as `release` is a call when the type has such a method. Steps 1 and 3 read it as an unknown value, so they did not forget the fields it may change. That was unsound, and is fixed.
+
+| Program | Proved | Counterexample | Not covered | Step 3 |
+|---|---|---|---|---|
+| `examples/contracts` | 10 | 1 | 9 | 7 · 1 · 6 |
+| `bench/savina/bank_transaction` | 6 | 6 | 3 | 5 · 6 · 3 |
+| `bench/savina/bounded_buffer` | 1 | 13 | 11 | 1 · 13 · 10 |
+
+1. **Every `expects` with only parameters in it is proved** at its calls, in the three programs: `deposit(100)`, `Stack.new(2)`, and the bank's `deposit` message from `transfer`.
+2. **Another object's fields are the new wall.** `account.withdraw(30)` expects `amount <= @balance`, a field of `account`, which the caller cannot see. Proving it needs each object's fields modelled at the caller, and a call's `guarantees` about them (`deposit` raises `@balance`), and aliasing: two names for one object. That is the step from SPARK's Silver towards what Dafny does with frames, and beyond the spike.
+3. **Sizes are the other wall.** `size < @limit` and the buffer's `@buffer.size` wait for step 5.
+
 ## Decisions
 
 1. **Integers** are mathematical integers with range facts.

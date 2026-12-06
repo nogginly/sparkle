@@ -293,6 +293,123 @@ describe "sparkle prove" do
     ]
   end
 
+  it "proves a callee's expects and assumes its guarantees" do
+    _, lines = prove(<<-SPK)
+      class C
+        def half(a : Int32) : Int32
+          expects a >= 0
+          guarantees result >= 0, result <= a
+          a / 2
+        end
+
+        def m(a : Int32) : Int32
+          b = half(a)
+          b + 1
+        end
+
+        def n(a : Int32) : Int32
+          return 0 if a < 0
+          b = half(a)
+          a - b
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:16: guarantees result >= 0: proved",
+      "p.spk:4:29: guarantees result <= a: proved",
+      "p.spk:5:5: division by zero: proved",
+      "p.spk:5:5: overflow: proved",
+      "p.spk:9:9: expects a >= 0 of C.half: counterexample, when a = -1",
+      "p.spk:10:5: overflow: counterexample",
+      "p.spk:15:9: expects a >= 0 of C.half: proved",
+      "p.spk:16:5: overflow: proved",
+      "6 proved, 2 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
+  it "proves the expects of a call on another object and of a constructor" do
+    _, lines = prove(<<-SPK)
+      class Box
+        @size : Int32 = 0
+
+        def self.new(size : Int32)
+          expects size > 0
+          @size = size
+        end
+
+        def take(n : Int32) : Int32
+          expects n > 0, n <= @size
+          n
+        end
+      end
+
+      class User
+        def m(n : Int32) : Int32
+          box = Box.new(n)
+          box.take(1)
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:17:11: expects size > 0 of Box.new: counterexample, when n = 0",
+      "p.spk:18:5: expects n > 0 of Box.take: proved",
+      "p.spk:18:5: not covered: expects n <= @size of Box.take: it uses something the prover cannot model",
+      "1 proved, 1 counterexample, 0 unknown, 1 not covered, 0 wrapping",
+    ]
+  end
+
+  it "proves the expects of a message but assumes none of its guarantees" do
+    _, lines = prove(<<-SPK)
+      actor Counter
+        @count : UInt8 = 0
+
+        on add(n : UInt8)
+          expects n < 10
+          guarantees @count == n
+          @count = n
+        end
+
+        on go(n : UInt8)
+          self <~ add(n)
+          @count + 1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:6:16: guarantees @count == n: proved",
+      "p.spk:11:5: expects n < 10 of Counter.add: counterexample, when n = 10",
+      "p.spk:12:5: overflow: counterexample, when @count = 255",
+      "1 proved, 2 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
+  it "proves maintains before a call on self that assumes it" do
+    _, lines = prove(<<-SPK)
+      class C
+        maintains @x >= 0
+
+        @x : Int32 = 0
+
+        def ref bump
+          @x += 0
+        end
+
+        def ref m(a : Int32)
+          @x = a
+          bump
+          @x = 0
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @x >= 0 after C.bump: proved",
+      "p.spk:2:13: maintains @x >= 0 after C.m: proved",
+      "p.spk:7:5: overflow: proved",
+      "p.spk:12:5: maintains @x >= 0 before C.bump: counterexample, when a = -1",
+      "3 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+  end
+
   it "does not cover a clause that calls a method" do
     code, lines = prove(<<-SPK)
       class C

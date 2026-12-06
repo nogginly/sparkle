@@ -219,7 +219,14 @@ module Sparkle
           err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: rounds.inliner.origins, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
           return 1
         end
-        prover = Prover.new(project.files, project.programs, project.units.last.files).collect
+        receivers = Set({String, Int32, Int32}).new
+        project.files.each_with_index do |file, i|
+          each_call(project.programs[i]) { |position, _, _, bare| receivers << {file, *position} unless bare }
+        end
+        types = session.check(receivers) do |packages|
+          lower_project(packages, project, rounds.calls) { |i| current = i }
+        end.types
+        prover = Prover.new(project.files, project.programs, project.units.last.files, types).collect
         results = prover.results
         output.print ProofReport.text(results, prover.wrapping)
         results.any?(&.verdict.in?(:counterexample, :unknown)) ? 1 : 0
