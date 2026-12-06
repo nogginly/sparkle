@@ -144,6 +144,22 @@ describe "end to end" do
       err.should eq "main.spk:6:16: contract failed in Counter.add: guarantees result == 99\n"
     end
 
+    {
+      "Int32 n + 1 at the maximum"       => {"n : Int32 = 2147483647", "m = n + 1", 9, "arithmetic overflow"},
+      "UInt8 u += 1 at 255"              => {"u : UInt8 = 255", "u += 1", 5, "arithmetic overflow"},
+      "USize 0 - 1"                      => {"z : USize = 0", "w = z - 1", 9, "arithmetic overflow"},
+      "unary minus of the Int32 minimum" => {"m : Int32 = -2147483647 - 1", "k = -m", 9, "arithmetic overflow"},
+      "division by a zero variable"      => {"d : Int32 = 0", "q = 10 / d", 9, "division by zero"},
+      "remainder by a zero variable"     => {"d : Int32 = 0", "r = 10 % d", 9, "division by zero"},
+    }.each do |name, (setup, statement, col, message)|
+      it "stops on #{name}, naming the operation's place" do
+        source = "actor Main\n  def self.new(env : Env)\n    #{setup}\n    #{statement}\n  end\nend\n"
+        code, _, err = run_source(source)
+        code.should eq 1
+        err.should eq "main.spk:4:#{col}: #{message}\n"
+      end
+    end
+
     it "checks only expects in a release build" do
       code, _, err = run_source(CONTRACTED.sub("ARG", "1"), release: true)
       code.should eq(0), err

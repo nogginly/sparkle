@@ -164,7 +164,7 @@ env.out <~ print("#{1 + n * 3} #{(1 + n) * 3} #{label}")
 22 24 odd and big
 ```
 
-`&&`, `||` and `!` are `and`, `or` and `not` underneath. Overflow wraps for `+ - *`.
+`&&`, `||` and `!` are `and`, `or` and `not` underneath. Integer `+ - *` stop on overflow; see [checked arithmetic](types.md#checked-arithmetic) and the wrapping `&+ &- &*`.
 
 `& | ^ >>` work on integers, and bind tighter than a comparison, so `flags & mask == 8` is `(flags & mask) == 8`, as in Crystal:
 

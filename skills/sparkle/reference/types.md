@@ -41,6 +41,30 @@ env.out <~ print("#{n.u8} #{n.f64 / 8}")
 
 A conversion to a narrower type truncates; it does not fail.
 
+## Checked arithmetic
+
+Integer `+ - *`, `/`, `%`, unary `-` and `+= -= *= /= %=` stop the program when the result does not fit the type, or when the divisor is zero, as in Crystal. The message names the operation's place and exits with status 1:
+
+```text
+main.spk:4:9: arithmetic overflow
+main.spk:7:9: division by zero
+```
+
+`&+`, `&-`, `&*` and `&+= &-= &*=` wrap instead. Use them where wrapping is the point, such as a hash:
+
+```crystal
+h : UInt32 = 2166136261
+h = (h ^ 97) &* 16777619
+big : UInt32 = 4294967295
+env.out <~ print("#{h} #{big &+ 2}")
+```
+
+```text
+3826002220 1
+```
+
+Floats and strings keep their usual `+`. `<<`, `>>` and conversions such as `n.u8` are not checked. The checks stay in `--release` builds.
+
 ## Math
 
 `Math` has `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `exp`, `log`, `log2`, `log10`, `cbrt` and `hypot(x, y)`, all on `Float64`, and the constants `Math::PI` and `Math::E`. They need no `require`. A `Float64` prints as Pony does, so `4.0` is `4`.

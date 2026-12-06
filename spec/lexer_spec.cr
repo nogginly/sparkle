@@ -34,6 +34,18 @@ describe Lexer do
     lex("a & b | c ^ d >> e").select(&.kind.op?).map(&.text).should eq ["&", "|", "^", ">>"]
   end
 
+  it "lexes the wrapping operators as single tokens" do
+    %w[&+ &- &* &+= &-= &*=].each do |op|
+      toks = lex("a #{op} b").select(&.kind.op?)
+      toks.map(&.text).should eq [op]
+    end
+  end
+
+  it "still lexes & and &. as before" do
+    lex("a & b").select(&.kind.op?).map(&.text).should eq ["&"]
+    texts("xs.map(&.size)").should eq ["xs", ".", "map", "(", "&.", "size", ")"]
+  end
+
   it "joins a line that ends in a bitwise operator" do
     lex("a ^\n  b").count(&.kind.newline?).should eq 1
     lex("a &\n  b").count(&.kind.newline?).should eq 1
