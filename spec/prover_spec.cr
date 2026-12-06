@@ -1,0 +1,258 @@
+require "file_utils"
+require "./spec_helper"
+
+include Sparkle
+
+MAIN = <<-SPK
+
+  actor Main
+    def self.new(env : Env)
+    end
+  end
+
+  SPK
+
+# Runs `sparkle prove` on `source` plus an `actor Main`; returns the exit
+# code and the report's lines. Pending when ponyc or z3 is not found.
+private def prove(source : String) : {Int32, Array(String)}
+  RULE_HOME || pending!("ponyc not found")
+  Process.find_executable("z3") || pending!("z3 not found")
+  dir = File.join(Dir.tempdir, "sparkle-prove-#{Process.pid}-#{Random.rand(1_000_000)}")
+  Dir.mkdir_p(dir)
+  begin
+    path = File.join(dir, "p.spk")
+    File.write(path, source + MAIN)
+    output = IO::Memory.new
+    err = IO::Memory.new
+    code = Driver.prove(path, output, err)
+    err.to_s.should eq ""
+    {code, output.to_s.lines}
+  ensure
+    FileUtils.rm_rf(dir)
+  end
+end
+
+describe "sparkle prove" do
+  it "finds the overflow in a deposit and proves a withdrawal" do
+    code, lines = prove(<<-SPK)
+      class Account
+        maintains @balance >= 0
+
+        @balance : Int64 = 0
+
+        def ref deposit(amount : Int64)
+          expects amount > 0
+          @balance += amount
+        end
+
+        def ref withdraw(amount : Int64)
+          expects amount > 0, amount <= @balance
+          guarantees @balance == old(@balance) - amount
+          @balance -= amount
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @balance >= 0 after Account.deposit: proved",
+      "p.spk:2:13: maintains @balance >= 0 after Account.withdraw: proved",
+      "p.spk:8:5: overflow: counterexample, when @balance = 9223372036854775807, amount = 1",
+      "p.spk:13:16: guarantees @balance == old(@balance) - amount: proved",
+      "p.spk:14:5: overflow: proved",
+      "4 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
+  it "finds a constructor that does not establish maintains" do
+    code, lines = prove(<<-SPK)
+      class Bad
+        maintains @balance >= 0
+        @balance : Int64
+
+        def self.new(balance : Int64)
+          @balance = balance
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @balance >= 0 after Bad.new: counterexample, when balance = -1",
+      "0 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
+  it "checks division by zero and the overflow of the minimum divided by -1" do
+    code, lines = prove(<<-SPK)
+      class Div
+        def free(a : Int32, b : Int32) : Int32
+          a / b
+        end
+
+        def nonzero(a : Int32, b : Int32) : Int32
+          expects b != 0
+          a / b
+        end
+
+        def positive(a : Int32, b : Int32) : Int32
+          expects b > 0
+          a / b
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:5: division by zero: counterexample, when b = 0",
+      "p.spk:3:5: overflow: counterexample, when a = -2147483648, b = -1",
+      "p.spk:8:5: division by zero: proved",
+      "p.spk:8:5: overflow: counterexample, when a = -2147483648, b = -1",
+      "p.spk:13:5: division by zero: proved",
+      "p.spk:13:5: overflow: proved",
+      "3 proved, 3 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
+  it "checks a narrowing conversion against the target's range" do
+    code, lines = prove(<<-SPK)
+      class Narrow
+        def free(x : Int32) : UInt8
+          x.to_u8
+        end
+
+        def bounded(x : Int32) : UInt8
+          expects x >= 0, x <= 255
+          x.to_u8
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:5: overflow: counterexample, when x = 256",
+      "p.spk:8:5: overflow: proved",
+      "1 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
+  it "checks the right side of && only where the left side is true" do
+    code, lines = prove(<<-SPK)
+      class Guard
+        def f(a : Int32, b : Int32) : Bool
+          ok = b != 0 && a / b > 1
+          ok
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:20: division by zero: proved",
+      "p.spk:3:20: overflow: counterexample, when a = -2147483648, b = -1",
+      "1 proved, 1 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
+  it "does not cover a branch, and exits 0 when nothing fails" do
+    code, lines = prove(<<-SPK)
+      class C
+        def m(a : Int32) : Bool
+          if a > 1
+            return true
+          end
+          false
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:5: not covered: a branch or loop; the rest of C.m is not checked",
+      "0 proved, 0 counterexample, 0 unknown, 1 not covered, 0 wrapping",
+    ]
+    code.should eq 0
+  end
+
+  it "does not cover a clause that calls a method" do
+    code, lines = prove(<<-SPK)
+      class C
+        def size : Int32
+          1
+        end
+
+        def one : Int32
+          guarantees size == 1
+          1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:7:16: not covered: guarantees size == 1: it uses something the prover cannot model",
+      "0 proved, 0 counterexample, 0 unknown, 1 not covered, 0 wrapping",
+    ]
+    code.should eq 0
+  end
+
+  it "lists wrapping operations" do
+    code, lines = prove(<<-SPK)
+      class Wrap
+        def hash(h : UInt32, x : Int32) : UInt32
+          y = x.u8
+          h &* 31
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:9: wraps: .u8",
+      "p.spk:4:5: wraps: &*",
+      "0 proved, 0 counterexample, 0 unknown, 0 not covered, 2 wrapping",
+    ]
+    code.should eq 0
+  end
+
+  it "exits 0 when everything is proved" do
+    code, lines = prove(<<-SPK)
+      class Ok
+        def f(x : Int32) : Int32
+          expects x > 0, x < 100
+          x + 1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:5: overflow: proved",
+      "1 proved, 0 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+    code.should eq 0
+  end
+
+  it "keeps an actor's field across a call on another object, but not a class's" do
+    code, lines = prove(<<-SPK)
+      class Holder
+        maintains @n < 100
+        @n : Int64 = 0
+        @items : Array(Int64) = [] of Int64
+
+        def ref bump
+          expects @n < 99
+          @items.push(1)
+          @n += 1
+        end
+      end
+
+      actor Keeper
+        maintains @n < 100
+        @n : Int64 = 0
+        @items : Array(Int64) = [] of Int64
+
+        on bump
+          expects @n < 99
+          @items.push(1)
+          @n += 1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @n < 100 after Holder.bump: counterexample",
+      "p.spk:9:5: overflow: counterexample",
+      "p.spk:14:13: maintains @n < 100 after Keeper.bump: proved",
+      "p.spk:21:5: overflow: proved",
+      "2 proved, 2 counterexample, 0 unknown, 0 not covered, 0 wrapping",
+    ]
+    code.should eq 1
+  end
+end

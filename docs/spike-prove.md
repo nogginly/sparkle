@@ -114,7 +114,8 @@ Each step ends with specs, and the spike's code stays on its branch until the fi
 2. **A gap the tests never hit.** The bank's `Account.new` breaks `maintains @balance >= 0` when given a negative balance: it has no `expects balance >= 0`. The runtime check would catch it, but only on the run that passes one.
 3. **Counters are noise.** `@completed += 1` on a `USize` fails at `USize::MAX`. True for one method alone, unreachable in practice: it would take 2⁶⁴ messages. Most of the buffer's counterexamples are these. A bound in `maintains` would prove them, at the cost of writing it; or the report could group them.
 4. **Wrapped inputs.** The bank's `transactions.i64 * 1_000` overflows for a large `transactions`, which comes from the command line through a wrapping `.i64`. A real finding: `to_i64` would have stopped at the conversion instead.
-5. **Branches and loops cover most of the rest.** Every "not covered" in the three programs is an `if`, a `while`, an inlined loop or a block. Step 3 is where the coverage comes from.
+5. **Calls in a class cost precision.** A call on another object may change a class's fields through an alias, so the prover forgets them; a check after it can fail with no named values to show. An actor's fields change only through its own methods, so an actor keeps them. Capabilities could narrow this for classes: a call that cannot reach `self` as `ref` cannot change it.
+6. **Branches and loops cover most of the rest.** Every "not covered" in the three programs is an `if`, a `while`, an inlined loop or a block. Step 3 is where the coverage comes from.
 
 ## Decisions
 
