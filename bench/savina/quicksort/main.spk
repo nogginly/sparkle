@@ -101,7 +101,7 @@ actor Main
     ordered = true
     checksum : UInt64 = 0
     data.each_with_index do |x, i|
-      checksum = checksum * 31 + x
+      checksum = checksum &* 31 &+ x
       begin
         ordered = false if i > 0 && data[i - 1]! > x
       rescue

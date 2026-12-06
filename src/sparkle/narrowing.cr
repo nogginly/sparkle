@@ -145,12 +145,13 @@ module Sparkle
 
     private def expr(e : Expr) : Expr
       case e
-      when If      then if_(e)
-      when Ternary then ternary(e)
-      when While   then while_(e)
-      when Binary  then logical(e)
-      when Unary   then not_(e)
-      when Call    then call(e)
+      when If       then if_(e)
+      when Ternary  then ternary(e)
+      when While    then while_(e)
+      when Binary   then CHECKED.includes?(e.op) ? checked(e) : logical(e)
+      when Unary    then not_(e)
+      when OpAssign then checked(e)
+      when Call     then call(e)
       when FieldRead
         e.name == "string" && (shown = shown_nil(e, e.recv)) ? shown : children(e)
       when Index   then tuple_index(e)
@@ -384,6 +385,47 @@ module Sparkle
       FieldRead.new(e.line, e.col, e.recv, "_#{arg.text.to_i + 1}")
     end
 
+    CHECKED = {"+", "-", "*", "/", "%"}
+
+    # An integer operation, `a + b`, `-a` or `a += b`, marked to be checked
+    # for overflow once a round gives its type (spec, *Checked arithmetic*).
+    private def checked(e : Binary | Unary | OpAssign) : Expr
+      case e
+      when Binary
+        e.left = expr(e.left)
+        e.right = expr(e.right)
+      when Unary
+        e.operand = expr(e.operand)
+      when OpAssign
+        e.value = expr(e.value)
+        return e unless CHECKED.includes?(e.op)
+      end
+      return e if e.checked
+      printed = type_of(e)
+      return e unless printed && INTEGER.matches?(printed)
+      e.checked = PonyType.parse(printed)
+      @decided = true
+      e
+    end
+
+    # `x.to_u8` and the other conversions, marked with the type of `x` once a
+    # round gives it, when it is a number (spec, *Checked arithmetic*).
+    private def conversion(e : Call, recv : Expr) : Expr
+      e.recv = expr(recv)
+      return e if e.converts
+      printed = case recv
+                when IntLit   then recv.suffix || "I32"
+                when FloatLit then recv.suffix || "F64"
+                else               type_of(recv)
+                end
+      return e unless printed && (INTEGER.matches?(printed) || FLOAT.matches?(printed))
+      e.converts = PonyType.parse(printed)
+      @decided = true
+      e
+    end
+
+    FLOAT = /\AF(?:32|64)\b/
+
     INTEGER = /\A[IU](?:8|16|32|64|128|Size|Long)\b/
 
     # `a << b`: a shift when `a` is an integer, by its type from a round, and
@@ -433,6 +475,7 @@ module Sparkle
 
     # `!x` on an optional is `x.nil?`.
     private def not_(e : Unary) : Expr
+      return checked(e) if e.op == "-"
       if e.op == "!" && (term = single_term(e.operand, false)) && term.kind == :present && (subject = term.subject)
         return Call.new(e.line, e.col, expr(subject), "nil?", [] of Expr, [] of NamedArg, nil, false, e.line, e.col)
       end
@@ -443,6 +486,7 @@ module Sparkle
     # otherwise.
     private def call(e : Call) : Expr
       recv = e.recv
+      return conversion(e, recv) if recv && Rules::CONVERSIONS.has_key?(e.name) && e.args.empty? && e.named.empty? && !e.block
       if recv && e.name == "try" && e.args.size <= 1 && (e.block || e.args[0]?.is_a?(AmpMethod))
         type = optional(recv) || return children(e)
         name, body = try_body(e)

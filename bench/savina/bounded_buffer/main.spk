@@ -141,7 +141,7 @@ primitive Work
   def busy(steps : USize) : USize
     x : USize = 1
     steps.times do |i|
-      x = (x * 31) + i
+      x = (x &* 31) &+ i
     end
     x
   end

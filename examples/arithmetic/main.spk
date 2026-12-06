@@ -1,0 +1,68 @@
+# Integer arithmetic stops on overflow; the & forms wrap.
+
+actor Main
+  def self.new(env : Env)
+    a : Int32 = 2147483646
+    top = a + 1
+    env.out <~ print("#{top}")
+
+    b : Int32 = -2147483647
+    bottom = b - 1
+    flipped = -b
+    env.out <~ print("#{bottom} #{flipped}")
+
+    c : Int32 = 46340
+    square = c * c
+    env.out <~ print("#{square}")
+
+    m : Int32 = -7
+    quotient = m / 2
+    remainder = m % 3
+    env.out <~ print("#{quotient} #{remainder}")
+
+    u : UInt8 = 254
+    next_u = u + 1
+    x : UInt8 = 15
+    product = x * 17
+    env.out <~ print("#{next_u} #{product}")
+
+    full : UInt8 = 255
+    zero = full - 255
+    half = full / 2
+    low = full % 16
+    z : UInt8 = 0
+    negated = -z
+    env.out <~ print("#{zero} #{half} #{low} #{negated}")
+
+    big : UInt32 = 4294967295
+    wrapped = big &+ 2
+    doubled = big &* 2
+    none : UInt32 = 0
+    under = none &- 1
+    env.out <~ print("#{wrapped} #{doubled} #{under}")
+
+    n : UInt32 = 4294967290
+    n &+= 10
+    env.out <~ print("#{n}")
+
+    h : UInt32 = 2166136261
+    bytes = [102, 111, 111, 98, 97, 114] of UInt8
+    bytes.each do |byte|
+      h = (h ^ byte.u32) &* 16777619
+    end
+    env.out <~ print("#{h}")
+
+    f : Float64 = 0.5
+    sum = f + 0.25
+    scaled = f * 3.0
+    env.out <~ print("#{sum} #{scaled}")
+
+    greeting = "ab" + "cd"
+    env.out <~ print(greeting)
+
+    wide : Int32 = 200
+    real = -3.7
+    env.out <~ print("#{wide.to_u8} #{wide.to_i64} #{real.to_i32} #{300.to_i16}")
+    env.out <~ print("#{(wide + 100).u8} #{wide.to_f64 / 8.0}")
+  end
+end

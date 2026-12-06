@@ -138,6 +138,27 @@ describe Parser do
     b.right.as(Binary).op.should eq "*"
   end
 
+  it "gives &+ and &- the precedence of + and -, and &* that of *" do
+    b = expr("a &+ b * c").as(Binary)
+    b.op.should eq "&+"
+    b.right.as(Binary).op.should eq "*"
+    b = expr("a &* b + c").as(Binary)
+    b.op.should eq "+"
+    b.left.as(Binary).op.should eq "&*"
+  end
+
+  it "parses &+= as an OpAssign with op &+" do
+    e = expr("x &+= 1").as(OpAssign)
+    e.op.should eq "&+"
+    e.checked.should be_nil
+  end
+
+  it "leaves checked unset after parsing" do
+    expr("a + b").as(Binary).checked.should be_nil
+    expr("-a").as(Unary).checked.should be_nil
+    expr("a += 1").as(OpAssign).checked.should be_nil
+  end
+
   it "parses ternary, postfix if and unless" do
     expr("a ? b : c").should be_a(Ternary)
     i = expr("x = 1 if c").as(If)

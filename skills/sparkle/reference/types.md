@@ -28,18 +28,42 @@ Pony's short names (`U8`, `I32`, `F64`) are accepted too. Every other Pony stand
 
 ## Converting numbers
 
-Numbers never convert on their own. A conversion is a method named after the target: `u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64`.
+Numbers never convert on their own. Convert with Crystal's names, `to_i8` … `to_i128`, `to_u8` … `to_u128`, `to_i` (`Int32`), `to_u` (`UInt32`), `to_f32`, `to_f64`, `to_f`, and Sparkle's `to_isize` and `to_usize`. A conversion to an integer stops the program when the value does not fit, as arithmetic does; from a float it truncates toward zero.
 
 ```crystal
 n = 300_u32
-env.out <~ print("#{n.u8} #{n.f64 / 8}")
+env.out <~ print("#{n.to_u16} #{n.to_f64 / 8} #{-3.7.to_i32}")
 ```
 
 ```text
-44 37.5
+300 37.5 -3
 ```
 
-A conversion to a narrower type truncates; it does not fail.
+Pony's names, `u8 u16 … usize i8 … isize f32 f64`, are the wrapping form, as `&+` is for `+`: `300_u32.u8` is `44`.
+
+## Checked arithmetic
+
+Integer `+ - *`, `/`, `%`, unary `-` and `+= -= *= /= %=` stop the program when the result does not fit the type, or when the divisor is zero, as in Crystal. The message names the operation's place and exits with status 1:
+
+```text
+main.spk:4:9: arithmetic overflow
+main.spk:7:9: division by zero
+```
+
+`&+`, `&-`, `&*` and `&+= &-= &*=` wrap instead. Use them where wrapping is the point, such as a hash:
+
+```crystal
+h : UInt32 = 2166136261
+h = (h ^ 97) &* 16777619
+big : UInt32 = 4294967295
+env.out <~ print("#{h} #{big &+ 2}")
+```
+
+```text
+3826002220 1
+```
+
+Floats and strings keep their usual `+`. `<<` and `>>` are not checked, nor are Pony's conversions such as `n.u8`; `n.to_u8` is. The checks stay in `--release` builds.
 
 ## Math
 

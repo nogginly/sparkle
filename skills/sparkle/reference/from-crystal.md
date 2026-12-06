@@ -4,7 +4,9 @@ Sparkle reads like Crystal, but it has no type inference across methods and no m
 
 | Crystal | Sparkle |
 |---|---|
-| `x = 0` is `Int32`, and mixes with other integers | `x = 0` is `Int32`, and mixes with nothing. Convert with `.u64`, `.usize`; or write `x : USize = 0` |
+| `x = 0` is `Int32`, and mixes with other integers | `x = 0` is `Int32`, and mixes with nothing. Convert with `.to_u64`, `.to_usize`; or write `x : USize = 0` |
+| `+ - *` on integers raise `OverflowError`; `&+ &- &*` wrap | The same operators and the same rule, but the program stops with `main.spk:L:C: arithmetic overflow` and status 1: `rescue OverflowError` is not possible. Division by zero stops likewise |
+| `x.to_u8` raises when out of range; `x.to_u8!` wraps | `x.to_u8` stops the program likewise; the wrapping form is Pony's `x.u8`, since a trailing `!` means a call can fail |
 | `def foo(x)` infers its types | Every parameter has a type: `def foo(x : String)` |
 | `def initialize(x)` and `Foo.new(x)` | `def self.new(x : T)` and `Foo.new(x)` |
 | `getter name : T`, `setter`, `property`, and the `?` forms | Supported inside a type's body; the type is required unless the field is declared above. `getter!` and `property!` are not: write the method. `record` and other macros are not supported |
@@ -28,7 +30,7 @@ Sparkle reads like Crystal, but it has no type inference across methods and no m
 ```crystal
 ticks : USize = 0
 limit = 3
-limit_size = limit.usize
+limit_size = limit.to_usize
 env.out <~ print("#{ticks < limit_size}")
 ```
 

@@ -72,8 +72,8 @@ end
 
 primitive Mix
   def hash(x : UInt64) : UInt64
-    h = x * 0x9E3779B97F4A7C15_u64
-    (h ^ (h >> 29)) * 0xBF58476D1CE4E5B9_u64
+    h = x &* 0x9E3779B97F4A7C15_u64
+    (h ^ (h >> 29)) &* 0xBF58476D1CE4E5B9_u64
   end
 end
 
@@ -81,7 +81,7 @@ primitive Work
   def busy(steps : USize) : USize
     x : USize = 1
     steps.times do |i|
-      x = (x * 31) + i
+      x = (x &* 31) &+ i
     end
     x
   end
