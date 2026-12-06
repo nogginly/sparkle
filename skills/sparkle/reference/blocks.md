@@ -53,7 +53,7 @@ env.out <~ print("#{total}")
 12
 ```
 
-- `n.times` counts from 0 to `n - 1`. `n` must be a `USize`, so write `count : USize = 4`, or call `n.usize`.
+- `n.times` counts from 0 to `n - 1`. `n` must be a `USize`, so write `count : USize = 4`, or call `n.to_usize`.
 - `(a..b).each` includes `b`; `(a...b).each` stops before it. The elements are `USize`.
 
 ## Loop bodies

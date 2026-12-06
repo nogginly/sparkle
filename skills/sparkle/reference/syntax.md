@@ -89,7 +89,7 @@ env.out <~ print("#{a} #{b} #{c} #{d} #{e} #{f}")
 
 `x = 0` makes an `Int32`. A bare literal alone in `"#{…}"` or as a receiver (`7.string`) has no type to ask: give it a variable first.
 
-Division of integers is integer division. Integer types never mix: `Int32 + UInt64` is an error. Convert with `.u64`, `.i32`, `.usize` and so on.
+Division of integers is integer division. Integer types never mix: `Int32 + UInt64` is an error. Convert with `.to_u64`, `.to_i32`, `.to_usize` and so on, which stop on a value that does not fit.
 
 ## Strings and chars
 
@@ -164,7 +164,7 @@ env.out <~ print("#{1 + n * 3} #{(1 + n) * 3} #{label}")
 22 24 odd and big
 ```
 
-`&&`, `||` and `!` are `and`, `or` and `not` underneath. Overflow wraps for `+ - *`.
+`&&`, `||` and `!` are `and`, `or` and `not` underneath. Integer `+ - *` stop on overflow; see [checked arithmetic](types.md#checked-arithmetic) and the wrapping `&+ &- &*`.
 
 `& | ^ >>` work on integers, and bind tighter than a comparison, so `flags & mask == 8` is `(flags & mask) == 8`, as in Crystal:
 

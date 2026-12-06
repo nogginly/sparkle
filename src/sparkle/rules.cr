@@ -5,6 +5,14 @@ module Sparkle
   # The translation rules that depend only on names and declarations, used by
   # the lowerer, the driver and the diagnostics.
   module Rules
+    # Crystal's number conversions and the Pony type each gives.
+    CONVERSIONS = {
+      "to_i8" => "I8", "to_i16" => "I16", "to_i32" => "I32", "to_i64" => "I64", "to_i128" => "I128",
+      "to_u8" => "U8", "to_u16" => "U16", "to_u32" => "U32", "to_u64" => "U64", "to_u128" => "U128",
+      "to_isize" => "ISize", "to_usize" => "USize", "to_i" => "I32", "to_u" => "U32",
+      "to_f32" => "F32", "to_f64" => "F64", "to_f" => "F64",
+    }
+
     PONY_RESERVED = Set{
       "actor", "and", "as", "be", "box", "break", "class", "compile_error",
       "compile_intrinsic", "consume", "continue", "do", "else", "elseif", "embed",

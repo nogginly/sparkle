@@ -80,7 +80,7 @@ actor Barber
   end
 
   on cut(customer : Customer, room : WaitingRoom)
-    @checksum += Work.busy(@work)
+    @checksum &+= Work.busy(@work)
     @haircuts += 1
     customer <~ done
     room <~ ready
@@ -111,7 +111,7 @@ primitive Work
   def busy(steps : USize) : USize
     x : USize = 1
     steps.times do |i|
-      x = (x * 31) + i
+      x = (x &* 31) &+ i
     end
     x
   end

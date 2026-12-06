@@ -19,6 +19,13 @@ What Sparkle does not do, and what to write instead.
 | Destructuring: `(a, b) = pair` | Read `pair[0]` and `pair[1]` |
 | Contract clauses on a method that yields, an abstract method or a `tag` method; `maintains` in a trait, interface or primitive | Check in the callers, or in a method that does not yield |
 
+## Arithmetic
+
+| Gap | Instead |
+|---|---|
+| Overflow and division by zero stop the program; there is no `OverflowError` to `rescue` | Test the operands first, or use `&+ &- &*` to wrap |
+| A float within rounding of the largest `Int64` or `UInt64` converts without failing | Compare against the range before converting |
+
 ## Typeless translation
 
 Sparkle translates before it knows types. These follow, each with its way out.
