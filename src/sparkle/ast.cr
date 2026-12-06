@@ -66,9 +66,9 @@ module Sparkle
   # `bang` is `a[i]!`, which may fail; `nilable` is `a[i]?`, nil instead.
   node Index, Expr, recv : Expr, args : Array(Expr), bang : Bool, nilable : Bool = false
   node Assign, Expr, target : Expr, value : Expr, type : TypeNode?, multiple : Bool = false
-  node OpAssign, Expr, target : Expr, op : String, value : Expr
-  node Binary, Expr, op : String, left : Expr, right : Expr
-  node Unary, Expr, op : String, operand : Expr
+  node OpAssign, Expr, target : Expr, op : String, value : Expr, checked : TypeNode? = nil
+  node Binary, Expr, op : String, left : Expr, right : Expr, checked : TypeNode? = nil
+  node Unary, Expr, op : String, operand : Expr, checked : TypeNode? = nil
   node Ternary, Expr, cond : Expr, then_ : Expr, else_ : Expr
   node If, Expr, cond : Expr, then_ : Array(Expr), else_ : Array(Expr)?, negate : Bool = false, is_elsif : Bool = false, modifier : Bool = false
   node While, Expr, cond : Expr, body : Array(Expr), inverted : Bool = false

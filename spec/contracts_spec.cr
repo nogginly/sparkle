@@ -2,29 +2,6 @@ require "./spec_helper"
 
 include Sparkle
 
-private SUPPORT_USES = <<-PONY
-  use @fprintf[I32](stream: Pointer[U8] tag, fmt: Pointer[U8] tag, ...)
-  use @pony_os_stderr[Pointer[U8]]()
-  use @exit[None](status: I32)
-
-  PONY
-
-private SUPPORT = <<-'PONY'
-
-  primitive _SpkContract
-    fun fail(message: String) =>
-      @fprintf(@pony_os_stderr(), "%s\n".cstring(), message.cstring())
-      @exit(I32(1))
-
-    fun keep(value: Any val) =>
-      None
-
-    fun absurd[T](): T =>
-      _SpkContract.fail("unreachable code was reached")
-      _SpkContract.absurd[T]()
-
-  PONY
-
 private def contracted(source : String, all : Bool = true) : Program
   program = Parser.parse(source)
   Contracts.support(program) if Contracts.apply(program, "main.spk", all: all)

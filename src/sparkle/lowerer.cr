@@ -16,6 +16,7 @@ module Sparkle
 
     BINARY = {
       "+" => Tk::PLUS, "-" => Tk::MINUS, "*" => Tk::MULTIPLY, "/" => Tk::DIVIDE, "%" => Tk::REM,
+      "&+" => Tk::PLUS, "&-" => Tk::MINUS, "&*" => Tk::MULTIPLY,
       "==" => Tk::EQ, "!=" => Tk::NE, "<" => Tk::LT, "<=" => Tk::LE, ">" => Tk::GT, ">=" => Tk::GE,
       ">>" => Tk::RSHIFT, "&" => Tk::AND, "|" => Tk::OR, "^" => Tk::XOR, "is" => Tk::IS, "isnt" => Tk::ISNT,
     }
@@ -28,7 +29,11 @@ module Sparkle
 
     HEX_ESCAPES = {'x' => 2, 'u' => 4, 'U' => 6}
 
-    LITERAL_ARITHMETIC = %w[+ - * / %]
+    LITERAL_ARITHMETIC = %w[+ - * / % &+ &- &*]
+
+    # The `_SpkContract` helper for each checked operator, and the `Integer`
+    # method it calls.
+    CHECKED = {"+" => {"add", "addc"}, "-" => {"sub", "subc"}, "*" => {"mul", "mulc"}, "/" => {"div", "divc"}, "%" => {"rem", "remc"}}
 
     CHAR_HEX_ESCAPES = {'x' => 2}
 
@@ -126,10 +131,68 @@ module Sparkle
         plain_fun("keep", params([{"value", @tree.nominal("Any", pos, cap: Tk::VAL)}], pos), [reference("None", pos)], pos),
         absurd_fun(pos),
       ]
+      CHECKED.each_value { |name, method| members << checked_fun(name, method, pos) }
+      members << checked_fun("neg", "subc", pos)
       @tree.add(@tree.node(Tk::PRIMITIVE, pos, [id(Contracts::SUPPORT, pos), none, none, none, @tree.node(Tk::MEMBERS, pos, members), none, none], scope: true))
       @tree.use_ffi(ffi_decl("exit", nominal("None", pos), pos, params([{"status", nominal("I32", pos)}], pos)))
       @tree.use_ffi(ffi_decl("pony_os_stderr", @tree.nominal("Pointer", pos, [nominal("U8", pos)]), pos, none))
       @tree.use_ffi(ffi_decl("fprintf", nominal("I32", pos), pos, params([{"stream", bytes.call}, {"fmt", bytes.call}], pos, variadic: true)))
+    end
+
+    # `fun name[T: Integer[T] val](a: T, b: T, at: String): T`, which returns
+    # `a.method(b)` and calls `fail` with `at` when it overflows; `div` and
+    # `rem` first fail on a zero `b`. `neg` takes no `b` and returns
+    # `(a - a).subc(a)`. Zero is `b - b`, as a literal cannot be a `T`.
+    private def checked_fun(name : String, method : String, pos : {Int32, Int32}) : Node
+      t = -> { nominal("T", pos) }
+      ref = ->(local : String) { reference(local, pos) }
+      constraint = @tree.nominal("Integer", pos, [t.call], Tk::VAL)
+      type_params = @tree.node(Tk::TYPEPARAMS, pos, [@tree.node(Tk::TYPEPARAM, pos, [id("T", pos), constraint, none])])
+      unary = name == "neg"
+      list = [{"a", t.call}]
+      list << {"b", t.call} unless unary
+      list << {"at", nominal("String", pos)}
+      fail = ->(message : String) do
+        text = @tree.node(Tk::PLUS, pos, [ref.call("at"), @tree.named(Tk::STRING, ": #{message}", pos), none])
+        call = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id("fail", pos)]), @tree.node(Tk::POSITIONALARGS, pos, [@tree.node(Tk::SEQ, pos, [text])]), none, none])
+        @tree.node(Tk::SEQ, pos, [call], scope: true)
+      end
+      when_ = ->(cond : Node, message : String) { @tree.node(Tk::IF, pos, [@tree.node(Tk::SEQ, pos, [cond]), fail.call(message), none], scope: true) }
+      body = [] of Node
+      if name == "div" || name == "rem"
+        zero = @tree.node(Tk::SEQ, pos, [@tree.node(Tk::MINUS, pos, [ref.call("b"), ref.call("b"), none])])
+        body << when_.call(@tree.node(Tk::EQ, pos, [ref.call("b"), zero, none]), "division by zero")
+      end
+      recv = unary ? @tree.node(Tk::SEQ, pos, [@tree.node(Tk::MINUS, pos, [ref.call("a"), ref.call("a"), none])]) : ref.call("a")
+      operand = @tree.node(Tk::SEQ, pos, [ref.call(unary ? "a" : "b")])
+      call = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [recv, id(method, pos)]), @tree.node(Tk::POSITIONALARGS, pos, [operand]), none, none])
+      body << @tree.node(Tk::ASSIGN, pos, [@tree.node(Tk::LET, pos, [id("c", pos), none]), call])
+      body << when_.call(@tree.node(Tk::DOT, pos, [ref.call("c"), id("_2", pos)]), "arithmetic overflow")
+      body << @tree.node(Tk::DOT, pos, [ref.call("c"), id("_1", pos)])
+      @tree.node(Tk::FUN, pos, [none, id(name, pos), type_params, params(list, pos), t.call, none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
+    end
+
+    # `_SpkContract.name[type](args…, "file:line:col")`, for a checked
+    # operator at `e`.
+    private def checked_call(name : String, type : TypeNode, args : Array(Node), e : Expr) : Node
+      pos = at(e)
+      contract_support(pos)
+      method = @tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id(name, pos)])
+      callee = @tree.node(Tk::QUALIFY, pos, [method, @tree.node(Tk::TYPEARGS, pos, [type(type)])])
+      args += [@tree.named(Tk::STRING, "#{File.basename(@file)}:#{e.line}:#{e.col}", pos)]
+      @tree.node(Tk::CALL, pos, [callee, @tree.node(Tk::POSITIONALARGS, pos, args.map { |arg| @tree.node(Tk::SEQ, pos, [arg]) }), none, none])
+    end
+
+    # `left op right`, through a `_SpkContract` helper when `checked` gives
+    # the integer type.
+    # An op-assignment's probe, if it has one, holds the operation.
+    private def arithmetic(op : String, kind : Tk, checked : TypeNode?, left : Node, right : Node, e : Expr) : Node
+      if checked && (helper = CHECKED[op]?)
+        return checked_call(helper[0], checked, [left, right], e)
+      end
+      plain = @tree.node(kind, at(e), [left, right, none])
+      pos = e.is_a?(OpAssign) ? @narrowing[e.object_id]? : nil
+      pos ? @tree.node(Tk::SEQ, pos, [plain]) : plain
     end
 
     private def absurd_fun(pos : {Int32, Int32}) : Node
@@ -575,6 +638,9 @@ module Sparkle
       end
       kind = BINARY[e.op]? || unsupported(e, "this operator")
       identity = kind == Tk::IS || kind == Tk::ISNT
+      if checked = e.checked
+        return arithmetic(e.op, kind, checked, operand(e.left), operand(e.right), e)
+      end
       ordered(e.left, [e.right], operand(e.left)) do |left|
         @tree.node(kind, at(e), identity ? [left, operand(e.right)] : [left, operand(e.right), none])
       end
@@ -593,6 +659,9 @@ module Sparkle
     end
 
     private def unary(e : Unary) : Node
+      if (checked = e.checked) && e.op == "-"
+        return checked_call("neg", checked, [operand(e.operand)], e)
+      end
       kind = case e.op
              when "!" then Tk::NOT
              when "-" then Tk::UNARY_MINUS
@@ -732,7 +801,7 @@ module Sparkle
         return other_op_assign(e, target, kind)
       end
       name = target.is_a?(IVarRef) ? ivar(target.name) : local(target.name)
-      sum = @tree.node(kind, at(e), [reference(name, at(target)), operand(e.value), none])
+      sum = arithmetic(e.op, kind, e.checked, reference(name, at(target)), operand(e.value), e)
       result = @tree.node(Tk::ASSIGN, at(e), [reference(name, at(target)), sum])
       value ? with_value(e, result, reference(name, at(target))) : result
     end
@@ -744,11 +813,11 @@ module Sparkle
         name_at = {target.name_line, target.name_col}
         recv = setter_receiver(target)
         current = @tree.node(Tk::CALL, name_at, [@tree.node(Tk::DOT, name_at, [receiver(recv), id(Rules.pony_method_name(target.name, false), name_at)]), none, none, none])
-        sum = @tree.node(kind, at(e), [current, operand(e.value), none])
+        sum = arithmetic(e.op, kind, e.checked, current, operand(e.value), e)
         setter = @tree.node(Tk::DOT, name_at, [receiver(recv), id("set_#{target.name}", name_at)])
         @tree.node(Tk::CALL, name_at, [setter, @tree.node(Tk::POSITIONALARGS, name_at, [@tree.node(Tk::SEQ, at(e), [sum])]), none, none])
       when Index, FieldRead
-        sum = @tree.node(kind, at(e), [expr(target), operand(e.value), none])
+        sum = arithmetic(e.op, kind, e.checked, expr(target), operand(e.value), e)
         @tree.node(Tk::ASSIGN, at(e), [expr(target), sum])
       else unsupported(e, "this assignment")
       end
@@ -932,7 +1001,7 @@ module Sparkle
     end
 
     private def expr(e : Expr) : Node
-      if pos = @narrowing[e.object_id]?
+      if (pos = @narrowing[e.object_id]?) && !e.is_a?(OpAssign)
         return @tree.node(Tk::SEQ, pos, [lower_expr(e)])
       end
       lower_expr(e)

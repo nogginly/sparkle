@@ -70,9 +70,10 @@ describe Inliner do
         end
         SPK
       code.should eq(0), tree
-      tree.should eq parsed(<<-PONY, home)
+      tree.should eq parsed(<<-PONY + SUPPORT_USES + <<-PONY + SUPPORT + <<-PONY, home)
         use "spk_prelude"
 
+        PONY
         class Bag
           var _items: Array[U32]
 
@@ -81,6 +82,7 @@ describe Inliner do
 
           fun spk_yf_items(): this->Array[U32] =>
             _items
+        PONY
 
         actor Main
           new create(env: Env) =>
@@ -89,7 +91,7 @@ describe Inliner do
             var y1_self = bag
             for y1_x in y1_self.spk_yf_items().values() do
               var y2_v = y1_x
-              total = total + y2_v
+              total = _SpkContract.add[U32 val](total, y2_v, "main.spk:19:7")
             end
             env.out.print(total.string())
 

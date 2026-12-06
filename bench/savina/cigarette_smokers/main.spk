@@ -17,7 +17,7 @@ actor Smoker
   on smoke
     @smoked += 1
     @arbiter <~ started
-    @checksum += Work.busy(@work)
+    @checksum &+= Work.busy(@work)
   end
 
   on stop(id : USize)
@@ -85,7 +85,7 @@ primitive Work
   def busy(steps : USize) : USize
     x : USize = 1
     steps.times do |i|
-      x = (x * 31) + i
+      x = (x &* 31) &+ i
     end
     x
   end
