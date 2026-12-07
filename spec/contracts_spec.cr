@@ -60,13 +60,16 @@ describe Contracts do
 
     it "rejects clauses out of place" do
       bad = {
-        "class C\n  def f\n    x = 1\n    expects x > 0\n  end\nend\n"          => "4:5: `expects` must open a `def` or `be`, before its body",
-        "class C\n  def f\n    guarantees true\n    expects true\n  end\nend\n" => "4:5: `expects` must come before `guarantees`",
-        "class C\n  @a : U8 = 0\n  maintains @a == 0\nend\n"                    => "3:3: `maintains` must come before the fields and methods of class C",
-        "class C\n  def f(x : U8)\n    expects old(x) > 0\n  end\nend\n"        => "3:13: `old` is only allowed in `guarantees`",
-        "class C\n  maintains result\nend\n"                                    => "2:13: `result` is only allowed in `guarantees`",
-        "class C\n  def f\n    maintains true\n  end\nend\n"                    => "3:5: `maintains` must open a type, before its fields and methods",
-        "class C\n  def f(x : U8)\n    expects x > 0 x\n  end\nend\n"           => "3:19: unexpected 'x'",
+        "class C\n  def f\n    x = 1\n    expects x > 0\n  end\nend\n"                                    => "4:5: `expects` must open a `def` or `be`, before its body",
+        "class C\n  def f\n    guarantees true\n    expects true\n  end\nend\n"                           => "4:5: `expects` must come before `guarantees`",
+        "class C\n  @a : U8 = 0\n  maintains @a == 0\nend\n"                                              => "3:3: `maintains` must come before the fields and methods of class C",
+        "class C\n  def f(x : U8)\n    expects old(x) > 0\n  end\nend\n"                                  => "3:13: `old` is only allowed in `guarantees`",
+        "class C\n  maintains result\nend\n"                                                              => "2:13: `result` is only allowed in `guarantees`",
+        "class C\n  def f\n    maintains true\n  end\nend\n"                                              => "3:5: `maintains` must open a type, before its fields and methods, or a loop's body, before its statements",
+        "class C\n  def f(a : Array(U8))\n    a.each do |x|\n      maintains true\n    end\n  end\nend\n" => "4:17: `maintains` in a block is not supported yet: only `while`, `until` and `loop do` take it",
+        "class C\n  def f(x : U8)\n    while true\n      maintains (x = 1) > 0\n    end\n  end\nend\n"    => "4:20: a contract cannot assign",
+        "class C\n  def f(x : U8)\n    while true\n      maintains old(x) > 0\n    end\n  end\nend\n"     => "4:17: `old` is only allowed in `guarantees`",
+        "class C\n  def f(x : U8)\n    expects x > 0 x\n  end\nend\n"                                     => "3:19: unexpected 'x'",
       }
       bad.each do |source, message|
         expect_raises(ParseError) { Parser.parse(source) }.try { |e| "#{e.line}:#{e.col}: #{e.message}" }.should eq message
@@ -180,6 +183,44 @@ describe Contracts do
 
           fun box _spk_maintains(spk_after: String) =>
             if not (_n >= 0) then _SpkContract.fail("main.spk:2:13: contract failed after " + spk_after.string() + ": maintains @n >= 0") end
+        PONY
+    end
+
+    it "checks a loop's maintains before each test of its condition" do
+      contract_rule <<-SPK, <<-PONY
+        class C
+          @n : Int32 = 0
+
+          def ref fill(k : Int32)
+            until @n >= k
+              maintains @n >= 0
+              @n += 1
+            end
+            loop do
+              maintains @n <= k
+              break
+            end
+          end
+        end
+        SPK
+        class C
+          var _n: I32 = 0
+
+          new create() => None
+
+          fun ref fill(k: I32) =>
+            while
+              if not (_n >= 0) then _SpkContract.fail("main.spk:6:17: contract failed in C.fill: maintains @n >= 0") end
+              (not (_n >= k))
+            do
+              _n = _n + 1
+            end
+            while
+              if not (_n <= k) then _SpkContract.fail("main.spk:10:17: contract failed in C.fill: maintains @n <= k") end
+              (true)
+            do
+              break
+            end
         PONY
     end
 

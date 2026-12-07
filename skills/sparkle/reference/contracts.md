@@ -1,6 +1,6 @@
 # Contracts
 
-A method states what it `expects` of its caller and what it `guarantees` in return; a type states what it `maintains`. Each clause is checked when the program runs.
+A method states what it `expects` of its caller and what it `guarantees` in return; a type, or a loop, states what it `maintains`. Each clause is checked when the program runs.
 
 ```crystal
 class Account
@@ -49,6 +49,7 @@ left 70
 | `expects cond, …` | first lines of a `def` or `on` | on entry | the caller broke the contract |
 | `guarantees cond, …` | after any `expects` | on each normal return | the method broke its promise |
 | `maintains cond, …` | first lines of a `class`, `struct` or `actor` | after each constructor, public `ref` method and message handler | the type broke its own rule |
+| `maintains cond, …` | first lines of a `while`, `until` or `loop do` body | each time the loop tests its condition | the loop broke its own rule |
 
 - The body starts at the first line that is not a clause.
 - Commas separate conditions; each is checked and reported on its own.
@@ -101,12 +102,37 @@ actor Counter
 end
 ```
 
+## On a loop
+
+A `maintains` at the top of a body holds before and after each step of that body: for a type, each method; for a loop, each pass.
+
+```crystal
+class Counter
+  @n : USize = 0
+  @items : Array(Int32) = [] of Int32
+
+  def ref fill
+    while @items.size < 5
+      maintains @n <= 3 * @items.size
+      @items << 1
+      @n += 3
+    end
+  end
+end
+```
+
+- It is checked on entry, before the first test of the condition, and again before each later test, including after a pass that `next` ends early.
+- `break`, `return` and `raise` leave mid-pass without a check.
+- A condition sees the locals, parameters and fields in scope. `old` and `result` are errors in it, and so is an assignment.
+- A failure reads `main.spk:7:17: contract failed in Counter.fill: maintains @n <= 3 * @items.size`.
+- In a block, such as one given to `each` or `times`, it is an error for now.
+
 ## Builds
 
 | Command | Checks |
 |---|---|
 | `sparkle check`, `sparkle build`, `sparkle run` | every clause |
-| `--release` | `expects` only |
+| `--release` | `expects` only; a loop's `maintains` is dropped |
 | `--release --contracts=all` | every clause |
 
 Clauses on a method that yields, an abstract method or a `tag` method are not supported yet. See [limits](limits.md).

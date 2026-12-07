@@ -41,7 +41,7 @@ module Sparkle
 
     def apply : Bool
       if Rules.inline_only?(@decl)
-        @decl.methods.each { |method| (method.expects.first? || method.guarantees.first?).try { |clause| unsupported(clause, "an inline-only method") } }
+        @decl.methods.each { |method| (method.expects.first? || method.guarantees.first? || loop_clauses(method).first?).try { |clause| unsupported(clause, "an inline-only method") } }
         return false
       end
       maintains = @decl.maintains
@@ -54,6 +54,7 @@ module Sparkle
       methods = [] of Method
       @decl.methods.each do |method|
         validate(method)
+        used = true if @all && loop_checks(method)
         guarantees = @all ? method.guarantees : [] of Clause
         checked = !maintains.empty? && maintained?(method)
         if method.expects.empty? && guarantees.empty? && !checked
@@ -228,6 +229,48 @@ module Sparkle
       end
     end
 
+    # Each loop's `maintains` in `m`, made into checks run before each test
+    # of its condition (spec, *`maintains` on a loop*). Returns whether
+    # there were any.
+    private def loop_checks(m : Method) : Bool
+      found = false
+      loops(m).each do |clauses, set|
+        next if clauses.empty?
+        found = true
+        set.call(clauses.map do |clause|
+          message = StrLit.new(clause.line, clause.col, ["#{place(clause)}: contract failed in #{label(m)}: maintains #{escape(clause.text)}"] of String | Expr)
+          check(clause, clause.cond.clone, message).as(Expr)
+        end)
+      end
+      found
+    end
+
+    private def loop_clauses(m : Method) : Array(Clause)
+      loops(m).flat_map(&.[0])
+    end
+
+    # The loops in `m`'s body, each `while` and `until` and each block, of
+    # which only `loop do` may carry clauses: their clauses, and a setter
+    # for their checks.
+    private def loops(m : Method) : Array({Array(Clause), Proc(Array(Expr), Nil)})
+      found = [] of {Array(Clause), Proc(Array(Expr), Nil)}
+      (m.body || return found).each do |stmt|
+        Walk.find(stmt) do |e|
+          case e
+          when While
+            target = e
+            found << {target.maintains, ->(checks : Array(Expr)) { target.checks = checks; nil }}
+          when Call
+            if block = e.block
+              found << {block.maintains, ->(checks : Array(Expr)) { block.checks = checks; nil }}
+            end
+          end
+          false
+        end
+      end
+      found
+    end
+
     private def check(clause : Clause, cond : Expr, message : StrLit) : Expr
       fail = Call.new(clause.line, clause.col, TypeRef.new(clause.line, clause.col, NamedType.new(clause.line, clause.col, SUPPORT)), "fail", [message] of Expr, [] of NamedArg, nil, true, clause.line, clause.col)
       If.new(clause.line, clause.col, cond, [fail] of Expr, nil, true)
@@ -338,6 +381,7 @@ module Sparkle
       case e
       when Lambda, While, Sequence, RunOnce, Recover
         e.cond = f.call(e.cond) if e.is_a?(While)
+        e.checks = block.call(e.checks) if e.is_a?(While) || e.is_a?(Lambda)
         e.body = block.call(e.body)
       when If
         e.cond = f.call(e.cond)

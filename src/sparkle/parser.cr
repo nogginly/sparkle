@@ -614,7 +614,7 @@ module Sparkle
     private def parse_stmt : Array(Expr)
       t = tok
       error("`#{t.text}` must open a `def` or `be`, before its body") if t.kw?("expects") || t.kw?("guarantees")
-      error("`maintains` must open a type, before its fields and methods") if t.kw?("maintains")
+      error("`maintains` must open a type, before its fields and methods, or a loop's body, before its statements") if t.kw?("maintains")
       error("`#{t.text}` is a keyword and cannot be a name") if t.kind.kw? && (peek.op?("=") || peek.op?(":") || peek.op?(",") || (OP_ASSIGN.has_key?(peek.text) && peek.kind.op?))
       e = if t.kind.ident? && peek.op?(":")
             advance
@@ -676,6 +676,7 @@ module Sparkle
     def parse_expr : Expr
       left = parse_ternary
       t = tok
+      error("a contract cannot assign", t) if @clause && (t.op?("=") || (t.kind.op? && OP_ASSIGN.has_key?(t.text)))
       if t.op?("=")
         check_target(left)
         advance
@@ -795,7 +796,7 @@ module Sparkle
           blk = parse_block
           c = e.is_a?(Ident) ? Call.new(e.line, e.col, nil, e.name, [] of Expr, [] of NamedArg, nil, false, e.line, e.col) : e.as(Call)
           c.block = blk
-          e = c
+          e = check_block(c)
         else
           break
         end
@@ -880,7 +881,7 @@ module Sparkle
       end
       line = recv ? recv.line : n.line
       col = recv ? recv.col : n.col
-      Call.new(line, col, recv, n.text, args, named, block, parens, n.line, n.col)
+      check_block(Call.new(line, col, recv, n.text, args, named, block, parens, n.line, n.col))
     end
 
     private def parse_call_args(args : Array(Expr), named : Array(NamedArg)) : Nil
@@ -911,13 +912,34 @@ module Sparkle
         end
         expect_op("|")
       end
+      clauses = loop_clauses
       body = parse_stmts
       if brace
         expect_op("}")
       else
         expect_kw("end")
       end
-      Lambda.new(t.line, t.col, params, body, brace)
+      Lambda.new(t.line, t.col, params, body, brace, clauses)
+    end
+
+    # The `maintains` lines that open a loop's body.
+    private def loop_clauses : Array(Clause)
+      skip_separators
+      clauses = [] of Clause
+      while tok.kw?("maintains")
+        clauses.concat(parse_clause)
+      end
+      clauses
+    end
+
+    # A block takes `maintains` only as the body of `loop do`.
+    private def check_block(call : Call) : Call
+      block = call.block || return call
+      clause = block.maintains.first? || return call
+      unless call.recv.nil? && call.name == "loop" && block.params.empty?
+        raise ParseError.new("`maintains` in a block is not supported yet: only `while`, `until` and `loop do` take it", clause.line, clause.col)
+      end
+      call
     end
 
     # --- primaries -------------------------------------------------------
@@ -1103,9 +1125,10 @@ module Sparkle
       when "while", "until"
         advance
         cond = parse_expr
+        clauses = loop_clauses
         body = parse_stmts
         expect_kw("end")
-        While.new(t.line, t.col, cond, body, t.text == "until")
+        While.new(t.line, t.col, cond, body, t.text == "until", clauses)
       when "case"
         parse_case
       when "begin"

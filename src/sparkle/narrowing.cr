@@ -339,9 +339,10 @@ module Sparkle
         terms = terms(e.cond)
         if terms && terms.any? { |term| term.kind == :present && term.local } && leading_assigns?(terms)
           looped = branch(e, terms, e.body, [Break.new(e.line, e.col).as(Expr)])
-          return While.new(e.line, e.col, BoolLit.new(e.line, e.col, true), [looped] of Expr)
+          return While.new(e.line, e.col, BoolLit.new(e.line, e.col, true), [looped] of Expr, false, e.maintains, stmts(e.checks))
         end
       end
+      e.checks = stmts(e.checks)
       e.cond = truth(e.cond)
       waiting(e.cond) { e.body = stmts(e.body) }
       e

@@ -73,6 +73,19 @@ module Sparkle
     @assumed = Set(String).new
     @promising = false
     @walked = Set(String).new
+    @loops = [] of LoopFrame
+
+    # A loop being walked: its clauses, how the report names it, and the
+    # state at each `break` in it.
+    private class LoopFrame
+      getter clauses : Array(Clause)
+      getter where : String
+      getter breaks = [] of Arm
+
+      def initialize(@clauses, @where)
+      end
+    end
+
     @label = ""
 
     @path = ""
@@ -197,6 +210,7 @@ module Sparkle
       @result = nil
       @raises = nil
       @assumed = Set(String).new
+      @loops = [] of LoopFrame
     end
 
     # Whether `maintains` must hold after `m`, as Contracts checks it.
@@ -329,18 +343,21 @@ module Sparkle
     # unknown value, after the checks inside it.
     private def other(e : Expr) : Term
       case e
-      when NilLit             then return Term.new(fresh("nil").text, true, present: "false")
-      when ArrayLit           then return array_literal(e)
-      when Index              then return index(e)
-      when If                 then return if_(e)
-      when Ternary            then return ternary(e)
-      when Case               then return case_(e)
-      when Return             then return return_(e)
-      when Raise              then raise_
-      when Begin              then return begin_(e)
-      when While, RunOnce     then raise Uncovered.new(e, "a loop")
-      when Break, Next, Yield then raise Uncovered.new(e, "a jump")
-      when Lambda             then raise Uncovered.new(e, "a block")
+      when NilLit   then return Term.new(fresh("nil").text, true, present: "false")
+      when ArrayLit then return array_literal(e)
+      when Index    then return index(e)
+      when If       then return if_(e)
+      when Ternary  then return ternary(e)
+      when Case     then return case_(e)
+      when Return   then return return_(e)
+      when Raise    then raise_
+      when Begin    then return begin_(e)
+      when While    then return loop_(e, e.cond, e.inverted, e.body, e.maintains)
+      when Break    then return break_(e)
+      when Next     then return next_(e)
+      when RunOnce  then raise Uncovered.new(e, "a loop")
+      when Yield    then raise Uncovered.new(e, "a jump")
+      when Lambda   then raise Uncovered.new(e, "a block")
       end
       raise Untranslatable.new if @clause
       Walk.map_children(e) { |child| value(child); child }
@@ -538,8 +555,9 @@ module Sparkle
       before = @facts.size
       @facts << guard
       r = bool(value(e.right))
-      added = @facts[(before + 1)..]
-      @facts = @facts[0, before] + added.map { |fact| "(=> #{guard} #{fact})" }
+      added = @facts.pop(@facts.size - before - 1)
+      @facts.pop
+      @facts.concat(added.map { |fact| "(=> #{guard} #{fact})" })
       Term.new("(#{e.op == "&&" ? "and" : "or"} #{l} #{r})", false)
     end
 
@@ -636,6 +654,9 @@ module Sparkle
       end
       recv = e.recv
       raise Untranslatable.new if @clause
+      if recv.nil? && e.name == "loop" && (body = e.block) && body.params.empty?
+        return loop_(e, nil, false, body.body, body.maintains)
+      end
       raise Uncovered.new(e, "a block") if e.block
       if (from = e.converts) && recv
         return conversion(e, recv, from)
@@ -954,6 +975,123 @@ module Sparkle
       arms << {normal ? conjunction(normal.facts) : "false", normal}
       arms << {rescued ? "(or #{points.map(&.[0]).join(' ')})" : "false", rescued}
       merge_all(arms)
+    end
+
+    # A loop (spec, *`maintains` on a loop*): its clauses proved on entry;
+    # then one pass from any state the loop may reach, with what the body
+    # changes forgotten and the clauses and condition assumed, proving the
+    # clauses at its end; then the state after the loop, where the clauses
+    # hold and the condition is false, joined with each `break`.
+    private def loop_(at : Expr, cond : Expr?, inverted : Bool, body : Array(Expr), clauses : Array(Clause)) : Term
+      raise Untranslatable.new if @clause
+      col, inlined = column(at)
+      frame = LoopFrame.new(clauses, "the loop at #{at.line}:#{col}#{inlined}")
+      clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} on entry to #{frame.where}") }
+      forget_changes(body)
+      clauses.each { |clause| assume(clause) }
+      test = cond ? bool(value(cond)) : "true"
+      test = "(not #{test})" if inverted
+      base = @facts.size
+      @loops << frame
+      begin
+        arm(test) do
+          block(body, false)
+          end_pass(frame, "")
+          nil
+        end
+      ensure
+        @loops.pop
+      end
+      arms = [{"(not #{test})", Arm.new(@vars.dup, [] of String, nil, @assumed.dup).as(Arm?)}]
+      frame.breaks.each do |point|
+        added = point.facts[base..]
+        arms << {conjunction(added), Arm.new(point.vars, added, nil, point.assumed).as(Arm?)}
+      end
+      merge_all(arms)
+      fresh("value")
+    end
+
+    private def end_pass(frame : LoopFrame, suffix : String) : Nil
+      frame.clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} after a pass of #{frame.where}#{suffix}") }
+    end
+
+    private def next_(e : Next) : Term
+      frame = @loops.last? || raise Uncovered.new(e, "a jump")
+      e.value.try { |v| value(v) }
+      end_pass(frame, " (next at #{e.line}:#{e.col})")
+      raise PathEnd.new
+    end
+
+    private def break_(e : Break) : Term
+      frame = @loops.last? || raise Uncovered.new(e, "a jump")
+      e.value.try { |v| value(v) }
+      frame.breaks << Arm.new(@vars.dup, @facts.dup, nil, @assumed.dup)
+      raise PathEnd.new
+    end
+
+    READS = %w[size empty? first? last? includes? index contains]
+
+    # Forgets what a loop's body may change: the variables it assigns, the
+    # sizes of the arrays it may change, and, when it may change this
+    # object, the fields. A forgotten integer keeps the bounds of its type,
+    # known before the loop or from the body's arithmetic on it.
+    private def forget_changes(body : Array(Expr)) : Nil
+      names = {} of String => String?
+      fields = false
+      body.each do |stmt|
+        Walk.find(stmt) do |e|
+          case e
+          when Assign, OpAssign
+            target = e.target
+            case target
+            when Ident   then names[target.name] ||= assigned_type(e)
+            when IVarRef then names["@#{target.name}"] ||= assigned_type(e)
+            else              fields ||= changes_self?(target)
+            end
+          when Call   then fields ||= call_changes(e)
+          when Binary then (arr = array_value(e.left)) && e.op == "<<" && forget(arr)
+          when Ident  then fields ||= !@vars.has_key?(e.name) && !!@decl.try(&.methods.any? { |method| method.name == e.name && !method.self_recv && mutates?(method) })
+          end
+          false
+        end
+      end
+      names.each do |name, hint|
+        old = @vars[name]? || next
+        int = @types[name]? || hint
+        @types[name] = int if int
+        term = fresh(name, int, old.int ? nil : NamedType.new(0, 0, "Bool"))
+        @inputs[term.text] = @inputs.values.includes?(name) ? "#{name} in the loop" : name
+        @vars[name] = term
+      end
+      havoc if fields
+    end
+
+    # The integer type an assignment shows its target has, if any.
+    private def assigned_type(e : Assign | OpAssign) : String?
+      case e
+      in OpAssign then Smt.integer(e.checked)
+      in Assign
+        value = e.value
+        Smt.integer(e.type) || (value.is_a?(Binary) || value.is_a?(Unary) ? Smt.integer(value.checked) : nil)
+      end
+    end
+
+    # What a call in a loop's body may change: arrays it is given, the
+    # array it is called on, and, returned, whether this object.
+    private def call_changes(e : Call) : Bool
+      e.args.each { |arg| (arr = array_value(arg)) && forget(arr) }
+      recv = e.recv
+      return false if recv && READS.includes?(e.name) && e.args.empty?
+      if recv && (arr = array_value(recv))
+        forget(arr)
+        return false
+      end
+      if recv.is_a?(Ident) && !@vars.has_key?(recv.name)
+        @vars.keys.select(&.starts_with?('#')).each { |name| @vars[name] = fresh("size", "USize") }
+      end
+      return false if e.post || !changes_self?(e)
+      target = callee(e)
+      !(target && target[2] && !mutates?(target[1]))
     end
 
     private def conjunction(facts : Array(String)) : String

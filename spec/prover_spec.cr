@@ -149,11 +149,11 @@ describe "sparkle prove" do
     code.should eq 1
   end
 
-  it "does not cover a loop, and exits 0 when nothing fails" do
+  it "does not cover a block, and exits 0 when nothing fails" do
     code, lines = prove(<<-SPK)
       class C
-        def m(a : Int32) : Bool
-          while a > 1
+        def m(a : Array(Int32)) : Bool
+          a.each do |x|
             return true
           end
           false
@@ -161,10 +161,107 @@ describe "sparkle prove" do
       end
       SPK
     lines.should eq [
-      "p.spk:3:5: not covered: a loop; the rest of C.m is not checked",
+      "p.spk:3:5: not covered: a block; the rest of C.m is not checked",
       "0 proved, 0 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
     ]
     code.should eq 0
+  end
+
+  it "proves a loop's maintains on entry and after a pass, and assumes it after the loop" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(n : Int32) : Int32
+          expects n >= 0
+          guarantees result == n
+          i = 0
+          while i < n
+            maintains i <= n
+            i += 1
+          end
+          i
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:16: guarantees result == n: proved",
+      "p.spk:7:17: maintains i <= n on entry to the loop at 6:5: proved",
+      "p.spk:7:17: maintains i <= n after a pass of the loop at 6:5: proved",
+      "p.spk:8:7: overflow: proved",
+      "4 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "finds a pass that breaks a loop's maintains" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(n : Int32) : Int32
+          expects n >= 0
+          i = 0
+          while i < n
+            maintains i <= n
+            i += 2
+          end
+          i
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:6:17: maintains i <= n on entry to the loop at 5:5: proved",
+      "p.spk:6:17: maintains i <= n after a pass of the loop at 5:5: counterexample, when i = -1, n = 0",
+      "p.spk:7:7: overflow: counterexample, when i = 2147483646",
+      "1 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "proves maintains at next and merges each break with the loop's end" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(n : Int32) : Int32
+          expects n >= 0
+          guarantees result == n
+          i = 0
+          loop do
+            maintains 0 <= i && i <= n
+            if i < n
+              i += 1
+              next
+            end
+            break
+          end
+          i
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:16: guarantees result == n: proved",
+      "p.spk:7:17: maintains 0 <= i && i <= n on entry to the loop at 6:5: proved",
+      "p.spk:7:17: maintains 0 <= i && i <= n after a pass of the loop at 6:5 (next at 10:9): proved",
+      "p.spk:9:9: overflow: proved",
+      "4 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "forgets what a loop changes and keeps what it does not" do
+    _, lines = prove(<<-SPK)
+      class C
+        @n : Int32 = 0
+        @items : Array(Int32) = [] of Int32
+
+        def ref m(k : Int32)
+          expects k < 10
+          @n = 5
+          while @items.size < 3
+            @items << k + 1
+            @n += 1
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:9:17: overflow: proved",
+      "p.spk:10:7: overflow: counterexample, when @n in the loop = 2147483647",
+      "1 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
   end
 
   it "proves each branch of an if under its condition" do
@@ -534,9 +631,8 @@ describe "sparkle prove" do
         @items : Array(Int32) = [] of Int32
 
         def ref fill
-          while @items.size < 5
-            @items << 1
-            @n += 3
+          [1, 2].each do |x|
+            @n += x
           end
         end
 
@@ -549,9 +645,9 @@ describe "sparkle prove" do
       SPK
     lines.should eq [
       "p.spk:2:13: maintains @n <= 10 after Counter.add: proved, assuming Counter.fill",
-      "p.spk:8:5: not covered: a loop; the rest of Counter.fill is not checked",
-      "p.spk:16:5: overflow: proved, assuming Counter.fill",
-      "p.spk:17:5: maintains @n <= 10 before Counter.fill: proved, assuming Counter.fill",
+      "p.spk:8:5: not covered: a block; the rest of Counter.fill is not checked",
+      "p.spk:15:5: overflow: proved, assuming Counter.fill",
+      "p.spk:16:5: maintains @n <= 10 before Counter.fill: proved, assuming Counter.fill",
       "0 proved, 3 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
     ]
   end
@@ -563,8 +659,8 @@ describe "sparkle prove" do
 
         def ref grow
           guarantees @x >= 0
-          while @x < 0
-            @x = 0
+          [0].each do |v|
+            @x = v
           end
         end
 
@@ -581,7 +677,7 @@ describe "sparkle prove" do
       end
       SPK
     lines.should eq [
-      "p.spk:6:5: not covered: a loop; the rest of Chain.grow is not checked",
+      "p.spk:6:5: not covered: a block; the rest of Chain.grow is not checked",
       "p.spk:12:16: guarantees @x >= 0: proved, assuming Chain.grow",
       "p.spk:17:16: guarantees result >= 0: proved, assuming Chain.grow",
       "0 proved, 2 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
