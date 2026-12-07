@@ -265,7 +265,7 @@ What stands between the benchmarks and a full proof, in order of what it would u
 ## Decisions
 
 1. **Integers** are mathematical integers with range facts.
-2. **Loops** are not covered in the spike. A loop invariant comes in a later change, with its name settled then. It changes what the prover can prove, not how it is built: a loop's checks, and any check after it that depends on what the loop changed, wait for it.
+2. **Loops** are not covered in the spike. A loop invariant comes in a later change. It changes what the prover can prove, not how it is built: a loop's checks, and any check after it that depends on what the loop changed, wait for it. It is written `maintains`, as a type's is: a `maintains` at the top of a body holds before and after each step of that body, a method call for a type and a pass for a loop. Contract words stay verbs that read as a sentence with the body as subject.
 3. **`sparkle prove`** is a command of its own, and the only one that needs z3. `sparkle check` keeps no dependency beyond the compiler linked into `sparkle`.
 4. **No switch turns checks off.** Wrapping is chosen per operation, with `&+ &- &*` and Pony's conversions, so the unchecked code in a program can be listed for an audit. `prove` reports each wrapping operation beside its obligations; a listing in `check`, which needs no solver, can follow.
 5. **The report has three headings**: proved, proved assuming, and unproved. It is strict at first: a promise taken on trust counts whether or not the proof needed it, and can be loosened later.
