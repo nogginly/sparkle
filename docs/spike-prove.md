@@ -1,0 +1,272 @@
+# Spike: proving the absence of runtime errors
+
+A plan for roadmap step 7, brought forward. The question it answers: can Sparkle prove, before a program runs, that its checks never fail, as SPARK does at its Silver level?
+
+## What "Silver" means here
+
+Every check that can stop a Sparkle program at run time becomes a proof obligation:
+
+| Check | Comes from | Obligation |
+|---|---|---|
+| Overflow, division by zero | `+ - * / %`, unary `-`, `to_u8` and friends | the result fits the type; the divisor is not zero |
+| `expects` | a method's clause | every caller establishes it |
+| `guarantees` | a method's clause | the body establishes it |
+| `maintains` | a type's clause | the constructor establishes it; each public `ref` method and handler keeps it |
+
+Each obligation ends in one of four verdicts: **proved**, **counterexample** (with the values that break it), **unknown** (the solver gave up), or **not covered** (a construct the spike cannot model yet).
+
+## How it works
+
+```mermaid
+flowchart TD
+    S["Sparkle source"] --> R["Type-check rounds<br/>(as for checked arithmetic)"]
+    R --> W["Walk each method:<br/>assume expects and maintains,<br/>follow each path"]
+    W --> O["One SMT-LIB query per obligation"]
+    O --> Z["z3"]
+    Z --> V{{"unsat?"}}
+    V -- yes --> P["proved"]
+    V -- "sat" --> C["counterexample,<br/>from z3's model"]
+    V -- "unknown" --> U["unknown"]
+    style S stroke:#1565c0,stroke-width:3px
+    style P stroke:#2e7d32,stroke-width:3px
+    style C stroke:#c62828,stroke-width:3px
+```
+
+1. **Types** come from the rounds that checked arithmetic already runs: every integer operation knows its type.
+2. **One method at a time.** A method assumes its `expects` and the type's `maintains`. A call to another method assumes that method's `guarantees`; its body is not looked at. This is how SPARK and Dafny scale.
+3. **Paths.** The walk follows each branch of an `if`, `case` and `&&`, carrying the conditions that lead there. At each check, it asks z3 whether the check can fail under those conditions.
+4. **Integers** are mathematical integers with range facts (`0 <= x <= 255` for a `UInt8`). SPARK and Why3 do this, and it keeps the solver fast; bit-vectors are exact, but slow on multiplication.
+5. **Arrays** are their `size`: a natural number that `<<` raises by one and a successful `shift?` lowers by one. Their contents are not modelled.
+6. **z3** runs as a process, reading SMT-LIB text on standard input. It installs from the system's packages or from the `z3-solver` wheel. Why3 was weighed and set aside: it needs OCaml and adds a layer the spike does not need.
+
+### An example
+
+```crystal
+on deposit(amount : Int64, from : Account, teller : Teller)
+  expects amount > 0
+  @balance += amount
+```
+
+The query for the overflow check, in outline:
+
+```lisp
+(declare-const balance Int)
+(declare-const amount Int)
+(assert (and (<= -9223372036854775808 balance) (<= balance 9223372036854775807)))
+(assert (and (<= -9223372036854775808 amount) (<= amount 9223372036854775807)))
+(assert (>= balance 0))          ; maintains
+(assert (> amount 0))            ; expects
+(assert (> (+ balance amount) 9223372036854775807))   ; the check fails
+(check-sat)                      ; sat: a counterexample
+```
+
+z3 answers `sat`, with a balance near the maximum, and the report reads:
+
+```text
+main.spk:23:5: overflow may happen: @balance += amount
+  when @balance = 9223372036854775807, amount = 1
+```
+
+That is a correct finding. The fix is the programmer's: a ceiling in `expects` or `maintains`, or a wider type.
+
+## What the spike will run on
+
+| Program | Expected |
+|---|---|
+| `examples/contracts` (a counter and a stack) | mostly proved |
+| `bench/savina/bank_transaction`, `Account` | `transfer` proved; `deposit` a counterexample, as above |
+| `bench/savina/bounded_buffer`, `Manager` | `@promised -= 1` in `data` a counterexample: it is safe only because of the protocol between actors, which one actor's proof cannot see |
+
+The last two are the interesting results: they show where per-method proof stops and where a program needs more contract to be proved.
+
+## Not in the spike
+
+- **Loops.** A `while` or `times` needs a loop invariant, which Sparkle cannot state yet. Its checks are reported as **not covered**.
+- **Messages between actors.** A message handler is proved alone; what one actor promises another is not modelled.
+- Floats, strings, generics, array contents, `yield` methods before inlining.
+- **Removing checks** that are proved. That is the payoff (nqueens pays about 35% for its checks), but it changes generated code and comes after the spike reports.
+- Gold level: proving `guarantees` that describe what a method computes, beyond the absence of errors. The machinery is the same, so `guarantees` are proved where the spike can, but the targets are not chosen for it.
+
+## Steps
+
+1. A command, `sparkle prove PATH`, that runs the rounds and prints one line per obligation.
+2. Straight-line methods: assignments, arithmetic, `expects`, `maintains`, `guarantees` with `old`.
+3. Branches and early `return`.
+4. Calls: assume the callee's `guarantees`.
+5. Arrays' `size`, `<<` and `shift?`.
+6. Run on the three targets, and write the findings into this document.
+
+Each step ends with specs, and the spike's code stays on its branch until the findings are read.
+
+## Findings so far
+
+### Step 1: straight-line methods
+
+`sparkle prove` exists, and walks each method until a branch, loop, jump or block.
+
+| Program | Proved | Counterexample | Not covered |
+|---|---|---|---|
+| `examples/contracts` | 7 | 1 | 6 |
+| `bench/savina/bank_transaction` | 5 | 6 | 4 |
+| `bench/savina/bounded_buffer` | 0 | 8 | 11 |
+
+1. **The predictions held.** `Account.deposit`'s `@balance += amount` fails at `@balance = 9223372036854775807, amount = 1`; `withdraw`, with `amount <= @balance`, is proved, as are its `guarantees`. The bounded buffer's `@promised -= 1` fails at `@promised = 0`, in `data` and in `exhausted`: the protocol keeps it positive, and one handler's proof cannot see the protocol.
+2. **A gap the tests never hit.** The bank's `Account.new` breaks `maintains @balance >= 0` when given a negative balance: it has no `expects balance >= 0`. The runtime check would catch it, but only on the run that passes one.
+3. **Counters are noise.** `@completed += 1` on a `USize` fails at `USize::MAX`. True for one method alone, unreachable in practice: it would take 2⁶⁴ messages. Most of the buffer's counterexamples are these. A bound in `maintains` would prove them, at the cost of writing it; or the report could group them.
+4. **Wrapped inputs.** The bank's `transactions.i64 * 1_000` overflows for a large `transactions`, which comes from the command line through a wrapping `.i64`. A real finding: `to_i64` would have stopped at the conversion instead.
+5. **Calls in a class cost precision.** A call on another object may change a class's fields through an alias, so the prover forgets them; a check after it can fail with no named values to show. An actor's fields change only through its own methods, so an actor keeps them. Capabilities could narrow this for classes: a call that cannot reach `self` as `ref` cannot change it.
+6. **Branches and loops cover most of the rest.** Every "not covered" in the three programs is an `if`, a `while`, an inlined loop or a block. Step 3 is where the coverage comes from.
+
+### Step 3: branches and early `return`
+
+The walk follows `if`, `unless`, the ternary, `case` and `return`; a `raise` ends its path.
+
+```mermaid
+flowchart TD
+    C["if a < 255"] --> Y["then arm<br/>assumes a < 255"]
+    C --> N["else arm<br/>assumes not (a < 255)"]
+    Y --> J{{"both arms live?"}}
+    N --> J
+    J -- yes --> M["join: each arm's facts under its guard;<br/>a field takes (ite guard then else)"]
+    J -- "one ended" --> K["keep the live arm,<br/>assume its guard"]
+    style C stroke:#1565c0,stroke-width:3px
+    style M stroke:#2e7d32,stroke-width:3px
+```
+
+1. **An arm is walked under its guard**, so `a + 1` in `if a < 255` is proved for a `UInt8`.
+2. **After the branch**, what each arm learned holds under that arm's guard, and a field each arm set takes the value its guard selects.
+3. **An arm that returns or raises** ends its path. A `return` proves the `guarantees` and `maintains` there, reported with "(return at L:C)". After the branch, the walk assumes that path was not taken, so `raise if a < 1` lets `a - 1` be proved.
+4. **A `case`** guards each `when` with its patterns where they compare the subject with a literal, and with an unknown flag otherwise, such as a type pattern. Earlier `when`s are negated, and so is every `when` for the `else`.
+
+| Program | Proved | Counterexample | Not covered | Step 1 |
+|---|---|---|---|---|
+| `examples/contracts` | 7 | 1 | 6 | 7 · 1 · 6 |
+| `bench/savina/bank_transaction` | 5 | 6 | 3 | 5 · 6 · 4 |
+| `bench/savina/bounded_buffer` | 1 | 13 | 10 | 0 · 8 · 11 |
+
+1. **Coverage moved less than step 1 predicted.** Branches were rarely the last obstacle. Behind each one sat a loop, a block (`each`) or an inlined `shift?`, and those stop the walk just as before. The buffer's `produce` is now walked to the end: its `% 1_000` is proved, and its hash's `*` and `+` overflow, as they can.
+2. **`if x = @a.shift?` is a loop.** `shift?` is inlined from a yielding method, so the walk meets a loop it cannot see in the source. The report names the line and says "in an inlined method", since the inlined copy's column means nothing to a reader. Step 5, which models `shift?` as a size that goes down by one, lifts this.
+3. **The counters remain the bulk.** Of the buffer's 13 counterexamples, 6 are a counter or a sum at the type's maximum.
+
+### Step 4: calls
+
+A call proves what the callee `expects`, then assumes what it `guarantees`.
+
+```mermaid
+flowchart TD
+    A["b = half(a)"] --> F{{"callee found?"}}
+    F -- "no" --> H["result unknown;<br/>fields forgotten if it may change them"]
+    F -- yes --> E["prove its expects,<br/>with its parameters bound to the arguments"]
+    E --> S{{"a message, <~ ?"}}
+    S -- yes --> R["result unknown:<br/>the handler runs later"]
+    S -- "no" --> G["assume its guarantees:<br/>result, and old() as before the call"]
+    style A stroke:#1565c0,stroke-width:3px
+    style G stroke:#2e7d32,stroke-width:3px
+```
+
+1. **The callee is found** for a call on `self`, on a type (`Box.new`), or on a receiver whose type one more type-check round reports. `prove` asks for that round; `check` never runs it.
+2. **A call on `self`** to a public method must also establish the type's `maintains`, which the callee assumes, and afterwards may assume the callee kept it.
+3. **A message** proves the handler's `expects` at the send. Its `guarantees` describe a later moment, so the sender assumes nothing.
+4. **A bare name** such as `release` is a call when the type has such a method. Steps 1 and 3 read it as an unknown value, so they did not forget the fields it may change. That was unsound, and is fixed.
+
+| Program | Proved | Counterexample | Not covered | Step 3 |
+|---|---|---|---|---|
+| `examples/contracts` | 10 | 1 | 9 | 7 · 1 · 6 |
+| `bench/savina/bank_transaction` | 6 | 6 | 3 | 5 · 6 · 3 |
+| `bench/savina/bounded_buffer` | 1 | 13 | 11 | 1 · 13 · 10 |
+
+1. **Every `expects` with only parameters in it is proved** at its calls, in the three programs: `deposit(100)`, `Stack.new(2)`, and the bank's `deposit` message from `transfer`.
+2. **Another object's fields are the new wall.** `account.withdraw(30)` expects `amount <= @balance`, a field of `account`, which the caller cannot see. Proving it needs each object's fields modelled at the caller, and a call's `guarantees` about them (`deposit` raises `@balance`), and aliasing: two names for one object. That is the step from SPARK's Silver towards what Dafny does with frames, and beyond the spike.
+3. **Sizes are the other wall.** `size < @limit` and the buffer's `@buffer.size` wait for step 5.
+
+### Step 5: arrays, and code that may raise
+
+An array is its size. `size` and `empty?` read it; `push`, `<<` and `unshift` add one; `pop!`, `shift!` and `delete_at!` take one away, and raise on an empty array or a bad index; `clear` empties it. Any other call on it forgets its size.
+
+```mermaid
+flowchart TD
+    B["begin<br/>  @items.pop!<br/>  1<br/>rescue<br/>  @items.size<br/>end"] --> P["pop! may raise:<br/>keep the state where size = 0"]
+    P --> N["normal end:<br/>size > 0, size - 1, value 1"]
+    P --> R["rescue, from each kept state:<br/>value = size = 0"]
+    N --> J["join under each path's conditions"]
+    R --> J
+    style B stroke:#1565c0,stroke-width:3px
+    style J stroke:#2e7d32,stroke-width:3px
+```
+
+1. **Sizes belong to the array, not the name.** `shift?` is a prelude method, inlined as `y3_self = @idle` and then `begin y3_self.shift! rescue nil end`. The size goes down for every name that holds that array.
+2. **`begin … rescue`** keeps the state at each point in the body that may raise: a partial call (`!`), `x[i]!`, or `raise`. The rescue runs from those states. A partial call outside a `begin` ends the path when it fails, as the method raises.
+3. **An optional knows when it is present.** `nil` is absent and an array's element is present, so `if item = @buffer.shift?` takes its `then` branch exactly when the buffer was not empty. The narrowing marks its own type patterns so that the prover can trust them; a pattern a programmer writes keeps an unknown part.
+4. **A one-expression method that cannot change its object**, such as `def size : USize`, is read in place, in code and in clauses. `guarantees size == old(size) + 1` is now proved.
+5. **A call on `self` to a method that is not `ref`** keeps the fields: a `box` method cannot change them.
+
+| Program | Proved | Counterexample | Not covered | Step 4 |
+|---|---|---|---|---|
+| `examples/contracts` | 15 | 1 | 3 | 10 · 1 · 9 |
+| `bench/savina/bank_transaction` | 6 | 6 | 2 | 6 · 6 · 3 |
+| `bench/savina/bounded_buffer` | 9 | 13 | 4 | 1 · 13 · 11 |
+
+1. **The stack is proved**: its `maintains` after each method, and `push`'s and `pop!`'s `guarantees`.
+2. **The buffer's `maintains @buffer.size + @promised <= @capacity` is proved** after every handler, and before each call to `release`. One hole remains: `release` is a loop, so its own proof is not covered, and the handlers rest on it.
+3. **What is left is loops, blocks and other objects.** The buffer's four "not covered" are a `while` (`release`) and three blocks (`each`, `times`). The stack's caller still cannot see another object's fields.
+4. **Its 13 counterexamples** are 7 counters and sums, 2 `@promised -= 1` that the protocol keeps safe, and 4 in the producer's hash, which can overflow.
+5. **Aliasing is assumed away at entry.** Two fields are taken to hold different arrays. Within a method, an alias made there is followed.
+
+### Step 6: what a proof rests on
+
+A proof that takes a method's promise on trust says so. A promise is a method's `guarantees`, or the type's `maintains` after it. A method keeps its promises when its walk reached the end and each of them is proved soundly.
+
+| Heading | Meaning |
+|---|---|
+| **proved** | nothing unproved is assumed |
+| **proved, assuming T.m** | proved, if the methods named keep their promises |
+| **unproved** | a counterexample, unknown, or not covered |
+
+```mermaid
+flowchart TD
+    A["Counter.add<br/>maintains after: proved"] -- "assumes" --> F["Counter.fill<br/>a loop: not covered"]
+    A -- "assumes maintains on entry,<br/>kept by every ref method" --> A
+    F --> V{{"fill keeps its promises?"}}
+    V -- "no: not covered" --> R["add: proved, assuming Counter.fill"]
+    V -- "yes, once its loop is proved" --> P["add: proved"]
+    style F stroke:#c62828,stroke-width:3px
+    style P stroke:#2e7d32,stroke-width:3px
+```
+
+1. **Each obligation records the promises it took on trust.** These are a callee's `guarantees` and `maintains`, and the type's `maintains` on entry, which rests on every method that must keep it.
+2. **Methods may rely on each other.** Every handler assumes `maintains` on entry and proves it on exit. That is induction, not a circle, so a group of methods that rely on each other keeps its promises unless one of them fails.
+3. **The report names the root.** If `take` relies on `fill`, which relies on `grow`, and only `grow` is not proved, `take` reads "assuming Chain.grow".
+4. **A failed check does not break a promise.** An overflow stops the program, so what comes after it is never reached. It is an unproved obligation of its own.
+5. **Strict by default.** A promise counts as assumed whether or not the proof needed it. z3 can tell which facts a proof used, through its unsat core; that would loosen this later.
+6. **A counterexample's values are the smallest.** Two versions of z3 may pick different values that break the same claim, as CI's 4.8 and a newer 5.5 did. A second pass asks z3's optimiser for each input as close to zero as it can, in the order the inputs are declared; this gives one answer on any version. It runs apart from the first pass, because once z3 optimises it does so for every later query, and then gave up on queries it otherwise proves. Where the optimiser gives up, as on the buffer's hash, which mixes `*` and `%`, the first pass's values stand.
+7. **Counters are grouped.** `@f += 1`, whose only counterexample is the counter at its largest value, is listed under "unbounded counters", one line each. A sum, `@sum += x`, stays apart: a large `x` overflows it at once.
+
+| Program | Proved | Proved assuming | Unproved | of which counterexample · not covered | Counters |
+|---|---|---|---|---|---|
+| `examples/contracts` | 15 | 0 | 4 | 1 · 3 | 0 |
+| `bench/savina/bank_transaction` | 0 | 6 | 8 | 6 · 2 | 2 |
+| `bench/savina/bounded_buffer` | 2 | 7 | 17 | 13 · 4 | 4 |
+
+1. **The bank's proofs all rest on `Account.new`.** Its counterexample, a negative opening balance, means `maintains @balance >= 0` can fail from the start, so nothing that assumes it is proved outright. An `expects balance >= 0` on `new` would move all six to "proved".
+2. **The buffer's rest on `Manager.release` and `Manager.start`**, a `while` loop and an `each`. A loop invariant is what moves them.
+
+## Conclusions
+
+**Can Sparkle prove that its checks cannot fail?** For code without loops, yes. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
+
+What stands between the benchmarks and a full proof, in order of what it would unlock:
+
+1. **Loops and blocks.** A `while`, and `each` or `times` once inlined. Every remaining "not covered" in the buffer is one, and so is every "assuming". A loop invariant is the next step.
+2. **Missing contracts.** `Account.new` lacks `expects balance >= 0`, and the `deposit` handlers lack a ceiling. The prover finds these and the programmer adds them; that is the point of it.
+3. **Counters.** Grouped, they are no longer noise. Proving them needs a bound in `maintains`, or a rule that a counter of 64 bits does not overflow, which is an assumption to make in the open, if at all.
+4. **Other objects' fields.** `account.withdraw(30)` expects `amount <= @balance`, a field the caller cannot see. Following fields through calls needs aliasing ruled out; Pony's capabilities could do that, as an `iso` object has one name.
+5. **Protocols between actors.** `@promised -= 1` is safe because producers only send `data` when promised. One handler's proof cannot see that.
+
+## Decisions
+
+1. **Integers** are mathematical integers with range facts.
+2. **Loops** are not covered in the spike. A loop invariant comes in a later change, with its name settled then. It changes what the prover can prove, not how it is built: a loop's checks, and any check after it that depends on what the loop changed, wait for it.
+3. **`sparkle prove`** is a command of its own, and the only one that needs z3. `sparkle check` keeps no dependency beyond the compiler linked into `sparkle`.
+4. **No switch turns checks off.** Wrapping is chosen per operation, with `&+ &- &*` and Pony's conversions, so the unchecked code in a program can be listed for an audit. `prove` reports each wrapping operation beside its obligations; a listing in `check`, which needs no solver, can follow.
+5. **The report has three headings**: proved, proved assuming, and unproved. It is strict at first: a promise taken on trust counts whether or not the proof needed it, and can be loosened later.
+6. **Counters are grouped** under "unbounded counters", each still listed.

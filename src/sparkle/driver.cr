@@ -9,6 +9,7 @@ require "./diagnostics"
 require "./ponyc/compiler"
 require "./ponyc/session"
 require "./openssl"
+require "./prover"
 
 module Sparkle
   module Driver
@@ -97,7 +98,7 @@ module Sparkle
 
     # Parses the Sparkle files at `path`, and the packages they require, and
     # finds ponyc; nil, with the reason on `err`, if either fails.
-    private def self.load_project(path : String, err : IO, contracts : Bool = true) : Project?
+    private def self.load_project(path : String, err : IO, contracts : Bool = true, lower_contracts : Bool = true) : Project?
       unless File.exists?(path)
         err.puts "sparkle: #{path}: no such file or directory"
         return
@@ -112,7 +113,7 @@ module Sparkle
         err.puts "sparkle: ponyc not found (set SPARKLE_PONYC, run `make ponyc`, or put ponyc on PATH)"
         return
       end
-      set = PackageSet.new(find_library, contracts, home)
+      set = PackageSet.new(find_library, contracts, home, lower_contracts)
       begin
         set.load(File.directory?(path) ? path : File.dirname(path), root)
       rescue e : PackageSet::Failure
@@ -196,6 +197,44 @@ module Sparkle
         ok ? 0 : 1
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)
+        1
+      ensure
+        session.close
+      end
+    end
+
+    # Proves what it can of the checks in the package at `path`, printing a
+    # line per obligation and wrapping operation to `output`. Returns 1 when a
+    # check may fail, the solver gave up, or the program does not compile.
+    def self.prove(path : String, output : IO = STDOUT, err : IO = STDERR) : Int32
+      project = load_project(path, err, lower_contracts: false) || return 1
+      current = 0
+      session = Ponyc::Session.new(project.home)
+      begin
+        rounds = tree_calls(session, project.units, project.files, project.sources, project.programs, project.primed, project.predicates) { |i| current = i }
+        ok, errors = session.verify do |packages|
+          lower_project(packages, project, rounds.calls) { |i| current = i }
+        end
+        unless ok
+          err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: rounds.inliner.origins, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
+          return 1
+        end
+        receivers = Set({String, Int32, Int32}).new
+        project.files.each_with_index do |file, i|
+          each_call(project.programs[i]) { |position, _, _, bare| receivers << {file, *position} unless bare }
+        end
+        types = session.check(receivers) do |packages|
+          lower_project(packages, project, rounds.calls) { |i| current = i }
+        end.types
+        prover = Prover.new(project.files, project.programs, project.units.last.files, types).collect
+        results = prover.results
+        output.print ProofReport.text(results, prover.wrapping)
+        results.any?(&.verdict.in?(:counterexample, :unknown)) ? 1 : 0
+      rescue e : ParseError
+        err.print format_error(project.files[current], project.sources[current], e)
+        1
+      rescue e : Smt::Failure
+        err.puts "sparkle: #{e.message}"
         1
       ensure
         session.close

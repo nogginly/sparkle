@@ -33,6 +33,9 @@ jobs:
         if: runner.os == 'Linux'
         run: command -v ld.lld || { sudo apt-get update && sudo apt-get install -y lld; }
 
+      - name: Install z3
+        run: command -v z3 || { if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y z3; else brew install z3; fi; }
+
       - name: Read the Crystal version
         id: crystal
         run: echo "version=$(crystal env CRYSTAL_VERSION)" >> "$GITHUB_OUTPUT"

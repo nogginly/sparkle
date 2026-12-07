@@ -72,7 +72,7 @@ module Sparkle
   node Ternary, Expr, cond : Expr, then_ : Expr, else_ : Expr
   node If, Expr, cond : Expr, then_ : Array(Expr), else_ : Array(Expr)?, negate : Bool = false, is_elsif : Bool = false, modifier : Bool = false
   node While, Expr, cond : Expr, body : Array(Expr), inverted : Bool = false
-  node TypePattern, Expr, name : String, type : TypeNode
+  node TypePattern, Expr, name : String, type : TypeNode, narrows : Bool = false
   node PredicatePattern, Expr, name : String
   node TuplePattern, Expr, items : Array(Expr)
   # `guard`, made by `Narrowing`, is a condition the pattern must also meet.

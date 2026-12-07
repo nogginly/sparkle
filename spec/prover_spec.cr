@@ -1,0 +1,699 @@
+require "file_utils"
+require "./spec_helper"
+
+include Sparkle
+
+MAIN = <<-SPK
+
+  actor Main
+    def self.new(env : Env)
+    end
+  end
+
+  SPK
+
+# Runs `sparkle prove` on `source` plus an `actor Main`; returns the exit
+# code and the report's lines. Pending when ponyc or z3 is not found.
+private def prove(source : String) : {Int32, Array(String)}
+  RULE_HOME || pending!("ponyc not found")
+  Process.find_executable("z3") || pending!("z3 not found")
+  dir = File.join(Dir.tempdir, "sparkle-prove-#{Process.pid}-#{Random.rand(1_000_000)}")
+  Dir.mkdir_p(dir)
+  begin
+    path = File.join(dir, "p.spk")
+    File.write(path, source + MAIN)
+    output = IO::Memory.new
+    err = IO::Memory.new
+    code = Driver.prove(path, output, err)
+    err.to_s.should eq ""
+    {code, output.to_s.lines}
+  ensure
+    FileUtils.rm_rf(dir)
+  end
+end
+
+describe "sparkle prove" do
+  it "finds the overflow in a deposit and proves a withdrawal" do
+    code, lines = prove(<<-SPK)
+      class Account
+        maintains @balance >= 0
+
+        @balance : Int64 = 0
+
+        def ref deposit(amount : Int64)
+          expects amount > 0
+          @balance += amount
+        end
+
+        def ref withdraw(amount : Int64)
+          expects amount > 0, amount <= @balance
+          guarantees @balance == old(@balance) - amount
+          @balance -= amount
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @balance >= 0 after Account.deposit: proved",
+      "p.spk:2:13: maintains @balance >= 0 after Account.withdraw: proved",
+      "p.spk:8:5: overflow: counterexample, when @balance = 9223372036854775807, amount = 1",
+      "p.spk:13:16: guarantees @balance == old(@balance) - amount: proved",
+      "p.spk:14:5: overflow: proved",
+      "4 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
+  it "finds a constructor that does not establish maintains" do
+    code, lines = prove(<<-SPK)
+      class Bad
+        maintains @balance >= 0
+        @balance : Int64
+
+        def self.new(balance : Int64)
+          @balance = balance
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @balance >= 0 after Bad.new: counterexample, when balance = -1",
+      "0 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
+  it "checks division by zero and the overflow of the minimum divided by -1" do
+    code, lines = prove(<<-SPK)
+      class Div
+        def free(a : Int32, b : Int32) : Int32
+          a / b
+        end
+
+        def nonzero(a : Int32, b : Int32) : Int32
+          expects b != 0
+          a / b
+        end
+
+        def positive(a : Int32, b : Int32) : Int32
+          expects b > 0
+          a / b
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:5: division by zero: counterexample, when b = 0",
+      "p.spk:3:5: overflow: counterexample, when a = -2147483648, b = -1",
+      "p.spk:8:5: division by zero: proved",
+      "p.spk:8:5: overflow: counterexample, when a = -2147483648, b = -1",
+      "p.spk:13:5: division by zero: proved",
+      "p.spk:13:5: overflow: proved",
+      "3 proved, 0 proved assuming, 3 unproved (3 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
+  it "checks a narrowing conversion against the target's range" do
+    code, lines = prove(<<-SPK)
+      class Narrow
+        def free(x : Int32) : UInt8
+          x.to_u8
+        end
+
+        def bounded(x : Int32) : UInt8
+          expects x >= 0, x <= 255
+          x.to_u8
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:5: overflow: counterexample, when x = -1",
+      "p.spk:8:5: overflow: proved",
+      "1 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
+  it "checks the right side of && only where the left side is true" do
+    code, lines = prove(<<-SPK)
+      class Guard
+        def f(a : Int32, b : Int32) : Bool
+          ok = b != 0 && a / b > 1
+          ok
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:20: division by zero: proved",
+      "p.spk:3:20: overflow: counterexample, when a = -2147483648, b = -1",
+      "1 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
+  it "does not cover a loop, and exits 0 when nothing fails" do
+    code, lines = prove(<<-SPK)
+      class C
+        def m(a : Int32) : Bool
+          while a > 1
+            return true
+          end
+          false
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:5: not covered: a loop; the rest of C.m is not checked",
+      "0 proved, 0 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+    ]
+    code.should eq 0
+  end
+
+  it "proves each branch of an if under its condition" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(a : UInt8) : UInt8
+          if a < 255
+            a + 1
+          else
+            a - 1
+          end
+        end
+
+        def n(a : UInt8) : UInt8
+          unless a == 0
+            a - 1
+          else
+            a + 1
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:7: overflow: proved",
+      "p.spk:6:7: overflow: proved",
+      "p.spk:12:7: overflow: proved",
+      "p.spk:14:7: overflow: proved",
+      "4 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "joins the branches' values and fields after an if" do
+    _, lines = prove(<<-SPK)
+      class C
+        @x : Int32 = 0
+
+        def ref m(a : Int32) : Int32
+          guarantees result >= 0, @x <= 10
+          if a > 10
+            @x = 10
+          else
+            @x = 0
+          end
+          b = a > 0 ? a : 0
+          b
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:5:16: guarantees result >= 0: proved",
+      "p.spk:5:29: guarantees @x <= 10: proved",
+      "2 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "proves guarantees at each early return" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(a : Int32) : Int32
+          guarantees result > 0
+          return 1 if a < 1
+          return 2 unless a < 100
+          a
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:16: guarantees result > 0 (return at 4:5): proved",
+      "p.spk:3:16: guarantees result > 0 (return at 5:5): proved",
+      "p.spk:3:16: guarantees result > 0: proved",
+      "3 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "assumes what a path that raises does not reach" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m!(a : Int32) : Int32
+          raise if a < 1
+          a - 1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:5: overflow: proved",
+      "1 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "takes a case's when under its pattern and the else under none" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(a : Int8) : Int8
+          case a
+          when -128 then 0
+          when 127 then a - 1
+          else a + 1
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:5:19: overflow: proved",
+      "p.spk:6:10: overflow: proved",
+      "2 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "ends the walk when every branch returns" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(a : Int32) : Int32
+          guarantees result != 0
+          if a > 0
+            return a
+          else
+            return 1
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:16: guarantees result != 0 (return at 5:7): proved",
+      "p.spk:3:16: guarantees result != 0 (return at 7:7): proved",
+      "2 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "proves a callee's expects and assumes its guarantees" do
+    _, lines = prove(<<-SPK)
+      class C
+        def half(a : Int32) : Int32
+          expects a >= 0
+          guarantees result >= 0, result <= a
+          a / 2
+        end
+
+        def m(a : Int32) : Int32
+          b = half(a)
+          b + 1
+        end
+
+        def n(a : Int32) : Int32
+          return 0 if a < 0
+          b = half(a)
+          a - b
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:16: guarantees result >= 0: proved",
+      "p.spk:4:29: guarantees result <= a: proved",
+      "p.spk:5:5: division by zero: proved",
+      "p.spk:5:5: overflow: proved",
+      "p.spk:9:9: expects a >= 0 of C.half: counterexample, when a = -1",
+      "p.spk:10:5: overflow: counterexample",
+      "p.spk:15:9: expects a >= 0 of C.half: proved",
+      "p.spk:16:5: overflow: proved",
+      "6 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "proves the expects of a call on another object and of a constructor" do
+    _, lines = prove(<<-SPK)
+      class Box
+        @size : Int32 = 0
+
+        def self.new(size : Int32)
+          expects size > 0
+          @size = size
+        end
+
+        def take(n : Int32) : Int32
+          expects n > 0, n <= @size
+          n
+        end
+      end
+
+      class User
+        def m(n : Int32) : Int32
+          box = Box.new(n)
+          box.take(1)
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:17:11: expects size > 0 of Box.new: counterexample, when n = 0",
+      "p.spk:18:5: expects n > 0 of Box.take: proved",
+      "p.spk:18:5: not covered: expects n <= @size of Box.take: it uses something the prover cannot model",
+      "1 proved, 0 proved assuming, 2 unproved (1 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+    ]
+  end
+
+  it "proves the expects of a message but assumes none of its guarantees" do
+    _, lines = prove(<<-SPK)
+      actor Counter
+        @count : UInt8 = 0
+
+        on add(n : UInt8)
+          expects n < 10
+          guarantees @count == n
+          @count = n
+        end
+
+        on go(n : UInt8)
+          self <~ add(n)
+          @count + 1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:6:16: guarantees @count == n: proved",
+      "p.spk:11:5: expects n < 10 of Counter.add: counterexample, when n = 10",
+      "p.spk:12:5: overflow: counterexample, when @count = 255",
+      "1 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "proves maintains before a call on self that assumes it" do
+    _, lines = prove(<<-SPK)
+      class C
+        maintains @x >= 0
+
+        @x : Int32 = 0
+
+        def ref bump
+          @x += 0
+        end
+
+        def ref m(a : Int32)
+          @x = a
+          bump
+          @x = 0
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @x >= 0 after C.bump: proved",
+      "p.spk:2:13: maintains @x >= 0 after C.m: proved",
+      "p.spk:7:5: overflow: proved",
+      "p.spk:12:5: maintains @x >= 0 before C.bump: counterexample, when a = -1",
+      "3 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "follows an array's size through push and pop!, and reads a one-line getter" do
+    _, lines = prove(<<-SPK)
+      class Stack
+        maintains @items.size <= @limit
+
+        @items : Array(USize) = [] of USize
+        @limit : USize = 4
+
+        def ref push(x : USize)
+          expects size < @limit
+          guarantees size == old(size) + 1
+          @items.push(x)
+        end
+
+        def ref add(x : USize)
+          @items << x
+        end
+
+        def ref pop! : USize
+          guarantees size == old(size) - 1
+          @items.pop!
+        end
+
+        def size : USize
+          @items.size
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @items.size <= @limit after Stack.push: proved, assuming Stack.add",
+      "p.spk:2:13: maintains @items.size <= @limit after Stack.add: counterexample, when @items.size = 0, @limit = 0",
+      "p.spk:2:13: maintains @items.size <= @limit after Stack.pop!: proved, assuming Stack.add",
+      "p.spk:9:16: guarantees size == old(size) + 1: proved, assuming Stack.add",
+      "p.spk:18:16: guarantees size == old(size) - 1: proved, assuming Stack.add",
+      "0 proved, 4 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "knows an optional from shift? is present only when the array was not empty" do
+    _, lines = prove(<<-SPK)
+      class Queue
+        maintains @items.size == @count
+
+        @items : Array(USize) = [] of USize
+        @count : USize = 0
+
+        def ref take : USize
+          if item = @items.shift?
+            @count -= 1
+            item
+          else
+            0
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @items.size == @count after Queue.take: proved",
+      "p.spk:9:7: overflow: proved",
+      "2 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "walks a rescue from each point in the body that may raise" do
+    _, lines = prove(<<-SPK)
+      class C
+        @items : Array(USize) = [] of USize
+
+        def ref drop(i : USize) : USize
+          guarantees result <= 1
+          begin
+            raise if i > 5
+            @items.pop!
+            1
+          rescue
+            @items.size
+          end
+        end
+
+        def ref pop : USize
+          guarantees result <= 1
+          begin
+            @items.pop!
+            1
+          rescue
+            @items.size
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:5:16: guarantees result <= 1: counterexample, when @items.size = 2, i = 6",
+      "p.spk:16:16: guarantees result <= 1: proved",
+      "1 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "changes an array's size through every alias of it" do
+    _, lines = prove(<<-SPK)
+      class C
+        @items : Array(USize) = [] of USize
+
+        def ref m
+          guarantees @items.size == old(@items.size) + 1
+          other = @items
+          other << 1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:5:16: guarantees @items.size == old(@items.size) + 1: proved",
+      "1 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "proves under the assumption that a method not proved keeps its promises" do
+    _, lines = prove(<<-SPK)
+      class Counter
+        maintains @n <= 10
+
+        @n : Int32 = 0
+        @items : Array(Int32) = [] of Int32
+
+        def ref fill
+          while @items.size < 5
+            @items << 1
+            @n += 3
+          end
+        end
+
+        def ref add
+          expects @n < 10
+          @n += 1
+          fill
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @n <= 10 after Counter.add: proved, assuming Counter.fill",
+      "p.spk:8:5: not covered: a loop; the rest of Counter.fill is not checked",
+      "p.spk:16:5: overflow: proved, assuming Counter.fill",
+      "p.spk:17:5: maintains @n <= 10 before Counter.fill: proved, assuming Counter.fill",
+      "0 proved, 3 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+    ]
+  end
+
+  it "names the method that breaks a promise, not those that rely on it" do
+    _, lines = prove(<<-SPK)
+      class Chain
+        @x : Int32 = 0
+
+        def ref grow
+          guarantees @x >= 0
+          while @x < 0
+            @x = 0
+          end
+        end
+
+        def ref fill
+          guarantees @x >= 0
+          grow
+        end
+
+        def ref take : Int32
+          guarantees result >= 0
+          fill
+          @x
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:6:5: not covered: a loop; the rest of Chain.grow is not checked",
+      "p.spk:12:16: guarantees @x >= 0: proved, assuming Chain.grow",
+      "p.spk:17:16: guarantees result >= 0: proved, assuming Chain.grow",
+      "0 proved, 2 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+    ]
+  end
+
+  it "groups the counters, and keeps a sum apart" do
+    _, lines = prove(<<-SPK)
+      actor Tally
+        @count : USize = 0
+        @sum : USize = 0
+
+        on add(x : USize)
+          @count += 1
+          @sum += x
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:7:5: overflow: counterexample, when @sum = 18446744073709551615, x = 1",
+      "unbounded counters (1): each overflows only after its type's largest number of steps",
+      "  p.spk:6:5: @count += 1",
+      "0 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "does not cover a clause that calls a method" do
+    code, lines = prove(<<-SPK)
+      class C
+        def size(x : Int32) : Int32
+          x
+        end
+
+        def one : Int32
+          guarantees size(1) == 1
+          1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:7:16: not covered: guarantees size(1) == 1: it uses something the prover cannot model",
+      "0 proved, 0 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+    ]
+    code.should eq 0
+  end
+
+  it "lists wrapping operations" do
+    code, lines = prove(<<-SPK)
+      class Wrap
+        def hash(h : UInt32, x : Int32) : UInt32
+          y = x.u8
+          h &* 31
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:9: wraps: .u8",
+      "p.spk:4:5: wraps: &*",
+      "0 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 2 wrapping",
+    ]
+    code.should eq 0
+  end
+
+  it "exits 0 when everything is proved" do
+    code, lines = prove(<<-SPK)
+      class Ok
+        def f(x : Int32) : Int32
+          expects x > 0, x < 100
+          x + 1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:5: overflow: proved",
+      "1 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+    code.should eq 0
+  end
+
+  it "keeps an actor's field across a call on another object, but not a class's" do
+    code, lines = prove(<<-SPK)
+      class Holder
+        maintains @n < 100
+        @n : Int64 = 0
+        @items : Array(Int64) = [] of Int64
+
+        def ref bump
+          expects @n < 99
+          @items.truncate(1)
+          @n += 1
+        end
+      end
+
+      actor Keeper
+        maintains @n < 100
+        @n : Int64 = 0
+        @items : Array(Int64) = [] of Int64
+
+        on bump
+          expects @n < 99
+          @items.truncate(1)
+          @n += 1
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @n < 100 after Holder.bump: counterexample",
+      "p.spk:9:5: overflow: counterexample",
+      "p.spk:14:13: maintains @n < 100 after Keeper.bump: proved",
+      "p.spk:21:5: overflow: proved",
+      "2 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+    code.should eq 1
+  end
+end
