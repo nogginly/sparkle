@@ -38,16 +38,17 @@ end
 | `expects cond, …` | first lines of a `def` or `on` | on entry, after the arguments are bound | the caller broke the contract |
 | `guarantees cond, …` | first lines of a `def`, after any `expects` | on every normal return | the method broke its promise |
 | `maintains cond` | first lines of a `class` or `actor`, before any field or method | after each constructor, and around each `ref` method and message handler | the type broke its own rule |
+| `maintains cond` | first lines of a `while`, `until` or `loop do` body | each time the loop tests its condition: on entry and after each pass | the loop broke its own rule |
 
 - The body starts at the first line that is not a clause. No separator is needed, because a clause keyword cannot start a statement.
-- A clause anywhere else is an error, so an invariant cannot drift into the middle of a type.
+- A clause anywhere else is an error, so an invariant cannot drift into the middle of a type or a loop.
 - A method with clauses uses the long form, `def … end`.
 - `result` in `guarantees` is the method's return value.
 - `old(expr)` is `expr` evaluated on entry, before the body runs.
 - `result` and `old` are keywords only inside `guarantees`, so a local named `result` elsewhere is unaffected.
 - Several conditions in one clause are joined by `and`; each is reported on its own.
 
-The words are verbs whose subject is the method or the type: `withdraw` expects and guarantees; `Account` maintains. They are not Dafny's `requires` and `ensures`, because `ensures` is one letter from `ensure`, which already runs cleanup code in `begin … rescue … ensure`. `maintains` covers both halves of an invariant: a constructor makes it true, and each method keeps it true. The rule it states is still called an invariant. Prior art: Eiffel's `require`, `ensure`, `invariant` and `old`; Ada and SPARK's `Pre`, `Post` and `'Old`; D's `in` and `out`; Dafny's `requires`, `ensures` and `invariant`, whose placement Sparkle follows.
+The words are verbs whose subject is the method, the type or the loop: `withdraw` expects and guarantees; `Account` maintains, and so does a loop. A `maintains` at the top of a body holds before and after each step of that body: a method call for a type, a pass for a loop. They are not Dafny's `requires` and `ensures`, because `ensures` is one letter from `ensure`, which already runs cleanup code in `begin … rescue … ensure`. `maintains` covers both halves of an invariant: a constructor makes it true, and each method keeps it true. The rule it states is still called an invariant. Prior art: Eiffel's `require`, `ensure`, `invariant` and `old`; Ada and SPARK's `Pre`, `Post` and `'Old`; D's `in` and `out`; Dafny's `requires`, `ensures` and `invariant`, whose placement Sparkle follows.
 
 ## How they lower
 
@@ -107,7 +108,7 @@ Contracts written now should be provable later, which constrains the language of
 
 - Conditions should call only methods that are themselves free of effects. `box` gives that for `self`; a proof also needs it for every call, so step 7 may add a `pure` marker, or infer it.
 - Quantifiers will be Enumerable blocks: `(0...n).all? { |i| @items[i]! >= 0 }`. With `yield` inlined, an SMT encoding can read the block as the formula.
-- Loop invariants will use the same word, as the first lines of a loop: `while i < n` then `maintains 0 <= i, i <= n`.
+- Loop invariants use the same word, as the first lines of a loop: `while i < n` then `maintains 0 <= i, i <= n` ([step1-spec.md](step1-spec.md), *`maintains` on a loop*).
 - Pony's capabilities help: an `iso` or `val` cannot be aliased and changed behind a proof's back, which is the hard part of proving imperative code.
 
 ## Parked
