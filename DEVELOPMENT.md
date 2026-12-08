@@ -67,7 +67,7 @@ Command                          | Description
 `make clean`                     | Remove `bin/sparkle` and `.sparkle/`; keeps `bin/ameba`
 `make distclean`                 | As `clean`, and remove all of `bin/` and `.tools/` too
 `bin/sparkle translate PATH`     | Print the lowered tree of a `.spk` file or directory, in ponyc's AST notation
-`bin/sparkle check PATH`         | Type-check a `.spk` file or directory without generating code
+`bin/sparkle check PATH`         | Type-check a `.spk` file or directory without generating code; `--wrapping` lists the operations that wrap
 `bin/sparkle run PATH [-- args]` | Compile, unoptimised, and run a `.spk` file or directory; `--release` optimises, with `build` too
 `bin/sparkle caps PATH...`       | Count capability annotations per file
 `bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`

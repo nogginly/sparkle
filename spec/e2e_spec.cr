@@ -115,6 +115,29 @@ describe "end to end" do
       Dir.cd(ROOT) { Sparkle::Driver.check("examples/ring/main.spk", IO::Memory.new) }.should eq 0
     end
 
+    it "lists an example's wrapping operations after a check that passes" do
+      listing = IO::Memory.new
+      Dir.cd(ROOT) { Sparkle::Driver.check("examples/arithmetic", IO::Memory.new, wrapping: true, output: listing) }.should eq 0
+      listing.to_s.should eq <<-TXT
+        main.spk:38:15: wraps: &+
+        main.spk:39:15: wraps: &*
+        main.spk:41:13: wraps: &-
+        main.spk:45:5: wraps: &+=
+        main.spk:51:11: wraps: &*
+        main.spk:51:16: wraps: .u32
+        main.spk:66:25: wraps: .u8
+        7 wrapping
+
+        TXT
+    end
+
+    it "lists nothing when the check fails" do
+      fixture = Dir.glob(File.join(ROOT, "spec", "fixtures", "*", "main.spk")).sort.first
+      listing = IO::Memory.new
+      Dir.cd(ROOT) { Sparkle::Driver.check(fixture, IO::Memory.new, wrapping: true, output: listing) }.should eq 1
+      listing.to_s.should be_empty
+    end
+
     Dir.glob(File.join(ROOT, "spec", "fixtures", "*", "main.spk")).sort.each do |spk|
       fixture = Path[spk].relative_to(ROOT).to_s
       it "reports the same errors for #{fixture} from check as from build" do

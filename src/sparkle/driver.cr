@@ -181,9 +181,12 @@ module Sparkle
     end
 
     # Type-checks the `.spk` file or package at `path` without generating
-    # code, reporting errors as `build` does. Returns the exit code.
-    def self.check(path : String, err : IO = STDERR) : Int32
+    # code, reporting errors as `build` does. With `wrapping`, a check that
+    # passes also prints the root package's wrapping operations to `output`.
+    # Returns the exit code.
+    def self.check(path : String, err : IO = STDERR, wrapping : Bool = false, output : IO = STDOUT) : Int32
       project = load_project(path, err) || return 1
+      listed = wrapping ? wrapping_of(project) : [] of Audit::Wrapping
       current = 0
       session = Ponyc::Session.new(project.home)
       begin
@@ -194,7 +197,12 @@ module Sparkle
           lower_project(packages, project, calls) { |i| current = i }
         end
         err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: inliner.origins, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
-        ok ? 0 : 1
+        return 1 unless ok
+        if wrapping
+          listed.each { |op| output << op.file << ':' << op.line << ':' << op.col << ": wraps: " << op.op << '\n' }
+          output << listed.size << " wrapping\n"
+        end
+        0
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)
         1
@@ -203,11 +211,18 @@ module Sparkle
       end
     end
 
+    # The wrapping operations in the root package's files, as written:
+    # read before the rounds inline yielding methods into their callers.
+    private def self.wrapping_of(project : Project) : Array(Audit::Wrapping)
+      project.units.last.files.flat_map { |i| Audit.wrapping(project.files[i], project.programs[i]) }
+    end
+
     # Proves what it can of the checks in the package at `path`, printing a
     # line per obligation and wrapping operation to `output`. Returns 1 when a
     # check may fail, the solver gave up, or the program does not compile.
     def self.prove(path : String, output : IO = STDOUT, err : IO = STDERR) : Int32
       project = load_project(path, err, lower_contracts: false) || return 1
+      wrapping = wrapping_of(project)
       current = 0
       session = Ponyc::Session.new(project.home)
       begin
@@ -229,7 +244,7 @@ module Sparkle
         end.types
         prover = Prover.new(project.files, project.programs, project.units.last.files, types).collect
         results = prover.results
-        output.print ProofReport.text(results, prover.wrapping)
+        output.print ProofReport.text(results, wrapping)
         results.any?(&.verdict.in?(:counterexample, :unknown)) ? 1 : 0
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)

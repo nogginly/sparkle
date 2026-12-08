@@ -25,6 +25,7 @@ Hello, world!
 | Command | Does |
 |---|---|
 | `sparkle check PATH` | Type-check a file or directory, without generating code |
+| `sparkle check --wrapping PATH` | As `check`, then list each operation that wraps (`&+`, `x.u8`, …) |
 | `sparkle run PATH [-- args]` | Build a file or directory, then run it |
 | `sparkle build PATH [-o DIR]` | Build into `.sparkle/bin/` (or `DIR`) |
 | `-D NAME` | A build flag for ponyc. Overrides the OpenSSL flag Sparkle detects for `net`, as `-D openssl_3.0.x` or `-D libressl` |

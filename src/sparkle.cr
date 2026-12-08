@@ -5,7 +5,8 @@ module Sparkle
   USAGE = <<-TXT
     usage:
       sparkle translate PATH                   print the lowered tree
-      sparkle check PATH                       type-check without generating code
+      sparkle check PATH [--wrapping]          type-check without generating code;
+                                               --wrapping lists the operations that wrap
       sparkle prove PATH                       prove the checks cannot fail (needs z3)
       sparkle build PATH [-o DIR] [--release]  compile; --release optimises the code
       sparkle run PATH [--release] [-- args]   build, then run the binary
@@ -21,7 +22,7 @@ module Sparkle
       args = defines(args)
       case cmd
       when "translate" then exit translate(args)
-      when "check"     then exit args.size == 1 ? Driver.check(args[0]) : usage
+      when "check"     then exit check(args)
       when "prove"     then exit args.size == 1 ? Driver.prove(args[0]) : usage
       when "build"     then exit build(args)
       when "run"       then exit run_program(args)
@@ -92,6 +93,11 @@ module Sparkle
       code, binary = Driver.build(own[0], nil, release: release, all_contracts: all)
       return code unless code == 0 && binary
       Process.run(File.expand_path(binary), program_args, input: Process::Redirect::Inherit, output: Process::Redirect::Inherit, error: Process::Redirect::Inherit).exit_code
+    end
+
+    private def self.check(args : Array(String)) : Int32
+      wrapping = !args.delete("--wrapping").nil?
+      args.size == 1 ? Driver.check(args[0], wrapping: wrapping) : usage
     end
 
     private def self.caps(args : Array(String)) : Int32

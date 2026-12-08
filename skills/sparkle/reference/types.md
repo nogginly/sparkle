@@ -65,6 +65,14 @@ env.out <~ print("#{h} #{big &+ 2}")
 
 Floats and strings keep their usual `+`. `<<` and `>>` are not checked, nor are Pony's conversions such as `n.u8`; `n.to_u8` is. The checks stay in `--release` builds.
 
+`sparkle check --wrapping PATH` lists every operation that wraps, for review. For the hash above:
+
+```
+main.spk:2:5: wraps: &*
+main.spk:4:26: wraps: &+
+2 wrapping
+```
+
 ## Math
 
 `Math` has `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `exp`, `log`, `log2`, `log10`, `cbrt` and `hypot(x, y)`, all on `Float64`, and the constants `Math::PI` and `Math::E`. They need no `require`. A `Float64` prints as Pony does, so `4.0` is `4`.
