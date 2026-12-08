@@ -617,12 +617,20 @@ module Sparkle
       @loop_condition = true
       cond = e.inverted ? negated(e.cond) : single(e.cond)
       @loop_condition = outer
-      @tree.node(Tk::WHILE, at(e), [cond, seq(e, e.body, false), none], scope: true)
+      @tree.node(Tk::WHILE, at(e), [checked_condition(e, e.checks, cond), seq(e, e.body, false), none], scope: true)
+    end
+
+    # A loop's condition after the checks of its `maintains`, which run
+    # each time it is tested.
+    private def checked_condition(at : ::Sparkle::Node, checks : Array(Expr), cond : Node) : Node
+      return cond if checks.empty?
+      @tree.node(Tk::SEQ, at(at), checks.map { |check| statement(check, false) } + [cond])
     end
 
     # `while true do ... end`.
     private def endless(c : Call, block : Lambda) : Node
-      @tree.node(Tk::WHILE, at(c), [@tree.node(Tk::SEQ, at(c), [@tree.node(Tk::TRUE, at(c))]), seq(c, block.body, false), none], scope: true)
+      cond = @tree.node(Tk::SEQ, at(c), [@tree.node(Tk::TRUE, at(c))])
+      @tree.node(Tk::WHILE, at(c), [checked_condition(c, block.checks, cond), seq(c, block.body, false), none], scope: true)
     end
 
     private def case_(e : Case, value : Bool) : Node

@@ -602,7 +602,7 @@ fun box _spk_maintains(spk_after: String) =>
   if not (_balance >= 0) then _SpkContract.fail("main.spk:2:13: contract failed after " + spk_after + ": maintains @balance >= 0") end
 ```
 
-- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods. A clause anywhere else is an error. The three words are reserved.
+- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods, or a loop's body ([below](#maintains-on-a-loop)). A clause anywhere else is an error. The three words are reserved.
 - **Conditions.** A clause holds one or more conditions, separated by commas; each is checked, and reported, on its own. Each is a `Bool` expression.
 - **Read-only.** Conditions in the wrapper see `self` through `spk_view`, a `box` alias, and each argument through a `box->` alias, so calling a `ref` method in a condition is a type error. `maintains` is checked in a `box` method. An `iso` argument or result seen through `box->` is a `tag`, which a condition cannot read.
 - **`result`** is the return value, and **`old(expr)`** is `expr` evaluated before the body runs; both only in `guarantees`. `old`'s value must be `val`, which numbers, `Bool` and `String` literals are: `_SpkContract.keep` takes `Any val`, so `old(@items)` of a `ref` array is a type error. Write `old(@items.size)`.
@@ -613,6 +613,40 @@ fun box _spk_maintains(spk_after: String) =>
 - **Failure** writes `file:line:column: contract failed in Type.method: clause` to standard error and exits with status 1, through C's `fprintf` and `exit`, declared once per package with Pony FFI in a generated primitive `_SpkContract`. Output that other actors have not yet written, `env.out <~ print` included, may be lost.
 - **Builds.** `check` and `build` check every clause. `build --release` keeps only `expects`; `--contracts=all` keeps all three.
 - **Not yet**, each an error that says so: clauses on a yielding method, an abstract method or a `tag` method, and `maintains` in a trait, interface or primitive. A yielding `ref` method is not checked against `maintains`.
+
+#### `maintains` on a loop
+
+A `maintains` at the top of a body holds before and after each step of that body: for a type, each method; for a loop, each pass. Its lines open a `while`, `until` or `loop do` body, before its first statement.
+
+```crystal
+def ref fill
+  while @items.size < 5
+    maintains @n <= 3 * @items.size
+    @items << 1
+    @n += 3
+  end
+end
+```
+
+becomes a check in front of the loop's condition, which Pony evaluates as a sequence:
+
+```pony
+fun ref fill() =>
+  while
+    if not (_n <= (3 * _items.size())) then _SpkContract.fail("main.spk:8:15: contract failed in Counter.fill: maintains @n <= 3 * @items.size") end
+    _items.size() < 5
+  do
+    _items.push(1)
+    _n = _SpkContract.add[USize](_n, 3, "main.spk:10:5")
+  end
+```
+
+- **When.** Each time the loop is about to test its condition: on entry, and after each pass, including one that `next` ends early. `until c` tests `not c`, and `loop do` tests `true`, so the rule is the same. `break`, `return` and `raise` leave in the middle of a pass, and nothing is checked on the way out. A `while v = expr` checks before it matches `expr`, so a condition cannot name `v`.
+- **Conditions** are `Bool` expressions, one or more, separated by commas, each checked and reported on its own, as a type's are. They see the locals, parameters and fields in scope at the loop. `old` and `result` are errors in them. A condition must not change anything: an assignment in one is an error; a call that changes something is not caught yet.
+- **Failure** reads `file:line:column: contract failed in Type.method: maintains clause`, at the clause, and exits as other contracts do.
+- **Builds.** As `guarantees` and a type's `maintains`: `check` and `build` keep it, `build --release` drops it, and `--contracts=all` keeps it.
+- **`prove`** proves the clauses on entry, from what is known before the loop. For a pass, it forgets what the body may change (the locals it assigns, the fields when the body calls or assigns one, and the sizes of arrays it changes), assumes the clauses and the condition, walks the body, and proves the clauses at its end and at each `next`. After the loop it assumes the clauses and that the condition is false, joined with the state at each `break`. A loop without `maintains` is walked the same way with nothing assumed, so the checks after it are still proved, from what the loop did not change. The report names each: `maintains clause on entry to the loop at L:C` and `maintains clause after a pass of the loop at L:C`. A forgotten integer keeps its type's bounds, and a counterexample names its value in the pass, as `@n in the loop` when the value before the loop is shown too.
+- **Not yet**, an error that says so: `maintains` in a block, such as one given to `each` or `times`, whose body is a copy inlined into the yielding method's loop.
 
 ## 5. Tooling
 

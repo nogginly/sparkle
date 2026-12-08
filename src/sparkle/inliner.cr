@@ -805,7 +805,11 @@ module Sparkle
       private def copy_lambda(b : Lambda) : Lambda
         pos = at(b)
         params = b.params.map { |param| Param.new(*at(param), @tag + param.name, ty(param.type), param.default.try { |value| copy(value) }) }
-        Lambda.new(*pos, params, stmts(b.body), b.brace)
+        Lambda.new(*pos, params, stmts(b.body), b.brace, clauses(b.maintains), stmts(b.checks))
+      end
+
+      private def clauses(list : Array(Clause)) : Array(Clause)
+        list.map { |clause| Clause.new(*at(clause), clause.kind, copy(clause.cond), clause.text) }
       end
 
       private def self_call(e : Node, name : String, args : Array(Expr), named : Array(NamedArg), block : Lambda?) : Call
@@ -841,7 +845,7 @@ module Sparkle
         in Unary            then Unary.new(*at(e), e.op, copy(e.operand))
         in Ternary          then Ternary.new(*at(e), copy(e.cond), copy(e.then_), copy(e.else_))
         in If               then If.new(*at(e), copy(e.cond), stmts(e.then_), e.else_.try { |blk| stmts(blk) }, e.negate, e.is_elsif, e.modifier)
-        in While            then loop_body { While.new(*at(e), copy(e.cond), stmts(e.body), e.inverted) }
+        in While            then loop_body { While.new(*at(e), copy(e.cond), stmts(e.body), e.inverted, clauses(e.maintains), stmts(e.checks)) }
         in TypePattern      then TypePattern.new(*at(e), @tag + e.name, ty(e.type))
         in PredicatePattern then PredicatePattern.new(*at(e), e.name)
         in TuplePattern     then TuplePattern.new(*at(e), copy_all(e.items))

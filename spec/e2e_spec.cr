@@ -144,6 +144,30 @@ describe "end to end" do
       err.should eq "main.spk:6:16: contract failed in Counter.add: guarantees result == 99\n"
     end
 
+    it "checks a loop's maintains on entry and before each later test, in debug builds only" do
+      source = <<-SPK
+        actor Main
+          def self.new(env : Env)
+            i = START
+            while i < 3
+              maintains i <= 2
+              i += 1
+            end
+            env.out <~ print(i.string)
+          end
+        end
+        SPK
+      code, _, err = run_source(source.sub("START", "5"))
+      code.should eq 1
+      err.should eq "main.spk:5:17: contract failed in Main.new: maintains i <= 2\n"
+      code, _, err = run_source(source.sub("START", "0"))
+      code.should eq 1
+      err.should eq "main.spk:5:17: contract failed in Main.new: maintains i <= 2\n"
+      code, out, _ = run_source(source.sub("START", "0"), release: true)
+      code.should eq 0
+      out.should eq "3\n"
+    end
+
     {
       "Int32 n + 1 at the maximum"       => {"n : Int32 = 2147483647", "m = n + 1", 9, "arithmetic overflow"},
       "UInt8 u += 1 at 255"              => {"u : UInt8 = 255", "u += 1", 5, "arithmetic overflow"},

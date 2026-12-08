@@ -59,7 +59,9 @@ module Sparkle
   node TypeRef, Expr, type : TypeNode
   node Paren, Expr, expr : Expr
   node NamedArg, Node, name : String, value : Expr
-  node Lambda, Expr, params : Array(Param), body : Array(Expr), brace : Bool = false
+  # A block. `maintains` is a `loop do` body's clauses, and `checks` the
+  # tests the contracts pass makes of them.
+  node Lambda, Expr, params : Array(Param), body : Array(Expr), brace : Bool = false, maintains : Array(Clause) = [] of Clause, checks : Array(Expr) = [] of Expr
   node AmpMethod, Expr, name : String
   node Call, Expr, recv : Expr?, name : String, args : Array(Expr), named : Array(NamedArg), block : Lambda?, parens : Bool, name_line : Int32, name_col : Int32, post : Bool = false, converts : TypeNode? = nil
   node FieldRead, Expr, recv : Expr, name : String
@@ -71,7 +73,10 @@ module Sparkle
   node Unary, Expr, op : String, operand : Expr, checked : TypeNode? = nil
   node Ternary, Expr, cond : Expr, then_ : Expr, else_ : Expr
   node If, Expr, cond : Expr, then_ : Array(Expr), else_ : Array(Expr)?, negate : Bool = false, is_elsif : Bool = false, modifier : Bool = false
-  node While, Expr, cond : Expr, body : Array(Expr), inverted : Bool = false
+  # `while` or, when `inverted`, `until`. `maintains` is the body's
+  # clauses, and `checks` the tests the contracts pass makes of them, run
+  # before each test of the condition.
+  node While, Expr, cond : Expr, body : Array(Expr), inverted : Bool = false, maintains : Array(Clause) = [] of Clause, checks : Array(Expr) = [] of Expr
   node TypePattern, Expr, name : String, type : TypeNode, narrows : Bool = false
   node PredicatePattern, Expr, name : String
   node TuplePattern, Expr, items : Array(Expr)

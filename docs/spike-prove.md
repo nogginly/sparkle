@@ -81,7 +81,7 @@ The last two are the interesting results: they show where per-method proof stops
 
 ## Not in the spike
 
-- **Loops.** A `while` or `times` needs a loop invariant, which Sparkle cannot state yet. Its checks are reported as **not covered**.
+- **Blocks.** An `each` or `times` block is inlined into a loop, but its body takes no `maintains` yet, so it stops the method's walk and is reported as **not covered**. A `while`, `until` or `loop do` is proved with its `maintains` (step 7).
 - **Messages between actors.** A message handler is proved alone; what one actor promises another is not modelled.
 - Floats, strings, generics, array contents, `yield` methods before inlining.
 - **Removing checks** that are proved. That is the payoff (nqueens pays about 35% for its checks), but it changes generated code and comes after the spike reports.
@@ -248,15 +248,56 @@ flowchart TD
 | `bench/savina/bounded_buffer` | 2 | 7 | 17 | 13 · 4 | 4 |
 
 1. **The bank's proofs all rest on `Account.new`.** Its counterexample, a negative opening balance, means `maintains @balance >= 0` can fail from the start, so nothing that assumes it is proved outright. An `expects balance >= 0` on `new` would move all six to "proved".
-2. **The buffer's rest on `Manager.release` and `Manager.start`**, a `while` loop and an `each`. A loop invariant is what moves them.
+2. **The buffer's rest on `Manager.release` and `Manager.start`**, a `while` loop and an `each`. Step 7 removes `release`.
+
+### Step 7: loops
+
+A `while`, `until` or `loop do` is now walked, not skipped. Its `maintains` is the loop invariant.
+
+```mermaid
+flowchart TD
+    E["prove the clauses on entry"] --> F["forget what the body changes"]
+    F --> A["assume the clauses and the condition"]
+    A --> W["walk one pass"]
+    W --> P["prove the clauses at its end and at each next"]
+    P --> X["after the loop: assume the clauses and not the condition,<br/>joined with the state at each break"]
+    style F stroke:#1565c0,stroke-width:3px
+```
+
+1. **One pass stands for all.** The body is walked once, from any state the clauses allow. That is induction: true on entry, and kept by a pass, so true at every test.
+2. **Forgetting is the price.** The locals the body assigns, the fields when it calls a method that may change the object or assigns a field, and the sizes of arrays it changes get fresh values. Anything the loop does not touch keeps what was known.
+3. **A forgotten integer keeps its type's bounds,** taken from the body's arithmetic when the variable was untyped before the loop (`i = 0`). Without them, `i += 1` failed with an `i` below the type's minimum.
+4. **A counterexample names the pass's values.** `maintains i <= n` with `i += 2` fails with "when i = -1, n = 0": nothing says `i` is not negative, which is the clause to add. A value also known before the loop reads `@n in the loop`.
+5. **A loop without `maintains` is walked too,** with nothing assumed. Its checks become counterexamples rather than "not covered", which points at the clause to write.
+
+One line in the buffer shows the payoff. `Manager.release` loops while the buffer has room:
+
+```crystal
+while @buffer.size + @promised < @capacity
+  maintains @buffer.size + @promised <= @capacity
+  producer = @waiting.shift? || return
+  producer <~ produce
+  @promised += 1
+end
+```
+
+Without the `maintains`, the pass forgets `@promised`, and its sum may overflow. With it, `release` keeps its promises, and no proof rests on it any more.
+
+| `bench/savina/bounded_buffer` | Proved | Proved assuming | Unproved | of which counterexample · not covered |
+|---|---|---|---|---|
+| step 6 | 2 | 7 | 17 | 13 · 4 |
+| loops walked, no `maintains` | 2 | 9 | 18 | 15 · 3 |
+| with `release`'s `maintains` | 2 | 13 | 16 | 13 · 3 |
+
+Every "assuming" now names `Manager.start`, whose `each` is a block. The bank and `examples/contracts` have no loops; their numbers do not change.
 
 ## Conclusions
 
-**Can Sparkle prove that its checks cannot fail?** For code without loops, yes. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
+**Can Sparkle prove that its checks cannot fail?** For code without blocks, yes, and for loops that state their `maintains`. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
 
 What stands between the benchmarks and a full proof, in order of what it would unlock:
 
-1. **Loops and blocks.** A `while`, and `each` or `times` once inlined. Every remaining "not covered" in the buffer is one, and so is every "assuming". A loop invariant is the next step.
+1. **Blocks.** Loops are proved with their `maintains` (step 7). An `each` or `times` block is not yet: every remaining "assuming" in the buffer rests on one. Its body could take `maintains` as a loop's does, once the inliner carries it into the loop it builds.
 2. **Missing contracts.** `Account.new` lacks `expects balance >= 0`, and the `deposit` handlers lack a ceiling. The prover finds these and the programmer adds them; that is the point of it.
 3. **Counters.** Grouped, they are no longer noise. Proving them needs a bound in `maintains`, or a rule that a counter of 64 bits does not overflow, which is an assumption to make in the open, if at all.
 4. **Other objects' fields.** `account.withdraw(30)` expects `amount <= @balance`, a field the caller cannot see. Following fields through calls needs aliasing ruled out; Pony's capabilities could do that, as an `iso` object has one name.
@@ -265,7 +306,7 @@ What stands between the benchmarks and a full proof, in order of what it would u
 ## Decisions
 
 1. **Integers** are mathematical integers with range facts.
-2. **Loops** are not covered in the spike. A loop invariant comes in a later change, with its name settled then. It changes what the prover can prove, not how it is built: a loop's checks, and any check after it that depends on what the loop changed, wait for it.
+2. **Loops** are proved with an invariant (step 7). It is written `maintains`, as a type's is: a `maintains` at the top of a body holds before and after each step of that body, a method call for a type and a pass for a loop. Contract words stay verbs that read as a sentence with the body as subject.
 3. **`sparkle prove`** is a command of its own, and the only one that needs z3. `sparkle check` keeps no dependency beyond the compiler linked into `sparkle`.
 4. **No switch turns checks off.** Wrapping is chosen per operation, with `&+ &- &*` and Pony's conversions, so the unchecked code in a program can be listed for an audit. `prove` reports each wrapping operation beside its obligations; a listing in `check`, which needs no solver, can follow.
 5. **The report has three headings**: proved, proved assuming, and unproved. It is strict at first: a promise taken on trust counts whether or not the proof needed it, and can be loosened later.
