@@ -77,12 +77,14 @@ module Sparkle
 
     # A loop being walked: its clauses, how the report names it, and the
     # state at each `break` in it.
+    # A loop or block being walked; `step` names one pass or run of it.
     private class LoopFrame
       getter clauses : Array(Clause)
       getter where : String
+      getter step : String
       getter breaks = [] of Arm
 
-      def initialize(@clauses, @where)
+      def initialize(@clauses, @where, @step = "a pass")
       end
     end
 
@@ -508,6 +510,7 @@ module Sparkle
     end
 
     private def sequence(e : Sequence) : Term
+      e.maintains.first?.try { |clause| raise Uncovered.new(clause, "a block's `maintains`, given to a yielding method") }
       return unknown(e) if e.body.empty?
       e.body[0...-1].each { |stmt| statement(stmt) }
       value(e.body.last)
@@ -654,10 +657,9 @@ module Sparkle
       end
       recv = e.recv
       raise Untranslatable.new if @clause
-      if recv.nil? && e.name == "loop" && (body = e.block) && body.params.empty?
-        return loop_(e, nil, false, body.body, body.maintains)
+      if body = e.block
+        return in_place(e, recv, body) || raise Uncovered.new(e, "a block")
       end
-      raise Uncovered.new(e, "a block") if e.block
       if (from = e.converts) && recv
         return conversion(e, recv, from)
       end
@@ -1012,7 +1014,113 @@ module Sparkle
     end
 
     private def end_pass(frame : LoopFrame, suffix : String) : Nil
-      frame.clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} after a pass of #{frame.where}#{suffix}") }
+      frame.clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{frame.step} of #{frame.where}#{suffix}") }
+    end
+
+    # `loop do`, or a block that `each`, `each_with_index` or `times` runs
+    # in place; nil for any other block.
+    private def in_place(e : Call, recv : Expr?, block : Lambda) : Term?
+      return loop_(e, nil, false, block.body, block.maintains) if Contracts.endless?(e)
+      block_loop(e, recv, block) if recv && sugar?(e, block)
+    end
+
+    # `each`, `each_with_index` or `times` with a block, which runs it in
+    # place, as a loop does.
+    private def sugar?(e : Call, block : Lambda) : Bool
+      return false unless Rules::LOOP_METHODS.includes?(e.name) && e.args.empty? && e.named.empty?
+      e.name == "each_with_index" ? block.params.size == 2 : block.params.size <= 1
+    end
+
+    # A block run by `each`, `each_with_index` or `times` (spec, *`maintains`
+    # in a block*): its clauses proved at the start of a run from the state
+    # before the call, when a run happens; then one run from any state the
+    # runs may reach, with what the body changes forgotten, the clauses
+    # assumed and the parameters unknown, proving the clauses at its end;
+    # then, after the call, the state before it when nothing ran, or the
+    # clauses, joined with each `break`.
+    private def block_loop(e : Call, recv : Expr, block : Lambda) : Term
+      raise Untranslatable.new if @clause
+      col, inlined = column(e)
+      frame = LoopFrame.new(block.maintains, "the block at #{e.line}:#{col}#{inlined}", "a run")
+      runs, params = runs_of(e, recv, block)
+      before, assumed = @vars.dup, @assumed.dup
+      arm(runs) do
+        block.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} at the start of a run of #{frame.where}") }
+        nil
+      end
+      forget_changes(block.body)
+      base = @facts.size
+      block.maintains.each { |clause| assume(clause) }
+      held = @facts[base..]
+      names = params.map do |param|
+        term = fresh(param.name, param.int)
+        param.low.try { |low| @facts << "(<= #{low} #{term.text})" }
+        param.high.try { |high| @facts << "(< #{term.text} #{high})" }
+        @vars[param.name] = term
+        @inputs[term.text] = param.name
+        param.int.try { |int| @types[param.name] = int }
+        param.name
+      end
+      @loops << frame
+      begin
+        arm("true") do
+          block(block.body, false)
+          end_pass(frame, "")
+          nil
+        end
+      ensure
+        @loops.pop
+      end
+      exit = fresh("exit", "USize").text
+      arms = [{"(not #{runs})", Arm.new(before, [] of String, nil, assumed).as(Arm?)}]
+      arms << {"(and #{runs} (= #{exit} 0))", Arm.new(outside(@vars, names), held, nil, @assumed.dup).as(Arm?)}
+      frame.breaks.each_with_index do |point, i|
+        added = point.facts[base..]
+        arms << {"(and #{runs} (= #{exit} #{i + 1}))", Arm.new(outside(point.vars, names), added, nil, point.assumed).as(Arm?)}
+      end
+      @facts.pop(@facts.size - base)
+      names.each { |name| @types.delete(name) }
+      merge_all(arms)
+      fresh("value")
+    end
+
+    private def outside(vars : Hash(String, Term), names : Array(String)) : Hash(String, Term)
+      vars.reject { |name, _| names.includes?(name) }
+    end
+
+    # A block's parameter in a run: its name, integer type, and the bounds
+    # `low <= p < high` it lies in.
+    private record RunParam, name : String, int : String?, low : String?, high : String?
+
+    # Whether a block given to `each`, `each_with_index` or `times` runs at
+    # least once, and its parameters.
+    private def runs_of(e : Call, recv : Expr, block : Lambda) : {String, Array(RunParam)}
+      names = block.params.map(&.name)
+      inner = recv.is_a?(Paren) ? recv.expr : recv
+      if e.name == "times"
+        n = int(value(recv))
+        return {"(> #{n} 0)", names.map { |name| RunParam.new(name, "USize", "0", n) }}
+      end
+      if e.name == "each" && inner.is_a?(RangeLit)
+        from, to = int(value(inner.from)), int(value(inner.to))
+        high = inner.exclusive ? to : "(+ #{to} 1)"
+        return {"(< #{from} #{high})", names.map { |name| RunParam.new(name, "USize", from, high) }}
+      end
+      element = element_type(e)
+      id = array_value(recv).try(&.array)
+      size = id ? @vars[id].text : nil
+      value(recv) unless size
+      params = names.map_with_index { |name, i| i == 1 ? RunParam.new(name, "USize", "0", size) : RunParam.new(name, element, nil, nil) }
+      {size ? "(> #{size} 0)" : bool(fresh("runs", type: NamedType.new(0, 0, "Bool"))), params}
+    end
+
+    # The integer type of the elements of the array that `each` or
+    # `each_with_index` is called on, from the type of the receiver of the
+    # `values()` or `pairs()` call it becomes, at the call's position.
+    private def element_type(e : Call) : String?
+      printed = @receivers[{@path, e.line, e.col}]? || return
+      name = printed.match(/Array\[(\w+)/).try(&.[1]) || return
+      Smt::RANGES.has_key?(name) ? name : nil
     end
 
     private def next_(e : Next) : Term

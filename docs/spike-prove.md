@@ -81,7 +81,7 @@ The last two are the interesting results: they show where per-method proof stops
 
 ## Not in the spike
 
-- **Blocks.** An `each` or `times` block is inlined into a loop, but its body takes no `maintains` yet, so it stops the method's walk and is reported as **not covered**. A `while`, `until` or `loop do` is proved with its `maintains` (step 7).
+- **Blocks given to a yielding method.** Its copy is inlined into the method's code, where its runs cannot be told apart, so its `maintains` is reported as **not covered**. Blocks given to `each`, `each_with_index` and `times`, and `while`, `until` and `loop do`, are proved (steps 7 and 8).
 - **Messages between actors.** A message handler is proved alone; what one actor promises another is not modelled.
 - Floats, strings, generics, array contents, `yield` methods before inlining.
 - **Removing checks** that are proved. That is the payoff (nqueens pays about 35% for its checks), but it changes generated code and comes after the spike reports.
@@ -291,13 +291,38 @@ Without the `maintains`, the pass forgets `@promised`, and its sum may overflow.
 
 Every "assuming" now names `Manager.start`, whose `each` is a block. The bank and `examples/contracts` have no loops; their numbers do not change.
 
+### Step 8: blocks
+
+A block given to `each`, `each_with_index` or `times` runs in place, as a loop's body does, so it is walked as one. Its `maintains` holds before and after each run.
+
+| | Loop | Block |
+|---|---|---|
+| Checked at run time | each test of the condition | the start and end of each run |
+| Proved first | on entry | at the start of a run, when one happens |
+| One pass or run assumes | the clauses and the condition | the clauses, and the parameters within their bounds |
+| After it | the clauses, condition false | nothing ran, or the clauses |
+
+1. **Walking is most of the gain.** The buffer's `Manager.start` needed no clause: its blocks only append to arrays, so the prover forgets three sizes and keeps the rest. Every "assuming" in the buffer is gone.
+2. **"When a run happens" keeps it exact.** `xs.each` runs only when `xs` is not empty, so `maintains xs.size > 0` is proved at the start of a run, though `xs` may be empty before the call.
+3. **Parameters have bounds.** `n.times do |i|` gives `i < n`, so `100 / (n - i)` is proved: no underflow, no division by zero. An element of an `Array(Int32)` lies within `Int32`, read from the receiver's type.
+4. **Clauses cannot name parameters.** A parameter is the same at both checks of a run, so a clause such as `count == i` could not hold at both.
+5. **Blocks given to yielding methods** (`map`, `select`, one's own) are checked at run time but not proved: the copy inlined into the method cannot be told from its other runs. The method's own loop would need the clause, which is a later step.
+
+| Program | Proved | Proved assuming | Unproved | of which counterexample · not covered | Wrapping |
+|---|---|---|---|---|---|
+| `bench/savina/bounded_buffer`, step 7 | 2 | 13 | 16 | 13 · 3 | 0 |
+| `bench/savina/bounded_buffer`, step 8 | 17 | 0 | 13 | 13 · 0 | 2 |
+| `bench/savina/bank_transaction`, step 8 | 0 | 6 | 11 | 10 · 1 | 6 |
+
+The buffer's thirteen include the four counters, the hash's arithmetic, which may overflow, and the protocol's `@promised -= 1`. The bank's new ones come from `Teller.start`'s blocks, now walked: `count.u64 - 1` underflows when there are no accounts, and `rand.int(n)`'s result is not known to be below `n`.
+
 ## Conclusions
 
-**Can Sparkle prove that its checks cannot fail?** For code without blocks, yes, and for loops that state their `maintains`. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
+**Can Sparkle prove that its checks cannot fail?** For code without blocks given to yielding methods, yes, with loops and `each`/`times` blocks that state what they `maintain`. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
 
 What stands between the benchmarks and a full proof, in order of what it would unlock:
 
-1. **Blocks.** Loops are proved with their `maintains` (step 7). An `each` or `times` block is not yet: every remaining "assuming" in the buffer rests on one. Its body could take `maintains` as a loop's does, once the inliner carries it into the loop it builds.
+1. **Blocks given to yielding methods.** Loops and `each`/`times` blocks are proved (steps 7 and 8). A block given to `map` or one's own yielding method is checked at run time only; proving it means giving its clauses to the loop in the method it is copied into.
 2. **Missing contracts.** `Account.new` lacks `expects balance >= 0`, and the `deposit` handlers lack a ceiling. The prover finds these and the programmer adds them; that is the point of it.
 3. **Counters.** Grouped, they are no longer noise. Proving them needs a bound in `maintains`, or a rule that a counter of 64 bits does not overflow, which is an assumption to make in the open, if at all.
 4. **Other objects' fields.** `account.withdraw(30)` expects `amount <= @balance`, a field the caller cannot see. Following fields through calls needs aliasing ruled out; Pony's capabilities could do that, as an `iso` object has one name.

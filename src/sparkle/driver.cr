@@ -222,6 +222,7 @@ module Sparkle
         receivers = Set({String, Int32, Int32}).new
         project.files.each_with_index do |file, i|
           each_call(project.programs[i]) { |position, _, _, bare| receivers << {file, *position} unless bare }
+          sugar_calls(project.programs[i]) { |line, col| receivers << {file, line, col} }
         end
         types = session.check(receivers) do |packages|
           lower_project(packages, project, rounds.calls) { |i| current = i }
@@ -386,6 +387,24 @@ module Sparkle
           end
         end
       end
+    end
+
+    # The positions of `each` and `each_with_index` calls with a block, where
+    # the loop they become calls `values()` or `pairs()` on the receiver.
+    private def self.sugar_calls(program : Program, & : Int32, Int32 -> Nil) : Nil
+      found = [] of Call
+      program.items.each do |item|
+        next unless item.is_a?(TypeDecl)
+        item.methods.each do |method|
+          (method.body || next).each do |stmt|
+            Walk.find(stmt) do |e|
+              found << e if e.is_a?(Call) && e.block && e.recv && e.name.starts_with?("each")
+              false
+            end
+          end
+        end
+      end
+      found.each { |call| yield call.line, call.col }
     end
 
     # The Sparkle files and package name for a build path.

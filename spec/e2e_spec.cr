@@ -168,6 +168,32 @@ describe "end to end" do
       out.should eq "3\n"
     end
 
+    it "checks a block's maintains at both ends of each run, keeping the block's value" do
+      source = <<-'SPK'
+        actor Main
+          def self.new(env : Env)
+            total = 0
+            ys = [1, 2, 3].map do |x|
+              maintains total < LIMIT
+              next 0 if x == 2
+              total += x
+              x * 10
+            end
+            env.out <~ print("#{total} #{ys}")
+          end
+        end
+        SPK
+      code, out, _ = run_source(source.sub("LIMIT", "10"))
+      code.should eq 0
+      out.should eq "4 [10, 0, 30]\n"
+      code, _, err = run_source(source.sub("LIMIT", "3"))
+      code.should eq 1
+      err.should eq "main.spk:5:17: contract failed in Main.new: maintains total < 3\n"
+      code, out, _ = run_source(source.sub("LIMIT", "3"), release: true)
+      code.should eq 0
+      out.should eq "4 [10, 0, 30]\n"
+    end
+
     {
       "Int32 n + 1 at the maximum"       => {"n : Int32 = 2147483647", "m = n + 1", 9, "arithmetic overflow"},
       "UInt8 u += 1 at 255"              => {"u : UInt8 = 255", "u += 1", 5, "arithmetic overflow"},
