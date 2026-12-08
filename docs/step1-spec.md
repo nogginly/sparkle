@@ -602,7 +602,7 @@ fun box _spk_maintains(spk_after: String) =>
   if not (_balance >= 0) then _SpkContract.fail("main.spk:2:13: contract failed after " + spk_after + ": maintains @balance >= 0") end
 ```
 
-- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods, or a loop's body ([below](#maintains-on-a-loop)). A clause anywhere else is an error. The three words are reserved.
+- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods, or a loop's or block's body ([loop](#maintains-on-a-loop), [block](#maintains-in-a-block)). A clause anywhere else is an error. The three words are reserved.
 - **Conditions.** A clause holds one or more conditions, separated by commas; each is checked, and reported, on its own. Each is a `Bool` expression.
 - **Read-only.** Conditions in the wrapper see `self` through `spk_view`, a `box` alias, and each argument through a `box->` alias, so calling a `ref` method in a condition is a type error. `maintains` is checked in a `box` method. An `iso` argument or result seen through `box->` is a `tag`, which a condition cannot read.
 - **`result`** is the return value, and **`old(expr)`** is `expr` evaluated before the body runs; both only in `guarantees`. `old`'s value must be `val`, which numbers, `Bool` and `String` literals are: `_SpkContract.keep` takes `Any val`, so `old(@items)` of a `ref` array is a type error. Write `old(@items.size)`.
@@ -646,7 +646,36 @@ fun ref fill() =>
 - **Failure** reads `file:line:column: contract failed in Type.method: maintains clause`, at the clause, and exits as other contracts do.
 - **Builds.** As `guarantees` and a type's `maintains`: `check` and `build` keep it, `build --release` drops it, and `--contracts=all` keeps it.
 - **`prove`** proves the clauses on entry, from what is known before the loop. For a pass, it forgets what the body may change (the locals it assigns, the fields when the body calls or assigns one, and the sizes of arrays it changes), assumes the clauses and the condition, walks the body, and proves the clauses at its end and at each `next`. After the loop it assumes the clauses and that the condition is false, joined with the state at each `break`. A loop without `maintains` is walked the same way with nothing assumed, so the checks after it are still proved, from what the loop did not change. The report names each: `maintains clause on entry to the loop at L:C` and `maintains clause after a pass of the loop at L:C`. A forgotten integer keeps its type's bounds, and a counterexample names its value in the pass, as `@n in the loop` when the value before the loop is shown too.
-- **Not yet**, an error that says so: `maintains` in a block, such as one given to `each` or `times`, whose body is a copy inlined into the yielding method's loop.
+
+#### `maintains` in a block
+
+A block's `maintains` holds before and after each run of the block. Its lines open the block's body, before its first statement, in any block: one given to `each`, `each_with_index` or `times`, to a yielding method such as `map`, or to a method that takes a function. `loop do` is a loop, and follows the rule above.
+
+```crystal
+on start(producers : USize)
+  producers.times do |i|
+    maintains @promised <= @capacity
+    @waiting << Producer.new(i, self)
+  end
+end
+```
+
+becomes checks at the top of the block's body and at its end:
+
+```pony
+be start(producers: USize) =>
+  for i in Range[USize].till(0, producers) do
+    if not (_promised <= _capacity) then _SpkContract.fail("main.spk:3:15: contract failed in Manager.start: maintains @promised <= @capacity") end
+    _waiting.push(Producer(i, this))
+    if not (_promised <= _capacity) then _SpkContract.fail("main.spk:3:15: contract failed in Manager.start: maintains @promised <= @capacity") end
+  end
+```
+
+- **When.** At the start of each run, and at its end, including a run that `next` ends. `break`, `return` and `raise` leave mid-run without the end check, as in a loop. A block that never runs is never checked.
+- **The block's value** is kept: the last statement's value, or `next v`'s, is held while the checks run.
+- **Conditions** are as a loop's, and cannot name the block's parameters, which an error says. A parameter is the same at both checks of a run, so a clause such as `count == i` could not hold at both.
+- **Builds** are as a loop's.
+- **`prove`** walks a block given to `each`, `each_with_index` or `times` as a loop, with or without `maintains`. It proves the clauses at the start of a run from what is known before the call, when a run happens: the array is not empty, or the count is above zero. For a run it forgets what the body may change, assumes the clauses, binds the parameters to unknown values (an index below the size or count, an element within its type's bounds), walks the body, and proves the clauses at its end and at each `next`. After the call, either no run happened and nothing changed, or the clauses hold, joined with the state at each `break`. The report reads `maintains clause at the start of a run of the block at L:C` and `maintains clause after a run of the block at L:C`. A block given to a yielding method is copied into that method's code, where its runs cannot be told apart; its `maintains` is reported as not covered.
 
 ## 5. Tooling
 

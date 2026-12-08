@@ -39,6 +39,7 @@ end
 | `guarantees cond, …` | first lines of a `def`, after any `expects` | on every normal return | the method broke its promise |
 | `maintains cond` | first lines of a `class` or `actor`, before any field or method | after each constructor, and around each `ref` method and message handler | the type broke its own rule |
 | `maintains cond` | first lines of a `while`, `until` or `loop do` body | each time the loop tests its condition: on entry and after each pass | the loop broke its own rule |
+| `maintains cond` | first lines of a block's body | at the start and end of each run, including after `next` | the block broke its own rule |
 
 - The body starts at the first line that is not a clause. No separator is needed, because a clause keyword cannot start a statement.
 - A clause anywhere else is an error, so an invariant cannot drift into the middle of a type or a loop.
@@ -108,7 +109,7 @@ Contracts written now should be provable later, which constrains the language of
 
 - Conditions should call only methods that are themselves free of effects. `box` gives that for `self`; a proof also needs it for every call, so step 7 may add a `pure` marker, or infer it.
 - Quantifiers will be Enumerable blocks: `(0...n).all? { |i| @items[i]! >= 0 }`. With `yield` inlined, an SMT encoding can read the block as the formula.
-- Loop invariants use the same word, as the first lines of a loop: `while i < n` then `maintains 0 <= i, i <= n` ([step1-spec.md](step1-spec.md), *`maintains` on a loop*).
+- Loop invariants use the same word, as the first lines of a loop: `while i < n` then `maintains 0 <= i, i <= n` ([step1-spec.md](step1-spec.md), *`maintains` on a loop*). A block's are the first lines of its body, checked before and after each run (*`maintains` in a block*).
 - Pony's capabilities help: an `iso` or `val` cannot be aliased and changed behind a proof's back, which is the hard part of proving imperative code.
 
 ## Parked

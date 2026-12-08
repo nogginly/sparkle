@@ -1,6 +1,6 @@
 # Contracts
 
-A method states what it `expects` of its caller and what it `guarantees` in return; a type, or a loop, states what it `maintains`. Each clause is checked when the program runs.
+A method states what it `expects` of its caller and what it `guarantees` in return; a type, a loop or a block states what it `maintains`. Each clause is checked when the program runs.
 
 ```crystal
 class Account
@@ -50,6 +50,7 @@ left 70
 | `guarantees cond, …` | after any `expects` | on each normal return | the method broke its promise |
 | `maintains cond, …` | first lines of a `class`, `struct` or `actor` | after each constructor, public `ref` method and message handler | the type broke its own rule |
 | `maintains cond, …` | first lines of a `while`, `until` or `loop do` body | each time the loop tests its condition | the loop broke its own rule |
+| `maintains cond, …` | first lines of a block's body | at the start and end of each run of the block | the block broke its own rule |
 
 - The body starts at the first line that is not a clause.
 - Commas separate conditions; each is checked and reported on its own.
@@ -125,14 +126,34 @@ end
 - `break`, `return` and `raise` leave mid-pass without a check.
 - A condition sees the locals, parameters and fields in scope. `old` and `result` are errors in it, and so is an assignment.
 - A failure reads `main.spk:7:17: contract failed in Counter.fill: maintains @n <= 3 * @items.size`.
-- In a block, such as one given to `each` or `times`, it is an error for now.
+
+## In a block
+
+A block's `maintains` holds before and after each run of the block, in any block: one given to `each` or `times`, to `map`, or to your own method that yields.
+
+```crystal
+class Tally
+  @positives : Int32 = 0
+
+  def ref count(xs : Array(Int32))
+    xs.each do |x|
+      maintains @positives >= 0
+      @positives += 1 if x > 0
+    end
+  end
+end
+```
+
+- It is checked at the start of each run, and at its end, including after `next`. `break`, `return` and `raise` leave without the end check. A block that never runs is never checked.
+- The block's value is kept: `map`'s block still gives each element.
+- A clause cannot name the block's parameters (`x` above): they are the same at both checks of a run, so an error says so.
 
 ## Builds
 
 | Command | Checks |
 |---|---|
 | `sparkle check`, `sparkle build`, `sparkle run` | every clause |
-| `--release` | `expects` only; a loop's `maintains` is dropped |
+| `--release` | `expects` only; a loop's or block's `maintains` is dropped |
 | `--release --contracts=all` | every clause |
 
 Clauses on a method that yields, an abstract method or a `tag` method are not supported yet. See [limits](limits.md).

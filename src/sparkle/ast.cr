@@ -91,7 +91,7 @@ module Sparkle
   # statements run once, in which `next` ends the run, or, with a `value`
   # type, `break v` ends it with the value `v`; and a value of type `type`
   # that is never reached, which exits if it is.
-  node Sequence, Expr, body : Array(Expr)
+  node Sequence, Expr, body : Array(Expr), maintains : Array(Clause) = [] of Clause
   node RunOnce, Expr, body : Array(Expr), value : TypeNode? = nil
   node Unreachable, Expr, type : TypeNode
   node Return, Expr, value : Expr?

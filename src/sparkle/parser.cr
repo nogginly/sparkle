@@ -932,12 +932,18 @@ module Sparkle
       clauses
     end
 
-    # A block takes `maintains` only as the body of `loop do`.
+    # A block's `maintains` cannot name the block's parameters, which are
+    # the same at both checks of a run.
     private def check_block(call : Call) : Call
       block = call.block || return call
-      clause = block.maintains.first? || return call
-      unless call.recv.nil? && call.name == "loop" && block.params.empty?
-        raise ParseError.new("`maintains` in a block is not supported yet: only `while`, `until` and `loop do` take it", clause.line, clause.col)
+      names = block.params.map(&.name).to_set
+      block.maintains.each do |clause|
+        Walk.find(clause.cond) do |e|
+          if e.is_a?(Ident) && names.includes?(e.name)
+            raise ParseError.new("a block's `maintains` cannot name its parameter `#{e.name}`: it is checked before and after each run", e.line, e.col)
+          end
+          false
+        end
       end
       call
     end

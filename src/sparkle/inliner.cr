@@ -725,12 +725,16 @@ module Sparkle
           body = body.map { |stmt| Copier.tuple_index(stmt, name) }
         end
         body.each { |stmt| @inliner.chain_calls(stmt, @site.chain) }
-        return bind + body if @nexts.empty? && @breaks.empty?
         # `next` ends this run of the block and `break` the whole call, so the
         # run is a `RunOnce`, whose `continue` leaves it; when the run gives
         # the block's value, `break v` leaves it with `v`.
-        run = value ? RunOnce.new(call.line, call.col, run_jumps(body, true), ty(value)) : RunOnce.new(call.line, call.col, run_jumps(body, false))
-        bind + [run.as(Expr)]
+        unless @nexts.empty? && @breaks.empty?
+          body = [(value ? RunOnce.new(call.line, call.col, run_jumps(body, true), ty(value)) : RunOnce.new(call.line, call.col, run_jumps(body, false))).as(Expr)]
+        end
+        return bind + body if block.maintains.empty?
+        # A run of a block with `maintains`, marked for `sparkle prove` with
+        # the clauses where they were written.
+        [Sequence.new(call.line, call.col, bind + body, block.maintains).as(Expr)]
       end
 
       # The copied names of the block's parameters that hold tuples, by the
@@ -854,7 +858,7 @@ module Sparkle
         in Raise            then Raise.new(*at(e))
         in Yield            then yield_value(e)
         in Return           then raise ParseError.new("`return` inside an expression in a yielding method is not supported yet", e.line, e.col)
-        in Sequence         then Sequence.new(*at(e), stmts(e.body))
+        in Sequence         then Sequence.new(*at(e), stmts(e.body), clauses(e.maintains))
         in RunOnce          then RunOnce.new(*at(e), stmts(e.body))
         in Break, Next
           raise ParseError.new("`#{e.class.name.split("::").last.downcase}` outside a loop in a yielding method is not supported yet", e.line, e.col) if @loops == 0

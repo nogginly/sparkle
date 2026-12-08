@@ -229,42 +229,149 @@ module Sparkle
       end
     end
 
-    # Each loop's `maintains` in `m`, made into checks run before each test
-    # of its condition (spec, *`maintains` on a loop*). Returns whether
-    # there were any.
+    # Each loop's and block's `maintains` in `m`, made into checks: a loop's
+    # run before each test of its condition (spec, *`maintains` on a loop*),
+    # a block's at the start and end of each run (*`maintains` in a block*).
+    # Returns whether there were any.
     private def loop_checks(m : Method) : Bool
       found = false
-      loops(m).each do |clauses, set|
+      loops(m).each do |e|
+        clauses = maintains_of(e)
         next if clauses.empty?
         found = true
-        set.call(clauses.map do |clause|
-          message = StrLit.new(clause.line, clause.col, ["#{place(clause)}: contract failed in #{label(m)}: maintains #{escape(clause.text)}"] of String | Expr)
-          check(clause, clause.cond.clone, message).as(Expr)
-        end)
+        make = -> { clauses.map { |clause| loop_check(m, clause) } }
+        case e
+        when While then e.checks = make.call
+        when Call
+          block = e.block || next
+          if Contracts.endless?(e)
+            block.checks = make.call
+          else
+            block.body = checked_runs(block.body, make, !Rules::LOOP_METHODS.includes?(e.name))
+          end
+        end
       end
       found
     end
 
-    private def loop_clauses(m : Method) : Array(Clause)
-      loops(m).flat_map(&.[0])
+    # `loop do`, which is a loop, not a block.
+    def self.endless?(call : Call) : Bool
+      call.recv.nil? && call.name == "loop" && !!call.block.try(&.params.empty?)
     end
 
-    # The loops in `m`'s body, each `while` and `until` and each block, of
-    # which only `loop do` may carry clauses: their clauses, and a setter
-    # for their checks.
-    private def loops(m : Method) : Array({Array(Clause), Proc(Array(Expr), Nil)})
-      found = [] of {Array(Clause), Proc(Array(Expr), Nil)}
+    private def loop_check(m : Method, clause : Clause) : Expr
+      message = StrLit.new(clause.line, clause.col, ["#{place(clause)}: contract failed in #{label(m)}: maintains #{escape(clause.text)}"] of String | Expr)
+      check(clause, clause.cond.clone, message).as(Expr)
+    end
+
+    # A block's body with the checks first, last and before each of its own
+    # `next`s. When the block's value may be used, the last statement's
+    # value and `next`'s are held while the checks run.
+    private def checked_runs(body : Array(Expr), make : Proc(Array(Expr)), valued : Bool) : Array(Expr)
+      out = make.call
+      body.each_with_index do |stmt, i|
+        if i < body.size - 1 || stmt.is_a?(Next | Break | Return | Raise)
+          out.concat(own_nexts([stmt], make))
+        elsif valued && kept?(stmt)
+          name = kept_name
+          out << Assign.new(stmt.line, stmt.col, Ident.new(stmt.line, stmt.col, name), own_next(stmt, make), nil)
+          out.concat(make.call)
+          out << Ident.new(stmt.line, stmt.col, name)
+        else
+          out.concat(own_nexts([stmt], make))
+          out.concat(make.call)
+        end
+      end
+      out.concat(make.call) if body.empty?
+      out
+    end
+
+    # Whether a block's last statement has a value to hold.
+    private def kept?(stmt : Expr) : Bool
+      case stmt
+      when While    then false
+      when Assign   then !stmt.multiple && stmt.target.is_a?(Ident | IVarRef)
+      when OpAssign then stmt.target.is_a?(Ident | IVarRef)
+      else               true
+      end
+    end
+
+    @kept = 0
+
+    private def kept_name : String
+      "spk_kept#{@kept += 1}"
+    end
+
+    # Statements with the checks spliced in before each `next` that ends
+    # this block's run, in the branches of `if`, `case` and `begin`.
+    private def own_nexts(list : Array(Expr), make : Proc(Array(Expr))) : Array(Expr)
+      list.flat_map do |stmt|
+        case stmt
+        when Next then checked_next(stmt, make)
+        when If
+          stmt.cond = own_next(stmt.cond, make)
+          stmt.then_ = own_nexts(stmt.then_, make)
+          stmt.else_ = stmt.else_.try { |branch| own_nexts(branch, make) }
+          [stmt.as(Expr)]
+        when Case
+          stmt.subject = own_next(stmt.subject, make)
+          stmt.whens.each { |branch| branch.body = own_nexts(branch.body, make) }
+          stmt.else_ = stmt.else_.try { |branch| own_nexts(branch, make) }
+          [stmt.as(Expr)]
+        when Begin
+          stmt.body = own_nexts(stmt.body, make)
+          stmt.rescue_body = stmt.rescue_body.try { |branch| own_nexts(branch, make) }
+          stmt.ensure_body = stmt.ensure_body.try { |branch| own_nexts(branch, make) }
+          [stmt.as(Expr)]
+        else [own_next(stmt, make)]
+        end
+      end
+    end
+
+    # The checks, then the `next`, its value held while they run.
+    private def checked_next(e : Next, make : Proc(Array(Expr))) : Array(Expr)
+      value = e.value || return make.call + [e.as(Expr)]
+      name = kept_name
+      hold = Assign.new(e.line, e.col, Ident.new(e.line, e.col, name), value, nil).as(Expr)
+      [hold] + make.call + [Next.new(e.line, e.col, Ident.new(e.line, e.col, name)).as(Expr)]
+    end
+
+    # `e` with the checks before each `next` inside an expression, such as
+    # `x || next`, that ends this block's run; not one in a nested loop or
+    # block.
+    private def own_next(e : Expr, make : Proc(Array(Expr))) : Expr
+      case e
+      when Next  then Sequence.new(e.line, e.col, checked_next(e, make))
+      when While then e
+      when Call
+        e.recv = e.recv.try { |recv| own_next(recv, make) }
+        e.args.map! { |arg| own_next(arg, make) }
+        e.named.each { |arg| arg.value = own_next(arg.value, make) }
+        e
+      else
+        Walk.map_children(e) { |child| own_next(child, make) }
+        e
+      end
+    end
+
+    private def loop_clauses(m : Method) : Array(Clause)
+      loops(m).flat_map { |e| maintains_of(e) }
+    end
+
+    private def maintains_of(e : Expr) : Array(Clause)
+      case e
+      when While then e.maintains
+      when Call  then e.block.try(&.maintains) || [] of Clause
+      else            [] of Clause
+      end
+    end
+
+    # The loops and the calls with a block in `m`'s body.
+    private def loops(m : Method) : Array(Expr)
+      found = [] of Expr
       (m.body || return found).each do |stmt|
         Walk.find(stmt) do |e|
-          case e
-          when While
-            target = e
-            found << {target.maintains, ->(checks : Array(Expr)) { target.checks = checks; nil }}
-          when Call
-            if block = e.block
-              found << {block.maintains, ->(checks : Array(Expr)) { block.checks = checks; nil }}
-            end
-          end
+          found << e if e.is_a?(While) || (e.is_a?(Call) && e.block)
           false
         end
       end

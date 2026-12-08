@@ -17,7 +17,7 @@ What Sparkle does not do, and what to write instead.
 | Reopening a type | Declare it once |
 | Methods, flags or a base type inside an `enum` | Put the methods on a `primitive` |
 | Destructuring: `(a, b) = pair` | Read `pair[0]` and `pair[1]` |
-| Contract clauses on a method that yields, an abstract method or a `tag` method; `maintains` in a trait, interface or primitive, or in a block other than `loop do` | Check in the callers, or in a method that does not yield; write the block as a `while` loop |
+| Contract clauses on a method that yields, an abstract method or a `tag` method; `maintains` in a trait, interface or primitive | Check in the callers, or in a method that does not yield |
 
 ## Arithmetic
 
