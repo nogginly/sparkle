@@ -81,7 +81,7 @@ The last two are the interesting results: they show where per-method proof stops
 
 ## Not in the spike
 
-- **Blocks given to a yielding method.** Its copy is inlined into the method's code, where its runs cannot be told apart, so its `maintains` is reported as **not covered**. Blocks given to `each`, `each_with_index` and `times`, and `while`, `until` and `loop do`, are proved (steps 7 and 8).
+- **A yielding method that assigns a field.** It is an error before `prove` is reached ("not supported yet"). One that calls a method to change a field is proved.
 - **Messages between actors.** A message handler is proved alone; what one actor promises another is not modelled.
 - Floats, strings, generics, array contents, `yield` methods before inlining.
 - **Removing checks** that are proved. That is the payoff (nqueens pays about 35% for its checks), but it changes generated code and comes after the spike reports.
@@ -306,7 +306,7 @@ A block given to `each`, `each_with_index` or `times` runs in place, as a loop's
 2. **"When a run happens" keeps it exact.** `xs.each` runs only when `xs` is not empty, so `maintains xs.size > 0` is proved at the start of a run, though `xs` may be empty before the call.
 3. **Parameters have bounds.** `n.times do |i|` gives `i < n`, so `100 / (n - i)` is proved: no underflow, no division by zero. An element of an `Array(Int32)` lies within `Int32`, read from the receiver's type.
 4. **Clauses cannot name parameters.** A parameter is the same at both checks of a run, so a clause such as `count == i` could not hold at both.
-5. **Blocks given to yielding methods** (`map`, `select`, one's own) are checked at run time but not proved: the copy inlined into the method cannot be told from its other runs. The method's own loop would need the clause, which is a later step.
+5. **Blocks given to yielding methods** (`map`, `select`, one's own) are left to step 9.
 
 | Program | Proved | Proved assuming | Unproved | of which counterexample · not covered | Wrapping |
 |---|---|---|---|---|---|
@@ -316,17 +316,50 @@ A block given to `each`, `each_with_index` or `times` runs in place, as a loop's
 
 The buffer's thirteen include the four counters, the hash's arithmetic, which may overflow, and the protocol's `@promised -= 1`. The bank's new ones come from `Teller.start`'s blocks, now walked: `count.u64 - 1` underflows when there are no accounts, and `rand.int(n)`'s result is not known to be below `n`.
 
+### Step 9: blocks given to yielding methods
+
+A yielding method is copied into its caller, and each `yield` in the copy becomes a copy of the block. Each block copy now carries the block's clauses, so the prover sees every run.
+
+```crystal
+def twice
+  yield 1
+  yield 2
+end
+
+def ref m
+  @total = 0
+  twice do |x|
+    maintains @total <= 2
+    @total += x
+  end
+end
+```
+
+```text
+p.spk:12:17: maintains @total <= 2 after a run of the block at 11:5, yield 1 of 2 in twice: proved
+p.spk:12:17: maintains @total <= 2 after a run of the block at 11:5, yield 2 of 2 in twice: counterexample
+```
+
+1. **A run is a copy.** Each copy is proved at its start, from what is known there, and at its end and each `next`. `yield 1 of 2` names the copy when there are several.
+2. **A loop in the method keeps the clauses between runs.** `map` yields inside a `while`. One pass of that loop may or may not run the block, so the loop holds the clauses under a hidden flag, "a run has happened": `(ran => clauses)` is its own `maintains`, reported as `between runs of the block at L:C`. Until the first run, what the block changes keeps its value from before the call, so the first run starts from there.
+3. **The method can break the block's promise.** A yielding method that calls `reset` between two `yield`s changes what the clause reads. The second copy's start is a counterexample, which is where the fault is.
+4. **A run that ends early** by `next` is proved there; one ended by `break` is not, as at run time.
+
+The analogy is a relay race. Each runner (a run of the block) promises to hand the baton over intact; the track between handovers (the yielding method's own code) must not drop it either. Step 8 watched one runner at a time; step 9 also watches the track.
+
+Neither benchmark gives a block with `maintains` to a yielding method, so their numbers do not change: the buffer stays at 17 proved, and the bank at 0 proved, 6 assuming.
+
 ## Conclusions
 
-**Can Sparkle prove that its checks cannot fail?** For code without blocks given to yielding methods, yes, with loops and `each`/`times` blocks that state what they `maintain`. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
+**Can Sparkle prove that its checks cannot fail?** For the code Sparkle compiles today, yes, with loops and blocks that state what they `maintain`. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
 
 What stands between the benchmarks and a full proof, in order of what it would unlock:
 
-1. **Blocks given to yielding methods.** Loops and `each`/`times` blocks are proved (steps 7 and 8). A block given to `map` or one's own yielding method is checked at run time only; proving it means giving its clauses to the loop in the method it is copied into.
-2. **Missing contracts.** `Account.new` lacks `expects balance >= 0`, and the `deposit` handlers lack a ceiling. The prover finds these and the programmer adds them; that is the point of it.
-3. **Counters.** Grouped, they are no longer noise. Proving them needs a bound in `maintains`, or a rule that a counter of 64 bits does not overflow, which is an assumption to make in the open, if at all.
-4. **Other objects' fields.** `account.withdraw(30)` expects `amount <= @balance`, a field the caller cannot see. Following fields through calls needs aliasing ruled out; Pony's capabilities could do that, as an `iso` object has one name.
-5. **Protocols between actors.** `@promised -= 1` is safe because producers only send `data` when promised. One handler's proof cannot see that.
+1. **Missing contracts.** `Account.new` lacks `expects balance >= 0`, and the `deposit` handlers lack a ceiling. The prover finds these and the programmer adds them; that is the point of it.
+2. **Counters.** Grouped, they are no longer noise. Proving them needs a bound in `maintains`, or a rule that a counter of 64 bits does not overflow, which is an assumption to make in the open, if at all.
+3. **Other objects' fields.** `account.withdraw(30)` expects `amount <= @balance`, a field the caller cannot see. Following fields through calls needs aliasing ruled out; Pony's capabilities could do that, as an `iso` object has one name.
+4. **Protocols between actors.** `@promised -= 1` is safe because producers only send `data` when promised. One handler's proof cannot see that.
+5. **Yielding methods that assign fields.** They are an error today, so neither run nor proved.
 
 ## Decisions
 

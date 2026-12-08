@@ -149,27 +149,104 @@ describe "sparkle prove" do
     code.should eq 1
   end
 
-  it "does not cover a block's maintains given to a yielding method, and exits 0 when nothing fails" do
+  it "proves a block's maintains in each copy of a yielding method's yields" do
     code, lines = prove(<<-SPK)
       class C
+        @total : Int32 = 0
+
         def twice
           yield 1
           yield 2
         end
 
-        def m : Bool
+        def ref m
+          @total = 0
           twice do |x|
-            maintains true
+            maintains @total <= 2
+            @total += x
           end
-          false
         end
       end
       SPK
     lines.should eq [
-      "p.spk:9:17: not covered: a block's `maintains`, given to a yielding method; the rest of C.m is not checked",
-      "0 proved, 0 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+      "p.spk:12:17: maintains @total <= 2 at the start of a run of the block at 11:5, yield 1 of 2 in twice: proved",
+      "p.spk:12:17: maintains @total <= 2 after a run of the block at 11:5, yield 1 of 2 in twice: proved",
+      "p.spk:12:17: maintains @total <= 2 at the start of a run of the block at 11:5, yield 2 of 2 in twice: proved",
+      "p.spk:12:17: maintains @total <= 2 after a run of the block at 11:5, yield 2 of 2 in twice: counterexample",
+      "p.spk:13:7: overflow: proved",
+      "p.spk:13:7: overflow: proved",
+      "5 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
-    code.should eq 0
+    code.should eq 1
+  end
+
+  it "finds a yielding method that breaks a block's maintains between yields" do
+    _, lines = prove(<<-SPK)
+      class C
+        @total : Int32 = 0
+
+        def ref meddle
+          yield 1
+          reset
+          yield 2
+        end
+
+        def ref reset
+          @total = -5
+        end
+
+        def ref m
+          @total = 0
+          meddle do |x|
+            maintains @total >= 0
+            @total += x
+          end
+        end
+      end
+      SPK
+    lines.should contain "p.spk:17:17: maintains @total >= 0 at the start of a run of the block at 16:5, yield 2 of 2 in meddle: counterexample"
+  end
+
+  it "keeps a block's maintains between the runs in a yielding method's loop" do
+    _, lines = prove(<<-SPK)
+      class C
+        def b(xs : Array(Int32)) : Array(Int32)
+          count : Int32 = 0
+          xs.map do |x|
+            maintains count >= 0, count < 1000
+            count += 1 if count < 999
+            x
+          end
+        end
+
+        def c(xs : Array(Int32)) : Int32
+          guarantees result >= 0
+          seen = 0
+          xs.find do |x|
+            maintains seen >= 0
+            next false if x < 0
+            seen = x
+            x > 10
+          end
+          seen
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:5:17: maintains count >= 0 at the start of a run of the block at 4:5: proved",
+      "p.spk:5:17: maintains count >= 0 after a run of the block at 4:5: proved",
+      "p.spk:5:17: maintains count >= 0 between runs of the block at 4:5: proved",
+      "p.spk:5:29: maintains count < 1000 at the start of a run of the block at 4:5: proved",
+      "p.spk:5:29: maintains count < 1000 after a run of the block at 4:5: proved",
+      "p.spk:5:29: maintains count < 1000 between runs of the block at 4:5: proved",
+      "p.spk:6:7: overflow: proved",
+      "p.spk:12:16: guarantees result >= 0: proved",
+      "p.spk:15:17: maintains seen >= 0 at the start of a run of the block at 14:5: proved",
+      "p.spk:15:17: maintains seen >= 0 after a run of the block at 14:5 (next at 16:7): proved",
+      "p.spk:15:17: maintains seen >= 0 after a run of the block at 14:5: proved",
+      "p.spk:15:17: maintains seen >= 0 between runs of the block at 14:5: proved",
+      "12 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
   end
 
   it "proves a loop's maintains on entry and after a pass, and assumes it after the loop" do
@@ -750,11 +827,17 @@ describe "sparkle prove" do
       end
       SPK
     lines.should eq [
+      "p.spk:2:13: maintains @n <= 10 after Counter.fill: counterexample, when @n = 8",
       "p.spk:2:13: maintains @n <= 10 after Counter.add: proved, assuming Counter.fill",
-      "p.spk:14:17: not covered: a block's `maintains`, given to a yielding method; the rest of Counter.fill is not checked",
+      "p.spk:14:17: maintains @n >= 0 at the start of a run of the block at 13:5, yield 1 of 2 in twice: counterexample, when @n = -1",
+      "p.spk:14:17: maintains @n >= 0 after a run of the block at 13:5, yield 1 of 2 in twice: proved, assuming Counter.fill",
+      "p.spk:14:17: maintains @n >= 0 at the start of a run of the block at 13:5, yield 2 of 2 in twice: proved, assuming Counter.fill",
+      "p.spk:14:17: maintains @n >= 0 after a run of the block at 13:5, yield 2 of 2 in twice: proved, assuming Counter.fill",
+      "p.spk:15:7: overflow: proved, assuming Counter.fill",
+      "p.spk:15:7: overflow: proved, assuming Counter.fill",
       "p.spk:21:5: overflow: proved, assuming Counter.fill",
       "p.spk:22:5: maintains @n <= 10 before Counter.fill: proved, assuming Counter.fill",
-      "0 proved, 3 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+      "0 proved, 8 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -763,15 +846,12 @@ describe "sparkle prove" do
       class Chain
         @x : Int32 = 0
 
-        def once
-          yield 0
-        end
-
         def ref grow
           guarantees @x >= 0
-          once do |v|
-            maintains @x >= 0
-            @x = v
+          begin
+            @x = 0
+          ensure
+            @x = 1
           end
         end
 
@@ -788,9 +868,9 @@ describe "sparkle prove" do
       end
       SPK
     lines.should eq [
-      "p.spk:11:17: not covered: a block's `maintains`, given to a yielding method; the rest of Chain.grow is not checked",
-      "p.spk:17:16: guarantees @x >= 0: proved, assuming Chain.grow",
-      "p.spk:22:16: guarantees result >= 0: proved, assuming Chain.grow",
+      "p.spk:6:5: not covered: an ensure; the rest of Chain.grow is not checked",
+      "p.spk:14:16: guarantees @x >= 0: proved, assuming Chain.grow",
+      "p.spk:19:16: guarantees result >= 0: proved, assuming Chain.grow",
       "0 proved, 2 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
     ]
   end

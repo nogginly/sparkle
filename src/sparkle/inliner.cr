@@ -734,7 +734,21 @@ module Sparkle
         return bind + body if block.maintains.empty?
         # A run of a block with `maintains`, marked for `sparkle prove` with
         # the clauses where they were written.
-        [Sequence.new(call.line, call.col, bind + body, block.maintains).as(Expr)]
+        [Sequence.new(call.line, call.col, bind + body, block.maintains, yield_label(e)).as(Expr)]
+      end
+
+      # Which of the method's `yield`s `e` is, as `, yield 2 of 2 in twice`,
+      # when it has more than one.
+      private def yield_label(e : Yield) : String
+        yields = [] of Expr
+        (@method.body || [] of Expr).each do |stmt|
+          Walk.find(stmt) do |found|
+            yields << found if found.is_a?(Yield)
+            false
+          end
+        end
+        index = yields.index(&.same?(e))
+        yields.size > 1 && index ? ", yield #{index + 1} of #{yields.size} in #{@method.name}" : ""
       end
 
       # The copied names of the block's parameters that hold tuples, by the
@@ -770,7 +784,7 @@ module Sparkle
             flag = @flag || raise "a breaking block has a flag"
             out = e.value.try { |value| keep(value) } || [] of Expr
             out << Assign.new(e.line, e.col, Ident.new(e.line, e.col, flag), BoolLit.new(e.line, e.col, true), nil)
-            out << Next.new(e.line, e.col)
+            out << Next.new(e.line, e.col, nil, true)
           when Next
             value = e.value
             next [Break.new(e.line, e.col, value).as(Expr)] if valued && value
@@ -858,11 +872,11 @@ module Sparkle
         in Raise            then Raise.new(*at(e))
         in Yield            then yield_value(e)
         in Return           then raise ParseError.new("`return` inside an expression in a yielding method is not supported yet", e.line, e.col)
-        in Sequence         then Sequence.new(*at(e), stmts(e.body), clauses(e.maintains))
+        in Sequence         then Sequence.new(*at(e), stmts(e.body), e.maintains, e.label)
         in RunOnce          then RunOnce.new(*at(e), stmts(e.body))
         in Break, Next
           raise ParseError.new("`#{e.class.name.split("::").last.downcase}` outside a loop in a yielding method is not supported yet", e.line, e.col) if @loops == 0
-          e.is_a?(Break) ? Break.new(*at(e)) : Next.new(*at(e))
+          e.is_a?(Break) ? Break.new(*at(e)) : Next.new(*at(e), nil, e.leaves)
         in Consume  then Consume.new(*at(e), copy(e.expr))
         in Recover  then Recover.new(*at(e), e.cap, stmts(e.body))
         in ArrayLit then ArrayLit.new(*at(e), copy_all(e.elems), ty(e.of_type))

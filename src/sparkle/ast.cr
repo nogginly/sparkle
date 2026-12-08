@@ -91,12 +91,15 @@ module Sparkle
   # statements run once, in which `next` ends the run, or, with a `value`
   # type, `break v` ends it with the value `v`; and a value of type `type`
   # that is never reached, which exits if it is.
-  node Sequence, Expr, body : Array(Expr), maintains : Array(Clause) = [] of Clause
+  # A `Sequence` with `maintains` is one run of a block that has them;
+  # `label` says which `yield` it stands for, when there are several.
+  node Sequence, Expr, body : Array(Expr), maintains : Array(Clause) = [] of Clause, label : String = ""
   node RunOnce, Expr, body : Array(Expr), value : TypeNode? = nil
   node Unreachable, Expr, type : TypeNode
   node Return, Expr, value : Expr?
   node Break, Expr, value : Expr? = nil
-  node Next, Expr, value : Expr? = nil
+  # `leaves` marks the `next` that ends a block's run for its `break`.
+  node Next, Expr, value : Expr? = nil, leaves : Bool = false
   node Consume, Expr, expr : Expr
   node Recover, Expr, cap : String?, body : Array(Expr)
   node ArrayLit, Expr, elems : Array(Expr), of_type : TypeNode?

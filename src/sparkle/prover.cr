@@ -78,15 +78,25 @@ module Sparkle
     # A loop being walked: its clauses, how the report names it, and the
     # state at each `break` in it.
     # A loop or block being walked; `step` names one pass or run of it.
+    # `once` marks one run of a block copied into a yielding method, which
+    # `next` ends. `ghosts` are the blocks with `maintains` whose runs the
+    # loop holds.
     private class LoopFrame
       getter clauses : Array(Clause)
       getter where : String
       getter step : String
+      getter? once : Bool
       getter breaks = [] of Arm
+      getter ghosts = [] of Ghost
 
-      def initialize(@clauses, @where, @step = "a pass")
+      def initialize(@clauses, @where, @step = "a pass", @once = false)
       end
     end
+
+    # A block with `maintains` copied into a yielding method: its clauses,
+    # the name of the hidden flag that says a run has happened, and where
+    # it was written.
+    private record Ghost, clauses : Array(Clause), key : String, where : String
 
     @label = ""
 
@@ -357,7 +367,7 @@ module Sparkle
       when While    then return loop_(e, e.cond, e.inverted, e.body, e.maintains)
       when Break    then return break_(e)
       when Next     then return next_(e)
-      when RunOnce  then raise Uncovered.new(e, "a loop")
+      when RunOnce  then once_(e, [] of Clause, "")
       when Yield    then raise Uncovered.new(e, "a jump")
       when Lambda   then raise Uncovered.new(e, "a block")
       end
@@ -510,7 +520,7 @@ module Sparkle
     end
 
     private def sequence(e : Sequence) : Term
-      e.maintains.first?.try { |clause| raise Uncovered.new(clause, "a block's `maintains`, given to a yielding method") }
+      return run_(e) unless e.maintains.empty?
       return unknown(e) if e.body.empty?
       e.body[0...-1].each { |stmt| statement(stmt) }
       value(e.body.last)
@@ -989,7 +999,7 @@ module Sparkle
       col, inlined = column(at)
       frame = LoopFrame.new(clauses, "the loop at #{at.line}:#{col}#{inlined}")
       clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} on entry to #{frame.where}") }
-      forget_changes(body)
+      forget_pass(body, frame)
       clauses.each { |clause| assume(clause) }
       test = cond ? bool(value(cond)) : "true"
       test = "(not #{test})" if inverted
@@ -1015,6 +1025,121 @@ module Sparkle
 
     private def end_pass(frame : LoopFrame, suffix : String) : Nil
       frame.clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{frame.step} of #{frame.where}#{suffix}") }
+      frame.ghosts.each { |ghost| between(ghost) }
+    end
+
+    # One run of a block with `maintains` copied into a yielding method
+    # (spec, *`maintains` in a block*): its clauses proved at its start and
+    # at its end, and at each `next`; then the flag that says it has run.
+    private def run_(e : Sequence) : Term
+      key = ghost_key(e)
+      @vars[key] ||= Term.new("false", false)
+      col, inlined = column(e)
+      where = "the block at #{e.line}:#{col}#{inlined}#{e.label}"
+      e.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} at the start of a run of #{where}") }
+      body = e.body
+      last = body.last?
+      body[0...-1].each { |stmt| statement(stmt) }
+      result = if last.is_a?(RunOnce)
+                 once_(last, e.maintains, where)
+               else
+                 found = last ? value(last) : fresh("value")
+                 end_run(e.maintains, where, "")
+                 found
+               end
+      @vars[key] = Term.new("true", false)
+      result
+    end
+
+    private def ghost_key(e : Sequence) : String
+      "%ran#{e.maintains.object_id}"
+    end
+
+    private def end_run(clauses : Array(Clause), where : String, suffix : String) : Nil
+      clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} after a run of #{where}#{suffix}") }
+    end
+
+    # Statements run once, which `next` ends and, when they give a value,
+    # `break v` ends with `v`: a block's run copied into a yielding method.
+    # A block's `clauses` are proved at each end but the one that stands
+    # for its `break`.
+    private def once_(e : RunOnce, clauses : Array(Clause), where : String) : Term
+      frame = LoopFrame.new(clauses, where, "a run", once: true)
+      base = @facts.size
+      @loops << frame
+      normal = begin
+        arm("true") do
+          found = block(e.body, !e.value.nil?)
+          end_run(clauses, where, "")
+          found
+        end
+      ensure
+        @loops.pop
+      end
+      exit = fresh("exit", "USize").text
+      arms = [{"(= #{exit} 0)", normal}]
+      frame.breaks.each_with_index do |point, i|
+        arms << {"(= #{exit} #{i + 1})", Arm.new(point.vars, point.facts[base..], point.value, point.assumed).as(Arm?)}
+      end
+      merge_all(arms)
+    end
+
+    # Forgets what a pass of a loop may change. A block with `maintains`
+    # whose runs the loop holds keeps its clauses between runs, under the
+    # hidden flag that says a run has happened: until then, what only its
+    # runs change keeps its value from before the loop.
+    private def forget_pass(body : Array(Expr), frame : LoopFrame) : Nil
+      runs = [] of Sequence
+      body.each do |stmt|
+        Walk.find(stmt) do |e|
+          runs << e if e.is_a?(Sequence) && !e.maintains.empty?
+          false
+        end
+      end
+      return forget_changes(body) if runs.empty?
+      inside = Set(UInt64).new
+      runs.each { |run| Walk.find(run) { |e| inside << e.object_id; false } }
+      runs.uniq(&.maintains.object_id).each do |run|
+        key = ghost_key(run)
+        @vars[key] ||= Term.new("false", false)
+        col, inlined = column(run)
+        frame.ghosts << Ghost.new(run.maintains, key, "the block at #{run.line}:#{col}#{inlined}")
+      end
+      frame.ghosts.each { |ghost| between(ghost) unless @vars[ghost.key].text == "false" }
+      forget_changes(body, inside)
+      outside = @vars.dup
+      forget_changes(body)
+      flags = frame.ghosts.map do |ghost|
+        flag = fresh("ran", type: NamedType.new(0, 0, "Bool")).text
+        @facts << "(=> #{@vars[ghost.key].text} #{flag})"
+        {ghost.key, flag}
+      end
+      ran = flags.size == 1 ? flags[0][1] : "(or #{flags.map(&.[1]).join(' ')})"
+      @vars = @vars.to_h do |name, term|
+        old = outside[name]?
+        {name, old && old != term ? choose([{ran, term}, {"(not #{ran})", old}]) : term}
+      end
+      flags.each { |key, flag| @vars[key] = Term.new(flag, false) }
+      frame.ghosts.each do |ghost|
+        ghost.clauses.each do |clause|
+          term = bool(clause_term(clause.cond))
+          @facts << "(=> #{@vars[ghost.key].text} #{term})"
+        rescue Untranslatable
+        end
+      end
+    end
+
+    # A block's clauses hold whenever it has run.
+    private def between(ghost : Ghost) : Nil
+      ran = @vars[ghost.key].text
+      ghost.clauses.each do |clause|
+        what = "maintains #{clause.text} between runs of #{ghost.where}"
+        begin
+          obligation(clause, what, "(=> #{ran} #{bool(clause_term(clause.cond))})")
+        rescue Untranslatable
+          uncovered(clause, "#{what}: it uses something the prover cannot model")
+        end
+      end
     end
 
     # `loop do`, or a block that `each`, `each_with_index` or `times` runs
@@ -1048,7 +1173,7 @@ module Sparkle
         block.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} at the start of a run of #{frame.where}") }
         nil
       end
-      forget_changes(block.body)
+      forget_pass(block.body, frame)
       base = @facts.size
       block.maintains.each { |clause| assume(clause) }
       held = @facts[base..]
@@ -1126,14 +1251,20 @@ module Sparkle
     private def next_(e : Next) : Term
       frame = @loops.last? || raise Uncovered.new(e, "a jump")
       e.value.try { |v| value(v) }
-      end_pass(frame, " (next at #{e.line}:#{e.col})")
+      if frame.once?
+        end_run(frame.clauses, frame.where, " (next at #{e.line}:#{e.col})") unless e.leaves
+        frame.breaks << Arm.new(@vars.dup, @facts.dup, nil, @assumed.dup)
+      else
+        end_pass(frame, " (next at #{e.line}:#{e.col})")
+      end
       raise PathEnd.new
     end
 
     private def break_(e : Break) : Term
       frame = @loops.last? || raise Uncovered.new(e, "a jump")
-      e.value.try { |v| value(v) }
-      frame.breaks << Arm.new(@vars.dup, @facts.dup, nil, @assumed.dup)
+      found = e.value.try { |v| value(v) }
+      end_run(frame.clauses, frame.where, " (next at #{e.line}:#{e.col})") if frame.once?
+      frame.breaks << Arm.new(@vars.dup, @facts.dup, found, @assumed.dup)
       raise PathEnd.new
     end
 
@@ -1143,11 +1274,12 @@ module Sparkle
     # sizes of the arrays it may change, and, when it may change this
     # object, the fields. A forgotten integer keeps the bounds of its type,
     # known before the loop or from the body's arithmetic on it.
-    private def forget_changes(body : Array(Expr)) : Nil
+    private def forget_changes(body : Array(Expr), skip : Set(UInt64)? = nil) : Nil
       names = {} of String => String?
       fields = false
       body.each do |stmt|
         Walk.find(stmt) do |e|
+          next false if skip.try(&.includes?(e.object_id))
           case e
           when Assign, OpAssign
             target = e.target
