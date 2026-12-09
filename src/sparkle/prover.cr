@@ -1,6 +1,7 @@
 require "./ast"
 require "./rules"
 require "./contracts"
+require "./audit"
 require "./smt"
 
 module Sparkle
@@ -23,11 +24,7 @@ module Sparkle
     # promises are not proved and on which it rests.
     record Result, obligation : Obligation, verdict : Symbol, values : Array({String, String}), assuming : Array(String) = [] of String
 
-    # A wrapping operation, `&+` or a Pony conversion, listed for an audit.
-    record Wrapping, file : String, line : Int32, col : Int32, op : String
-
     getter obligations = [] of Obligation
-    getter wrapping = [] of Wrapping
 
     # A construct the prover cannot model; the walk of its method stops.
     class Uncovered < Exception
@@ -555,7 +552,6 @@ module Sparkle
         end
         value(e.left)
         value(e.right)
-        @wrapping << Wrapping.new(@file, e.line, e.col, e.op) if e.op.starts_with?('&') && e.op.size == 2
         unknown(e)
       end
     end
@@ -640,7 +636,6 @@ module Sparkle
       current = @vars[name]? || fresh(name)
       type = @types[name]?
       v = if e.op.starts_with?('&')
-            @wrapping << Wrapping.new(@file, e.line, e.col, "#{e.op}=")
             type ? Term.new(Smt.wrap("(#{e.op[1]} #{int(current)} #{int(rhs)})", type), true) : fresh(name)
           elsif checked = Smt.integer(e.checked)
             arithmetic(e, e.op, current, rhs, checked)
@@ -678,7 +673,6 @@ module Sparkle
       end
       if recv && PONY_CONVERSIONS.includes?(e.name) && e.args.empty?
         value(recv)
-        @wrapping << Wrapping.new(@file, e.line, e.col, ".#{e.name}")
         return fresh("value")
       end
       value(recv) if recv
@@ -818,7 +812,7 @@ module Sparkle
       end
     end
 
-    PONY_CONVERSIONS = %w[i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 isize usize ilong ulong]
+    PONY_CONVERSIONS = Audit::CONVERSIONS
 
     # `x.to_u8` and the like: an obligation that the value fits the target.
     private def conversion(e : Call, recv : Expr, from : TypeNode) : Term
@@ -1393,7 +1387,7 @@ module Sparkle
   end
 
   module ProofReport
-    def self.text(results : Array(Prover::Result), wrapping : Array(Prover::Wrapping)) : String
+    def self.text(results : Array(Prover::Result), wrapping : Array(Audit::Wrapping)) : String
       counters = results.select { |result| counter?(result) }
       lines = (results - counters).map do |result|
         o = result.obligation

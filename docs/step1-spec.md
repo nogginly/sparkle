@@ -697,12 +697,26 @@ be start(producers: USize) =>
 
 ```
 sparkle translate PATH              # print the lowered tree, in ponyc's AST notation
-sparkle check PATH                  # type-check only, no code generation
+sparkle check PATH [--wrapping]     # type-check only, no code generation; list wrapping operations
 sparkle build PATH [-o DIR] [--release [--contracts=all]]  # PATH is a .spk file or a directory (one Pony package)
 sparkle run PATH [--release [--contracts=all]] [-- args]   # build, then run the binary
 sparkle caps PATH...                # capability statistics
 sparkle prove PATH                  # spike: prove that checks cannot fail (needs z3)
 ```
+
+`check --wrapping` lists the operations that wrap instead of stopping, for an audit of the unchecked code. After a check that passes, it prints one line per operation in the root package's source as written, sorted by position, then a count:
+
+```
+main.spk:4:11: wraps: &*
+main.spk:9:5: wraps: &+=
+main.spk:12:20: wraps: .u8
+3 wrapping
+```
+
+- **What is listed:** `&+ &- &*`, `&+= &-= &*=`, and Pony's conversions without arguments, `x.u8` … `x.ulong`, in method bodies, contracts, field defaults, constants and parameter defaults.
+- **Where:** once, where it is written. A yielding method's operation is not repeated at each call, and the library's are not listed.
+- **By name:** a conversion is known by its name, without types, so a method of one's own called `u8` with no arguments is listed too.
+- No solver is needed. The exit status is `check`'s. `prove` prints the same list beside its obligations.
 
 `prove` is an experiment (docs/spike-prove.md). It runs the type-check rounds, then asks `z3`, a separate program that must be installed, whether each checked operation, `guarantees`, `maintains`, and a callee's `expects` at each call can fail. It prints one line per obligation, `file:line:col: what: verdict`, followed by a line for each wrapping operation (`wraps: &*`, `wraps: .u8`). A verdict is `proved`; `proved, assuming T.m, ...`, when the proof takes on trust the `guarantees` or `maintains` of methods that are not themselves proved; `counterexample, when name = value, ...`, with values that break it, each as close to zero as z3 can find, in the order the inputs are declared; `unknown`, when z3 gave up; or `not covered: reason`, for a construct the spike cannot model, such as a loop. A counter, `@f += 1` whose only counterexample is the counter at its largest value, is listed under `unbounded counters` instead. The last line counts the obligations proved, proved assuming, and unproved, with the unproved split into counterexample, unknown and not covered. The exit status is 1 if any obligation has a counterexample or is unknown, or if z3 is missing, else 0.
 
