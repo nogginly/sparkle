@@ -156,7 +156,7 @@ module Sparkle
         end
       end
       @probes.delete(key)
-      copier = Copier.new(self, site, m, entry.file, next_tag, types, receiver)
+      copier = Copier.new(self, site, m, entry.file, next_tag, types, receiver, entry.owner)
       if setter = site.setter
         setter.call(copier.value)
       else
@@ -442,11 +442,20 @@ module Sparkle
       @out : String? = nil
       @out_type : TypeNode? = nil
 
-      # `types` gives the type each type variable of the method stands for.
-      def initialize(@inliner : Inliner, @site : Site, @method : Method, @file : String, @tag : String, @types : Hash(String, TypeNode) = {} of String => TypeNode, @receiver_type : TypeNode? = nil)
+      # `types` gives the type each type variable of the method stands for;
+      # `owner` is the type that declares the method.
+      def initialize(@inliner : Inliner, @site : Site, @method : Method, @file : String, @tag : String, @types : Hash(String, TypeNode) = {} of String => TypeNode, @receiver_type : TypeNode? = nil, @owner : TypeDecl? = nil)
         @receiver = "#{@tag}self"
         @locals = @method.params.map(&.name).to_set
         @method.body.try { |body| declared(body) }
+      end
+
+      # `N`, a constant of the method's type, as `D::N`, so that the copy
+      # reads that type's value in any caller.
+      private def own_constant(e : TypeRef) : Expr?
+        type, owner = e.type, @owner
+        return unless owner && type.is_a?(NamedType) && type.args.empty? && type.cap.nil?
+        EnumRef.new(*at(e), owner.name, type.name) if owner.constants.any? { |constant| constant.name == type.name }
       end
 
       # Whether the receiver is a local holding an `iso` or `trn` value, which
@@ -846,7 +855,7 @@ module Sparkle
         in SelfRef   then Ident.new(*at(e), @receiver)
         in Ident     then @locals.includes?(e.name) ? Ident.new(*at(e), @tag + e.name) : self_call(e, e.name, [] of Expr, [] of NamedArg, nil)
         in IVarRef   then self_call(e, @inliner.accessor(site_owner, e.name, @method, e), [] of Expr, [] of NamedArg, nil)
-        in TypeRef   then TypeRef.new(*at(e), ty(e.type))
+        in TypeRef   then own_constant(e) || TypeRef.new(*at(e), ty(e.type))
         in Paren     then Paren.new(*at(e), copy(e.expr))
         in Lambda    then copy_lambda(e)
         in AmpMethod then AmpMethod.new(*at(e), e.name)
