@@ -180,6 +180,114 @@ describe "sparkle prove" do
     code.should eq 1
   end
 
+  it "unrolls a block that runs a few fixed times, proving what an invariant cannot say" do
+    _, lines = prove(<<-SPK)
+      class C
+        @total : Int32 = 0
+
+        def ref m
+          @total = 0
+          5.times do |i|
+            maintains @total <= 5
+            @total += 1
+          end
+        end
+
+        def ref n
+          @total = 0
+          (1..4).each do |i|
+            maintains @total <= 10
+            next if i == 2
+            @total += i.to_i32
+          end
+        end
+
+        def ref o : Int32
+          guarantees result == 12
+          @total = 0
+          3.times do |i|
+            @total += 4
+          end
+          @total
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:7:17: maintains @total <= 5 at the start of a run of the block at 6:5: proved",
+      "p.spk:7:17: maintains @total <= 5 after a run of the block at 6:5: proved",
+      "p.spk:8:7: overflow: proved",
+      "p.spk:15:17: maintains @total <= 10 at the start of a run of the block at 14:5: proved",
+      "p.spk:15:17: maintains @total <= 10 after a run of the block at 14:5 (next at 16:7): proved",
+      "p.spk:15:17: maintains @total <= 10 after a run of the block at 14:5: proved",
+      "p.spk:17:7: overflow: proved",
+      "p.spk:17:17: overflow: proved",
+      "p.spk:22:16: guarantees result == 12: proved",
+      "p.spk:25:7: overflow: proved",
+      "10 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "keeps apart separate checks reported at one position" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(a : Int32, b : Int32) : Int32
+          3.times do |i|
+            a * b + 1
+          end
+          a
+        end
+      end
+      SPK
+    lines.count(&.starts_with?("p.spk:4:7: overflow: counterexample")).should eq 2
+  end
+
+  it "names the unrolled run that breaks a clause, and unrolls a yielding method's loop" do
+    _, lines = prove(<<-SPK)
+      class C
+        @total : Int32 = 0
+
+        def many
+          5.times do |i|
+            yield 1
+          end
+        end
+
+        def ref m
+          @total = 0
+          many do |x|
+            maintains @total <= 2
+            @total += x
+          end
+        end
+      end
+      SPK
+    lines.should contain "p.spk:13:17: maintains @total <= 2 after a run of the block at 12:5: counterexample in run 3 of 5"
+  end
+
+  it "keeps the invariant for a block with a break, a count above 8, or a count not written out" do
+    _, lines = prove(<<-SPK)
+      class C
+        @total : Int32 = 0
+
+        def ref m(k : Int32)
+          @total = 0
+          9.times do |i|
+            maintains @total <= 9
+            @total += 1
+          end
+          @total = 0
+          3.times do |i|
+            maintains @total <= 3
+            break if @total > 5
+            @total += 1
+          end
+        end
+      end
+      SPK
+    lines.should contain "p.spk:7:17: maintains @total <= 9 after a run of the block at 6:5: counterexample, when @total in the loop = 9"
+    lines.should contain "p.spk:12:17: maintains @total <= 3 after a run of the block at 11:5: counterexample, when @total in the loop = 3"
+  end
+
   it "finds a yielding method that breaks a block's maintains between yields" do
     _, lines = prove(<<-SPK)
       class C

@@ -15,8 +15,9 @@ module Sparkle
     # names the methods whose promises the proof takes on trust; `promise`
     # marks a `guarantees` or `maintains` the method gives, or a gap that
     # leaves them unchecked; `counter` is the source of a counter, such as
-    # `@made += 1`.
-    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil
+    # `@made += 1`; `run` names the unrolled run it arises in, as `run 3 of 5`;
+    # `node` is the object id of the node it was found at.
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0
 
     # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
     # or `:not_covered`, with the inputs' values for a counterexample.
@@ -71,6 +72,7 @@ module Sparkle
     @promising = false
     @walked = Set(String).new
     @loops = [] of LoopFrame
+    @runs = [] of String
 
     # A loop being walked: its clauses, how the report names it, and the
     # state at each `break` in it.
@@ -220,6 +222,7 @@ module Sparkle
       @raises = nil
       @assumed = Set(String).new
       @loops = [] of LoopFrame
+      @runs = [] of String
     end
 
     # Whether `maintains` must hold after `m`, as Contracts checks it.
@@ -297,13 +300,13 @@ module Sparkle
     private def obligation(at : Node, what : String, claim : String) : Nil
       query = Smt::Query.new(@decls.dup, @facts.dup, claim, @inputs.keys)
       col, inlined = column(at)
-      @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what))
+      @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id)
       @facts << claim
     end
 
     private def uncovered(at : Node, reason : String) : Nil
       col, inlined = column(at)
-      @obligations << Obligation.new(@file, at.line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"), method: @label, promise: @promising)
+      @obligations << Obligation.new(@file, at.line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"), method: @label, promise: @promising, node: at.object_id)
     end
 
     # `@f += 1`, or another literal: a counter, whose overflow is reported
@@ -1058,24 +1061,7 @@ module Sparkle
     # A block's `clauses` are proved at each end but the one that stands
     # for its `break`.
     private def once_(e : RunOnce, clauses : Array(Clause), where : String) : Term
-      frame = LoopFrame.new(clauses, where, "a run", once: true)
-      base = @facts.size
-      @loops << frame
-      normal = begin
-        arm("true") do
-          found = block(e.body, !e.value.nil?)
-          end_run(clauses, where, "")
-          found
-        end
-      ensure
-        @loops.pop
-      end
-      exit = fresh("exit", "USize").text
-      arms = [{"(= #{exit} 0)", normal}]
-      frame.breaks.each_with_index do |point, i|
-        arms << {"(= #{exit} #{i + 1})", Arm.new(point.vars, point.facts[base..], point.value, point.assumed).as(Arm?)}
-      end
-      merge_all(arms)
+      one_run(e.body, clauses, where, !e.value.nil?)
     end
 
     # Forgets what a pass of a loop may change. A block with `maintains`
@@ -1160,6 +1146,9 @@ module Sparkle
     private def block_loop(e : Call, recv : Expr, block : Lambda) : Term
       raise Untranslatable.new if @clause
       col, inlined = column(e)
+      if values = unrolled(e, recv, block)
+        return unroll(block, values, "the block at #{e.line}:#{col}#{inlined}")
+      end
       frame = LoopFrame.new(block.maintains, "the block at #{e.line}:#{col}#{inlined}", "a run")
       runs, params = runs_of(e, recv, block)
       before, assumed = @vars.dup, @assumed.dup
@@ -1201,6 +1190,74 @@ module Sparkle
       names.each { |name| @types.delete(name) }
       merge_all(arms)
       fresh("value")
+    end
+
+    UNROLL = 8
+
+    # The parameter's value in each run, when a block runs a small, fixed
+    # number of times with no `break`: `n.times` with a literal `n`, or
+    # `each` on a range with literal bounds.
+    private def unrolled(e : Call, recv : Expr, block : Lambda) : Array(BigInt)?
+      return if block.params.size > 1 || block.body.any? { |stmt| Walk.find(stmt, &.is_a?(Break)) }
+      inner = recv.is_a?(Paren) ? recv.expr : recv
+      values = if e.name == "times" && inner.is_a?(IntLit)
+                 (BigInt.new(0)...integer(inner.text)).to_a
+               elsif e.name == "each" && inner.is_a?(RangeLit) && (from = inner.from).is_a?(IntLit) && (to = inner.to).is_a?(IntLit)
+                 low, high = integer(from.text), integer(to.text)
+                 (inner.exclusive ? (low...high) : (low..high)).to_a
+               end
+      values if values && values.size <= UNROLL
+    end
+
+    # Walks a block once per run, with its parameter bound to each of
+    # `values`: its clauses proved at the start of each run and at its end
+    # and each `next`, from the exact state.
+    private def unroll(block : Lambda, values : Array(BigInt), where : String) : Term
+      name = block.params.first?.try(&.name)
+      saved = name.try { |param| {@vars[param]?, @types[param]?} }
+      values.each_with_index do |v, k|
+        @runs << "run #{k + 1} of #{values.size}"
+        begin
+          if name
+            @vars[name] = Term.new(v.to_s, true)
+            @types[name] = "USize"
+          end
+          block.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} at the start of a run of #{where}") }
+          one_run(block.body, block.maintains, where)
+        ensure
+          @runs.pop
+        end
+      end
+      if name && saved
+        old_var, old_type = saved
+        old_var ? (@vars[name] = old_var) : @vars.delete(name)
+        old_type ? (@types[name] = old_type) : @types.delete(name)
+      end
+      fresh("value")
+    end
+
+    # One run of a block's body, which `next` ends: its clauses proved at
+    # each end, and the states at those ends joined. With `valued`, the
+    # body gives the run's value.
+    private def one_run(body : Array(Expr), clauses : Array(Clause), where : String, valued : Bool = false) : Term
+      frame = LoopFrame.new(clauses, where, "a run", once: true)
+      base = @facts.size
+      @loops << frame
+      normal = begin
+        arm("true") do
+          found = block(body, valued)
+          end_run(clauses, where, "")
+          found
+        end
+      ensure
+        @loops.pop
+      end
+      exit = fresh("exit", "USize").text
+      arms = [{"(= #{exit} 0)", normal}]
+      frame.breaks.each_with_index do |point, i|
+        arms << {"(= #{exit} #{i + 1})", Arm.new(point.vars, point.facts[base..], point.value, point.assumed).as(Arm?)}
+      end
+      merge_all(arms)
     end
 
     private def outside(vars : Hash(String, Term), names : Array(String)) : Hash(String, Term)
@@ -1388,6 +1445,7 @@ module Sparkle
 
   module ProofReport
     def self.text(results : Array(Prover::Result), wrapping : Array(Audit::Wrapping)) : String
+      results = merged(results)
       counters = results.select { |result| counter?(result) }
       lines = (results - counters).map do |result|
         o = result.obligation
@@ -1409,6 +1467,16 @@ module Sparkle
       end
     end
 
+    # One result per check: a check walked once per unrolled run keeps its
+    # worst verdict.
+    private def self.merged(results : Array(Prover::Result)) : Array(Prover::Result)
+      results.group_by { |result| o = result.obligation; {o.file, o.line, o.col, o.what, o.reason, o.node} }.values.map do |group|
+        group.max_by { |result| RANK[result.verdict] + (result.assuming.empty? ? 0 : 1) }
+      end
+    end
+
+    RANK = {:proved => 0, :not_covered => 2, :unknown => 3, :counterexample => 4}
+
     # A counter whose only counterexample is the counter itself, at its
     # largest value.
     private def self.counter?(result : Prover::Result) : Bool
@@ -1420,7 +1488,7 @@ module Sparkle
       o = result.obligation
       case result.verdict
       when :not_covered    then "not covered: #{o.reason}"
-      when :counterexample then "#{o.what}: counterexample#{when_(result.values)}"
+      when :counterexample then "#{o.what}: counterexample#{o.run.empty? ? "" : " in #{o.run}"}#{when_(result.values)}"
       when :unknown        then "#{o.what}: unknown"
       else                      "#{o.what}: proved#{result.assuming.empty? ? "" : ", assuming " + result.assuming.join(", ")}"
       end
