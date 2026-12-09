@@ -385,6 +385,8 @@ flowchart LR
 
 The benchmarks have no such loops, so their numbers do not change.
 
+5. **A constant counts as fixed.** `N.to_usize.times`, with `N = 5` in the type, unrolls as `5.times` does, and so does `C::N` from elsewhere. `times` counts in `USize` and a constant is an `Int32`, so the conversion is part of the pattern; it is seen through when the value fits. The prover now reads such a constant as its value everywhere, which also proves the conversion's own check.
+
 ## Conclusions
 
 **Can Sparkle prove that its checks cannot fail?** For the code Sparkle compiles today, yes, with loops and blocks that state what they `maintain`. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.

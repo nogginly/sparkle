@@ -227,6 +227,62 @@ describe "sparkle prove" do
     ]
   end
 
+  it "unrolls a count or range bound given by a constant" do
+    _, lines = prove(<<-SPK)
+      class Limits
+        RUNS = 4
+        MANY = 9
+      end
+
+      class C
+        N = 5
+        @total : Int32 = 0
+
+        def ref m
+          @total = 0
+          N.to_usize.times do |i|
+            maintains @total <= 5
+            @total += 1
+          end
+          @total = 0
+          Limits::RUNS.usize.times do |i|
+            maintains @total <= 4
+            @total += 1
+          end
+          @total = 0
+          (0...N.to_usize).each do |i|
+            maintains @total <= 5
+            @total += 1
+          end
+          @total = 0
+          Limits::MANY.to_usize.times do |i|
+            maintains @total <= 9
+            @total += 1
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:12:5: overflow: proved",
+      "p.spk:13:17: maintains @total <= 5 at the start of a run of the block at 12:5: proved",
+      "p.spk:13:17: maintains @total <= 5 after a run of the block at 12:5: proved",
+      "p.spk:14:7: overflow: proved",
+      "p.spk:17:5: wraps: .usize",
+      "p.spk:18:17: maintains @total <= 4 at the start of a run of the block at 17:5: proved",
+      "p.spk:18:17: maintains @total <= 4 after a run of the block at 17:5: proved",
+      "p.spk:19:7: overflow: proved",
+      "p.spk:22:10: overflow: proved",
+      "p.spk:23:17: maintains @total <= 5 at the start of a run of the block at 22:5: proved",
+      "p.spk:23:17: maintains @total <= 5 after a run of the block at 22:5: proved",
+      "p.spk:24:7: overflow: proved",
+      "p.spk:27:5: overflow: proved",
+      "p.spk:28:17: maintains @total <= 9 at the start of a run of the block at 27:5: proved",
+      "p.spk:28:17: maintains @total <= 9 after a run of the block at 27:5: counterexample, when @total in the loop = 9",
+      "p.spk:29:7: overflow: proved",
+      "14 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 1 wrapping",
+    ]
+  end
+
   it "keeps apart separate checks reported at one position" do
     _, lines = prove(<<-SPK)
       class C

@@ -354,6 +354,9 @@ module Sparkle
     # A branch, loop, jump or block stops the walk; anything else is an
     # unknown value, after the checks inside it.
     private def other(e : Expr) : Term
+      if (e.is_a?(TypeRef) || e.is_a?(EnumRef)) && (v = constant_ref(e))
+        return Term.new(Smt.number(v), true)
+      end
       case e
       when NilLit   then return Term.new(fresh("nil").text, true, present: "false")
       when ArrayLit then return array_literal(e)
@@ -1147,6 +1150,7 @@ module Sparkle
       raise Untranslatable.new if @clause
       col, inlined = column(e)
       if values = unrolled(e, recv, block)
+        value(recv)
         return unroll(block, values, "the block at #{e.line}:#{col}#{inlined}")
       end
       frame = LoopFrame.new(block.maintains, "the block at #{e.line}:#{col}#{inlined}", "a run")
@@ -1195,18 +1199,55 @@ module Sparkle
     UNROLL = 8
 
     # The parameter's value in each run, when a block runs a small, fixed
-    # number of times with no `break`: `n.times` with a literal `n`, or
-    # `each` on a range with literal bounds.
+    # number of times with no `break`: `n.times` with `n` fixed, or `each`
+    # on a range with fixed bounds.
     private def unrolled(e : Call, recv : Expr, block : Lambda) : Array(BigInt)?
       return if block.params.size > 1 || block.body.any? { |stmt| Walk.find(stmt, &.is_a?(Break)) }
       inner = recv.is_a?(Paren) ? recv.expr : recv
-      values = if e.name == "times" && inner.is_a?(IntLit)
-                 (BigInt.new(0)...integer(inner.text)).to_a
-               elsif e.name == "each" && inner.is_a?(RangeLit) && (from = inner.from).is_a?(IntLit) && (to = inner.to).is_a?(IntLit)
-                 low, high = integer(from.text), integer(to.text)
+      values = if e.name == "times" && (n = fixed(inner))
+                 (BigInt.new(0)...n).to_a
+               elsif e.name == "each" && inner.is_a?(RangeLit) && (low = fixed(inner.from)) && (high = fixed(inner.to))
                  (inner.exclusive ? (low...high) : (low..high)).to_a
                end
       values if values && values.size <= UNROLL
+    end
+
+    # The value of an integer literal or of a constant whose value is one,
+    # also converted, as `N.to_usize` or `N.usize`, when the value fits the
+    # target type.
+    private def fixed(e : Expr) : BigInt?
+      e = e.expr if e.is_a?(Paren)
+      case e
+      when IntLit           then integer(e.text)
+      when TypeRef, EnumRef then constant_ref(e)
+      when Call
+        recv = e.recv
+        target = Rules::CONVERSIONS[e.name]? || PONY_TARGETS[e.name]?
+        return if recv.nil? || target.nil? || !e.args.empty? || e.block
+        v = fixed(recv) || return
+        low, high = Smt::RANGES[target]? || return
+        v if low <= v <= high
+      end
+    end
+
+    # The value of a constant whose value is an integer literal: `N` in
+    # the type that declares it, or `C::N`.
+    private def constant_ref(e : TypeRef | EnumRef) : BigInt?
+      case e
+      in TypeRef
+        type = e.type
+        constant(@decl, type.name) if type.is_a?(NamedType) && type.args.empty?
+      in EnumRef then constant(@named[e.enum_name]?, e.member)
+      end
+    end
+
+    PONY_TARGETS = PONY_CONVERSIONS.to_h do |name|
+      {name, name.sub(/^./, &.upcase).sub("size", "Size").sub("long", "Long")}
+    end
+
+    private def constant(decl : TypeDecl?, name : String) : BigInt?
+      value = decl.try(&.constants.find { |constant| constant.name == name }).try(&.value)
+      integer(value.text) if value.is_a?(IntLit)
     end
 
     # Walks a block once per run, with its parameter bound to each of
