@@ -349,6 +349,42 @@ The analogy is a relay race. Each runner (a run of the block) promises to hand t
 
 Neither benchmark gives a block with `maintains` to a yielding method, so their numbers do not change: the buffer stays at 17 proved, and the bank at 0 proved, 6 assuming.
 
+### Step 10: unrolling small fixed loops
+
+An invariant speaks for every pass at once, so it cannot say how many passes are left. This program is correct, but `@total <= 5` is not kept by a pass that starts at 5:
+
+```crystal
+def many
+  5.times do |i|
+    yield 1
+  end
+end
+
+def ref m
+  @total = 0
+  many do |x|
+    maintains @total <= 5
+    @total += x
+  end
+end
+```
+
+The fix is to stop treating the loop as a loop. A block that runs a few fixed times, `n.times` with a literal `n` or `each` on a range with literal bounds, at most 8 runs and with no `break`, is walked once per run with its parameter fixed. Nothing is forgotten, so each run starts from exact values, as the two copies of `twice` did in step 9.
+
+```mermaid
+flowchart LR
+  A["block_loop"] --> B{{"literal count ≤ 8, no break?"}}
+  B -->|yes| C["walk each run, parameter fixed"]
+  B -->|no| D["one run under the invariant"]
+```
+
+1. **The example is proved**, and `maintains @total <= 2` fails with `counterexample in run 3 of 5`: the run names where the clause first breaks.
+2. **A check walked once per run is reported once**, with its worst verdict. The merge goes by the node checked, not by its position: `Work.busy(@work) % 1_000 + (@id * @items) + @made` holds three overflow checks that the report places at one column, and they stay three lines.
+3. **`break` keeps the invariant.** After a `break` the later runs do not happen, so each run would need its own exit; the gain is small, and the rule stays simple.
+4. **8 is arbitrary.** Each run adds its checks to the queries that follow, so the cost grows with the runs; 8 covers the small counts that clauses cannot describe, and a larger loop needs an invariant anyway.
+
+The benchmarks have no such loops, so their numbers do not change.
+
 ## Conclusions
 
 **Can Sparkle prove that its checks cannot fail?** For the code Sparkle compiles today, yes, with loops and blocks that state what they `maintain`. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
