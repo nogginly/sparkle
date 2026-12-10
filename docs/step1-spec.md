@@ -701,8 +701,8 @@ be start(producers: USize) =>
 ```
 sparkle translate PATH              # print the lowered tree, in ponyc's AST notation
 sparkle check PATH [--wrapping]     # type-check only, no code generation; list wrapping operations
-sparkle build PATH [-o DIR] [--release [--contracts=all]]  # PATH is a .spk file or a directory (one Pony package)
-sparkle run PATH [--release [--contracts=all]] [-- args]   # build, then run the binary
+sparkle build PATH [-o DIR] [--release [--contracts=all]] [--prove]  # PATH is a .spk file or a directory (one Pony package)
+sparkle run PATH [--release [--contracts=all]] [--prove] [-- args]   # build, then run the binary
 sparkle caps PATH...                # capability statistics
 sparkle prove PATH                  # spike: prove that checks cannot fail (needs z3)
 ```
@@ -726,6 +726,14 @@ main.spk:12:20: wraps: .u8
 `translate`, `check`, `build` and `run` take `-D NAME` (or `-DNAME`), a build flag for ponyc, as `crystal build -D` and `ponyc -D` do. Pony's `net` package needs one to choose an OpenSSL version, even without SSL. When the program requires `net`, `ssl` or `crypto` (or a package under one) and no OpenSSL flag is given, Sparkle chooses it from the first `libssl.so` or `libssl.dylib` in the directories the linker searches (`PONYPATH`, then the system's), followed through its symlinks to the versioned file: `.so.3` is `openssl_3.0.x`, `.so.1.1` `openssl_1.1.x`, `.so.4` `openssl_4.0.x`, and likewise for `.dylib`. An unknown version, or none found, is an error that names the flag to pass. `-D` overrides the choice, as in `sparkle run -D libressl app`.
 
 `build` generates unoptimised code, as `crystal build` does; `--release` optimises it, which takes about twice as long, and drops `guarantees` and `maintains` checks unless `--contracts=all` is given. It lowers the package and compiles it with the `libponyc` linked into `sparkle`, writing the binary to `.sparkle/bin/` unless `-o` says otherwise, using the standard library of the Pony installation that holds `$SPARKLE_PONYC`, else `lib/pony` beside an installed `bin/sparkle` (`make install`), else the one holding the first `ponyc` found via `.tools/ponyc/bin/ponyc` (installed by `make ponyc`), then `vendor/ponyc/build/release/ponyc` (built by `make ponyc-source`), then `PATH`. Both paths are searched upward from the executable's directory and from the current directory.
+
+`build --prove` and `run --prove` leave out the arithmetic and conversion checks that `prove` shows cannot fail (docs/drop-proved-design.md). The prover runs inside the build, on the same sources; a dropped check becomes Pony's plain operator, `i = i + 1` for `i = _SpkContract.add[USize](i, 1, "main.spk:6:5")`, or `x.u8()` for a conversion.
+
+- **What may go:** `+ - * / %`, unary `-` and their assignments, and integer-to-integer conversions (`to_u8` …), in the root package. Contract clauses keep their checks.
+- **When:** a check is named by its operation, its position, and, in a yielding method's copy, where it was copied from and into. A name is dropped only when every obligation with it is `proved`, not `proved, assuming`; its method has nothing `not covered`; and the proof still holds with every fact about an array's size left out, as the prover assumes that two fields never share an array.
+- **Two literals**, as in `1 + 2`, keep their check, since the plain operator would leave the literals' type to inference.
+- **The build says** `sparkle: dropped 1 of 1 checks (see .sparkle/bin/NAME.prove.txt)` on standard error, and writes `prove`'s report beside the binary. The count covers the root package's checks.
+- z3 is needed, and its absence is an error. Without `--prove` nothing changes, and z3 is not needed.
 
 ## 7. Not in step 1
 

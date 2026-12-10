@@ -63,7 +63,7 @@ env.out <~ print("#{h} #{big &+ 2}")
 3826002220 1
 ```
 
-Floats and strings keep their usual `+`. `<<` and `>>` are not checked, nor are Pony's conversions such as `n.u8`; `n.to_u8` is. The checks stay in `--release` builds.
+Floats and strings keep their usual `+`. `<<` and `>>` are not checked, nor are Pony's conversions such as `n.u8`; `n.to_u8` is. The checks stay in `--release` builds. `--prove` leaves out the ones `sparkle prove` shows cannot fail, as when `i += 1` runs only while `i < n`.
 
 `sparkle check --wrapping PATH` lists every operation that wraps, for review. For the hash above:
 

@@ -3,6 +3,7 @@ require "./rules"
 require "./contracts"
 require "./audit"
 require "./smt"
+require "./drops"
 
 module Sparkle
   # Proves, one method at a time, that a package's checks cannot fail
@@ -16,8 +17,11 @@ module Sparkle
     # marks a `guarantees` or `maintains` the method gives, or a gap that
     # leaves them unchecked; `counter` is the source of a counter, such as
     # `@made += 1`; `run` names the unrolled run it arises in, as `run 3 of 5`;
-    # `node` is the object id of the node it was found at.
-    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0
+    # `node` is the object id of the node it was found at. For the check of
+    # an operation, `op` names it as `Drops.op` does, `path` and `at` give
+    # the file and the node's own position, and `sizes` lists the symbols
+    # that stand for an array's size (see `Drops`).
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String
 
     # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
     # or `:not_covered`, with the inputs' values for a counterexample.
@@ -73,6 +77,7 @@ module Sparkle
     @walked = Set(String).new
     @loops = [] of LoopFrame
     @runs = [] of String
+    @sizes = [] of String
 
     # A loop being walked: its clauses, how the report names it, and the
     # state at each `break` in it.
@@ -223,6 +228,7 @@ module Sparkle
       @assumed = Set(String).new
       @loops = [] of LoopFrame
       @runs = [] of String
+      @sizes = [] of String
     end
 
     # Whether `maintains` must hold after `m`, as Contracts checks it.
@@ -241,6 +247,7 @@ module Sparkle
     private def input(name : String, symbol : String, type : TypeNode?) : Nil
       if array?(type)
         sym = symbol("#{symbol}_size")
+        @sizes << sym
         @decls << "(declare-const #{sym} Int)"
         @facts << Smt.in_range(sym, "USize")
         @inputs[sym] = "#{name}.size"
@@ -267,6 +274,7 @@ module Sparkle
     private def fresh(base : String, int : String? = nil, type : TypeNode? = nil) : Term
       bool = type.is_a?(NamedType) && type.name == "Bool"
       sym = symbol("u_#{base}")
+      @sizes << sym if base == "size"
       @decls << "(declare-const #{sym} #{bool ? "Bool" : "Int"})"
       @facts << Smt.in_range(sym, int) if int
       Term.new(sym, !bool)
@@ -296,11 +304,12 @@ module Sparkle
     end
 
     # Records that `claim` must hold here, then assumes it, as the program
-    # would have stopped otherwise.
-    private def obligation(at : Node, what : String, claim : String) : Nil
+    # would have stopped otherwise. `op` names the operation whose check
+    # this is, if any.
+    private def obligation(at : Node, what : String, claim : String, op : String = "") : Nil
       query = Smt::Query.new(@decls.dup, @facts.dup, claim, @inputs.keys)
       col, inlined = column(at)
-      @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id)
+      @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id, op: op, path: @path, at: {at.line, at.col}, sizes: @sizes.dup)
       @facts << claim
     end
 
@@ -590,8 +599,9 @@ module Sparkle
                end
       return Term.new(result, true) if @clause
       return fresh("value") unless type
-      obligation(at, "division by zero", "(not (= #{y} 0))") if op == "/" || op == "%"
-      obligation(at, "overflow", Smt.in_range(result, type))
+      name = Drops.op(at, op)
+      obligation(at, "division by zero", "(not (= #{y} 0))", name) if op == "/" || op == "%"
+      obligation(at, "overflow", Smt.in_range(result, type), name)
       Term.new(result, true)
     end
 
@@ -601,7 +611,7 @@ module Sparkle
       result = "(- #{int(operand)})"
       return Term.new(result, true) if @clause
       type = Smt.integer(e.checked) || return fresh("value")
-      obligation(e, "overflow", Smt.in_range(result, type))
+      obligation(e, "overflow", Smt.in_range(result, type), Drops.op(e, "neg"))
       Term.new(result, true)
     end
 
@@ -829,7 +839,7 @@ module Sparkle
         uncovered(e, "a conversion from a float")
         return fresh("value", target)
       end
-      obligation(e, "overflow", Smt.in_range(int(v), target))
+      obligation(e, "overflow", Smt.in_range(int(v), target), Drops.op(e, e.name))
       v
     end
 

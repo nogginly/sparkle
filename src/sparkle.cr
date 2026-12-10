@@ -8,9 +8,12 @@ module Sparkle
       sparkle check PATH [--wrapping]          type-check without generating code;
                                                --wrapping lists the operations that wrap
       sparkle prove PATH                       prove the checks cannot fail (needs z3)
-      sparkle build PATH [-o DIR] [--release]  compile; --release optimises the code
-      sparkle run PATH [--release] [-- args]   build, then run the binary
+      sparkle build PATH [-o DIR] [--release] [--prove]
+                                               compile; --release optimises the code
+      sparkle run PATH [--release] [--prove] [-- args]
+                                               build, then run the binary
         --release checks only `expects` clauses; add --contracts=all to keep all
+        --prove leaves out the arithmetic checks prove shows cannot fail (needs z3)
       sparkle caps PATH...                     capability statistics
     translate, check, build and run take -D NAME, a build flag for ponyc,
     as `-D openssl_3.0.x` for the net package
@@ -70,17 +73,19 @@ module Sparkle
       out_dir = nil
       release = false
       all = false
+      prove = false
       paths = [] of String
       while arg = args.shift?
         case arg
         when "-o"              then out_dir = args.shift? || return usage
         when "--release"       then release = true
         when "--contracts=all" then all = true
+        when "--prove"         then prove = true
         else                        paths << arg
         end
       end
       return usage unless paths.size == 1
-      Driver.build(paths[0], out_dir, release: release, all_contracts: all)[0]
+      Driver.build(paths[0], out_dir, release: release, all_contracts: all, prove: prove)[0]
     end
 
     private def self.run_program(args : Array(String)) : Int32
@@ -89,8 +94,9 @@ module Sparkle
       own = split ? args[0, split] : args
       release = !own.delete("--release").nil?
       all = !own.delete("--contracts=all").nil?
+      prove = !own.delete("--prove").nil?
       return usage unless own.size == 1
-      code, binary = Driver.build(own[0], nil, release: release, all_contracts: all)
+      code, binary = Driver.build(own[0], nil, release: release, all_contracts: all, prove: prove)
       return code unless code == 0 && binary
       Process.run(File.expand_path(binary), program_args, input: Process::Redirect::Inherit, output: Process::Redirect::Inherit, error: Process::Redirect::Inherit).exit_code
     end

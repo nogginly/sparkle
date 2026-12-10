@@ -137,7 +137,7 @@ module Sparkle
     # each package it requires into one `packages` adds, before the
     # packages that require it, so their `use`s can name its key. Yields
     # the index of each file before lowering it.
-    private def self.lower_units(packages : Ponyc::Packages, units : Array(PackageSet::Unit), files : Array(String), sources : Array(String), programs : Array(Program), calls : Hash(String, Set({Int32, Int32})), primed : Hash(String, Set(String)), predicates : Rules::Predicates, stub : Inliner? = nil, narrowing : Hash(UInt64, {Int32, Int32}) = {} of UInt64 => {Int32, Int32}, & : Int32 -> Nil) : Nil
+    private def self.lower_units(packages : Ponyc::Packages, units : Array(PackageSet::Unit), files : Array(String), sources : Array(String), programs : Array(Program), calls : Hash(String, Set({Int32, Int32})), primed : Hash(String, Set(String)), predicates : Rules::Predicates, stub : Inliner? = nil, narrowing : Hash(UInt64, {Int32, Int32}) = {} of UInt64 => {Int32, Int32}, drops : Drops? = nil, & : Int32 -> Nil) : Nil
       keys = {} of String => String
       units.each_with_index do |unit, position|
         tree = if position == units.size - 1
@@ -153,7 +153,7 @@ module Sparkle
           yield i
           lowerer = Lowerer.new(tree, calls[files[i]]? || Set({Int32, Int32}).new, primed, predicates).packages(requires, implicit)
           stub.try { |inliner| lowerer.stub(inliner.names, inliner.plain, inliner.probes) }
-          lowerer.narrowing(narrowing)
+          lowerer.narrowing(narrowing).drops(drops)
           lowerer.lower(programs[i], files[i], sources[i])
         end
       end
@@ -221,7 +221,19 @@ module Sparkle
     # line per obligation and wrapping operation to `output`. Returns 1 when a
     # check may fail, the solver gave up, or the program does not compile.
     def self.prove(path : String, output : IO = STDOUT, err : IO = STDERR) : Int32
-      project = load_project(path, err, lower_contracts: false) || return 1
+      proof = proof(path, err) || return 1
+      output.print proof.text
+      proof.results.any?(&.verdict.in?(:counterexample, :unknown)) ? 1 : 0
+    end
+
+    # What `prove` found: its results, its report, the inliner's origins
+    # for the positions it names, and the root package's files.
+    private record Proof, results : Array(Prover::Result), text : String, origins : Hash({String, Int32, Int32}, Inliner::Origin), files : Set(String)
+
+    # Runs the prover on the package at `path`; nil, with the reason on
+    # `err`, when the program does not compile or z3 cannot be run.
+    private def self.proof(path : String, err : IO) : Proof?
+      project = load_project(path, err, lower_contracts: false) || return
       wrapping = wrapping_of(project)
       current = 0
       session = Ponyc::Session.new(project.home)
@@ -232,7 +244,7 @@ module Sparkle
         end
         unless ok
           err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: rounds.inliner.origins, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
-          return 1
+          return
         end
         receivers = Set({String, Int32, Int32}).new
         project.files.each_with_index do |file, i|
@@ -242,31 +254,31 @@ module Sparkle
         types = session.check(receivers) do |packages|
           lower_project(packages, project, rounds.calls) { |i| current = i }
         end.types
-        prover = Prover.new(project.files, project.programs, project.units.last.files, types).collect
-        results = prover.results
-        output.print ProofReport.text(results, wrapping)
-        results.any?(&.verdict.in?(:counterexample, :unknown)) ? 1 : 0
+        root = project.units.last.files
+        results = Prover.new(project.files, project.programs, root, types).collect.results
+        Proof.new(results, ProofReport.text(results, wrapping), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set)
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)
-        1
+        nil
       rescue e : Smt::Failure
         err.puts "sparkle: #{e.message}"
-        1
+        nil
       ensure
         session.close
       end
     end
 
-    private def self.build_tree(project : Project, out_dir : String?, err : IO, release : Bool) : {Int32, String?}
+    private def self.build_tree(project : Project, out_dir : String?, err : IO, release : Bool, drops : Drops? = nil) : {Int32, String?}
       current = 0
       begin
         rounds = tree_calls(project) { |i| current = i }
         calls, inliner = rounds.calls, rounds.inliner
         return {1, nil} unless posts_match?(project, rounds, err)
+        drops.try(&.origins = inliner.origins)
         out_dir ||= File.join(".sparkle", "bin")
         Dir.mkdir_p(out_dir)
         ok, errors = Ponyc.compile_tree(out_dir, project.package, project.home, release) do |packages|
-          lower_project(packages, project, calls) { |i| current = i }
+          lower_units(packages, project.units, project.files, project.sources, project.programs, calls, project.primed, project.predicates, drops: drops) { |i| current = i }
         end
         err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: inliner.origins, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
         {ok ? 0 : 1, File.join(out_dir, project.package)}
@@ -438,10 +450,29 @@ module Sparkle
     # as with `crystal build`, unless `release` is set.
     # Every contract clause is checked, unless `release` is set and
     # `all_contracts` is not: then only `expects` is.
+    # With `prove`, the arithmetic and conversion checks `prove` shows
+    # cannot fail are left out (see `Drops`); the build says how many on
+    # `err` and writes the report beside the binary, as `NAME.prove.txt`.
     # Returns the exit code and the binary's path, which lands in `out_dir`.
-    def self.build(path : String, out_dir : String?, err : IO = STDERR, release : Bool = false, all_contracts : Bool = false) : {Int32, String?}
+    def self.build(path : String, out_dir : String?, err : IO = STDERR, release : Bool = false, all_contracts : Bool = false, prove : Bool = false) : {Int32, String?}
+      drops = nil
+      if prove
+        proof = proof(path, err) || return {1, nil}
+        begin
+          drops = Drops.new(Drops.find(proof.results, proof.origins), proof.files)
+        rescue e : Smt::Failure
+          err.puts "sparkle: #{e.message}"
+          return {1, nil}
+        end
+      end
       project = load_project(path, err, contracts: all_contracts || !release) || return {1, nil}
-      build_tree(project, out_dir, err, release)
+      code, binary = build_tree(project, out_dir, err, release, drops)
+      if proof && drops && code == 0 && binary
+        report = "#{binary}.prove.txt"
+        File.write(report, proof.text)
+        err.puts "sparkle: dropped #{drops.dropped} of #{drops.checks} checks (see #{report})"
+      end
+      {code, binary}
     end
   end
 end

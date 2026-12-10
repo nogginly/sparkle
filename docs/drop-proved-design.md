@@ -1,6 +1,6 @@
 # Dropping proved checks
 
-A design for `sparkle build --prove`: a build that leaves out the run-time checks `sparkle prove` has shown cannot fail, and can write a certificate that says what was left out and why. Nothing here is built yet. The decisions at the end are settled.
+A design for `sparkle build --prove`: a build that leaves out the run-time checks `sparkle prove` has shown cannot fail, and can write a certificate that says what was left out and why. Phase 1, `--prove`, is built; the certificate is not. The decisions at the end are settled.
 
 ## What it does
 
@@ -49,9 +49,9 @@ flowchart LR
 5. **When a check is droppable.** All of these hold:
    - every obligation for it is **proved** outright: not a counterexample, unknown, not covered, or "proved, assuming";
    - the method it is in was walked to the end, with no "not covered; the rest of M is not checked";
-   - the proof does not read an array's size. The prover assumes at entry that two fields hold different arrays; if they alias, a size it believes unchanged may have changed. Until aliasing is modelled, these stay.
-6. **Matching a proof to a check.** A check is named by its file, line, column, kind (`overflow`, `division by zero`, `conversion`) and the method it is lowered in. Several checks can share a name: `a * b + c` reports both at the column where the expression starts, and a yielding method's copies share their method's lines. So a name is droppable only when **every** obligation with that name is proved, and then every check with that name is dropped. That is sound however the checks pair up.
-7. **The build reports it**: `dropped 12 of 31 checks (see .sparkle/prove.txt)`, with the full `prove` report written beside the binary.
+   - the proof does not read an array's size. The prover assumes at entry that two fields hold different arrays; if they alias, a size it believes unchanged may have changed. Until aliasing is modelled, these stay. The test: z3 is asked again with every fact that mentions a size symbol left out (a size the prover read from an input array, or one it forgot), and the claim must not mention one. Two literals, as in `1 + 2`, also keep their check, as the plain operator would leave their type to inference.
+6. **Matching a proof to a check.** `prove` reads the program with its contracts as clauses, and `build` with them lowered, so the two are separate loads and a check is matched by name, not by node. A name is the operation and its node's kind (`Binary +`, `Unary neg`, `Call to_u8`), the file and position, and, for a node a yielding method's copy holds, the position it was copied from and the call it was copied into; the inliner numbers its copies, and the two loads need not number them alike. Several checks can share a name: `a + b + c` puts both `+` at the column where the expression starts. So a name is droppable only when **every** obligation with that name is proved, and then every check with that name is dropped. That is sound however the checks pair up.
+7. **The build reports it**: `sparkle: dropped 12 of 31 checks (see .sparkle/bin/nqueens.prove.txt)`, with the full `prove` report written beside the binary.
 
 `--prove` and `--release` are independent: `--release` optimises and drops `guarantees` and `maintains`; `--prove` drops what is proved. Both may be given.
 
@@ -133,7 +133,7 @@ A binary is not expected to match after a rebuild elsewhere. Two builds on one m
 
 ## Phases
 
-1. **`--prove`** on `build` and `run`, dropping arithmetic and conversion checks under the rules above, with the summary line and the report.
+1. **`--prove`** on `build` and `run`, dropping arithmetic and conversion checks under the rules above, with the summary line and the report. Built.
 2. **`--certificate DIR`** and `sparkle verify-cert`.
 3. **Contract clauses**: a proved `guarantees`, `maintains` after a method, or a loop's or block's `maintains`. `expects` stays, as a caller outside the program can break it; a private method's `expects` could go when every call is proved.
 4. **Aliasing**: let checks that read sizes go, once the prover models which fields may share an array. Pony's capabilities help: an `iso` field shares with nothing.

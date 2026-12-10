@@ -2,10 +2,10 @@ require "./spec_helper"
 
 PONYC = Sparkle::Driver.find_ponyc(exe_path: File.join(ROOT, "bin", "sparkle"), cwd: ROOT)
 
-private def build_and_run(path : String) : {Int32, String, String}
+private def build_and_run(path : String, prove : Bool = false) : {Int32, String, String}
   err = IO::Memory.new
   Dir.cd(ROOT) do
-    code, binary = Sparkle::Driver.build(path, File.join(".sparkle", "bin"), err)
+    code, binary = Sparkle::Driver.build(path, File.join(".sparkle", prove ? "proved" : "bin"), err, prove: prove)
     return {code, "", err.to_s} unless code == 0
     stdout = IO::Memory.new
     status = Process.run(File.expand_path(binary || raise "build produced no binary"), output: stdout, error: err)
@@ -80,6 +80,17 @@ describe "end to end" do
         tree_code, tree = Dir.cd(ROOT) { Sparkle::Driver.tree_text(relative, tree_err) }
         tree_code.should eq(0), tree_err.to_s
         golden(File.join(dir, "expected.ast"), tree || "")
+      end
+    end
+
+    (examples + Dir.glob(File.join(ROOT, "bench", "savina", "*", "main.spk")).sort).each do |spk|
+      relative = Path[spk].relative_to(ROOT).to_s
+      it "runs #{File.dirname(relative)} the same with --prove" do
+        Process.find_executable("z3") || pending!("z3 not found")
+        code, stdout, err = build_and_run(relative, prove: true)
+        code.should eq(0), err
+        err.should contain "sparkle: dropped "
+        stdout.should eq File.read(File.join(File.dirname(spk), "expected.out"))
       end
     end
 
