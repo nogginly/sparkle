@@ -254,6 +254,36 @@ describe Inliner do
       out.should contain "the block takes 3 parameters, but `yield` passes 2"
     end
 
+    it "reads a yielding method's constant from its own type, in any caller" do
+      code, tree = inlined(<<-SPK)
+        class D
+          N = 3
+
+          def each_n
+            yield N
+          end
+        end
+
+        class C
+          N = 7
+
+          def m(d : D) : Int32
+            got = 0
+            d.each_n { |x| got = x }
+            got
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+          end
+        end
+        SPK
+      code.should eq(0), tree
+      tree.should contain "(call (. (reference (id SpkConstD)) (id const_n))"
+      tree.should_not contain "(call (. (reference (id SpkConstC)) (id const_n))"
+    end
+
     it "reports an error in the copy at the yielding method's line" do
       err = IO::Memory.new
       dir = File.tempname("inliner")
