@@ -1,6 +1,6 @@
 # Dropping proved checks
 
-A design for `sparkle build --prove`: a build that leaves out the run-time checks `sparkle prove` has shown cannot fail, and can write a certificate that says what was left out and why. Nothing here is built yet; the decisions marked **Decision** are the user's.
+A design for `sparkle build --prove`: a build that leaves out the run-time checks `sparkle prove` has shown cannot fail, and can write a certificate that says what was left out and why. Nothing here is built yet. The decisions at the end are settled.
 
 ## What it does
 
@@ -57,7 +57,7 @@ flowchart LR
 
 ## A certificate
 
-**Decision: the user asked for one.** `--certificate DIR` (which implies `--prove`) writes what the build relied on, so that someone else can check it without trusting the machine that built it.
+`--certificate DIR` (which implies `--prove`) writes what the build relied on, so that someone else can check it without trusting the machine that built it.
 
 ### What it can honestly claim
 
@@ -110,10 +110,20 @@ The `digest` file is the sha256 of `manifest.json`, which in turn holds the hash
 `sparkle verify-cert DIR [--binary PATH] [--solver cvc5]`:
 
 1. Recompute the digest from `manifest.json`, and each hash in it from the files.
-2. Hash the sources in the current directory and the binary, and compare.
+2. Hash the sources in the current directory, and compare.
 3. Run every query on the solver and require `unsat`.
+4. With `--binary`, hash the binary and compare.
 
 It reports each step, and exits 1 on any mismatch. Step 3 is the one that does not trust the builder's z3.
+
+Steps 1 to 3 and step 4 answer different questions, so they are reported apart:
+
+| Steps | Question | When they pass |
+|---|---|---|
+| 1 to 3 | Do these sources carry this proof? | The checks the certificate lists can be dropped from these sources |
+| 4 | Is this the binary that was certified? | The binary is the one built with them dropped |
+
+A binary is not expected to match after a rebuild elsewhere. Two builds on one machine with the same tools give the same bytes, with or without `--release`, but a different `ponyc`, LLVM or system library changes them. So a mismatch at step 4 says only that this binary is not the certified one: use the certified binary, or build again with `--certificate` and keep the new certificate with the new binary.
 
 ## Risks
 
@@ -130,8 +140,8 @@ It reports each step, and exits 1 on any mismatch. Step 3 is the one that does n
 
 Separately, and needing no solver: a block's start-of-run check repeats the previous run's end-of-run check with nothing in between, so only the first run's is needed.
 
-## Decisions for the user
+## Decisions
 
-1. **The flag's name.** `--prove` (recommended: it says what the build does) or `--drop-proved` (says what it removes).
-2. **z3 missing with the flag.** An error (recommended), or a warning and a build with every check kept.
-3. **The certificate's scope.** As above, re-checkable queries and hashes (recommended); or also z3's own proof objects, which a separate proof checker could verify, closing the solver out of the trust base at a large cost in size and work.
+1. **The flag is `--prove`**: it says what the build does. `--drop-proved` was the alternative.
+2. **z3 missing with the flag is an error.** A warning and a build with every check kept was the alternative.
+3. **The certificate holds re-checkable queries and hashes.** z3's own proof objects, which a separate checker could verify and so close the solver out of the trust base, were set aside for their size and work.
