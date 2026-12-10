@@ -1,0 +1,137 @@
+# Dropping proved checks
+
+A design for `sparkle build --prove`: a build that leaves out the run-time checks `sparkle prove` has shown cannot fail, and can write a certificate that says what was left out and why. Nothing here is built yet; the decisions marked **Decision** are the user's.
+
+## What it does
+
+```crystal
+def sum_to(n : USize) : USize
+  total : USize = 0
+  i : USize = 0
+  while i < n
+    total &+= i
+    i += 1
+  end
+  total
+end
+```
+
+`i += 1` lowers to a call that tests for overflow, and `prove` reports it proved: inside the loop `i < n`, so `i + 1` fits.
+
+| Build | `i += 1` becomes |
+|---|---|
+| `sparkle build` | `i = _SpkContract.add[USize](i, 1, "main.spk:6:5")` |
+| `sparkle build --prove` | `i = i + 1` |
+
+The program means the same either way. The second is faster, and relies on the proof instead of the test.
+
+```mermaid
+flowchart LR
+  S["sources"] --> R["type-check rounds"]
+  R --> P["prove, in the same process"]
+  P --> K{{"check droppable?"}}
+  K -->|yes| D["plain operator"]
+  K -->|no| C["checked call, as today"]
+  D --> L["lower and compile"]
+  C --> L
+  L --> B["binary"]
+  P -.->|"--certificate"| T["certificate"]
+  B -.-> T
+  style K stroke:#d9822b,stroke-width:3px
+```
+
+## Rules
+
+1. **Opt-in.** `build` and `run` take `--prove`. Without it nothing changes: every check stays, and z3 is not needed, so a program can always be shipped, only slower.
+2. **z3 missing is an error.** With `--prove` and no z3, the build stops and says so. It does not quietly keep every check: the flag asked for proof, and a build that silently ignored it would mislead.
+3. **Same build, same source.** The prover runs inside the build, on the source being compiled. No earlier report is reused, so a proof cannot go stale.
+4. **What may be dropped, first:** integer arithmetic (`+ - * / %`, unary `-`, their assignments) and conversions (`to_u8` …). Contract clauses keep their checks for now; see *Phases*.
+5. **When a check is droppable.** All of these hold:
+   - every obligation for it is **proved** outright: not a counterexample, unknown, not covered, or "proved, assuming";
+   - the method it is in was walked to the end, with no "not covered; the rest of M is not checked";
+   - the proof does not read an array's size. The prover assumes at entry that two fields hold different arrays; if they alias, a size it believes unchanged may have changed. Until aliasing is modelled, these stay.
+6. **Matching a proof to a check.** A check is named by its file, line, column, kind (`overflow`, `division by zero`, `conversion`) and the method it is lowered in. Several checks can share a name: `a * b + c` reports both at the column where the expression starts, and a yielding method's copies share their method's lines. So a name is droppable only when **every** obligation with that name is proved, and then every check with that name is dropped. That is sound however the checks pair up.
+7. **The build reports it**: `dropped 12 of 31 checks (see .sparkle/prove.txt)`, with the full `prove` report written beside the binary.
+
+`--prove` and `--release` are independent: `--release` optimises and drops `guarantees` and `maintains`; `--prove` drops what is proved. Both may be given.
+
+## A certificate
+
+**Decision: the user asked for one.** `--certificate DIR` (which implies `--prove`) writes what the build relied on, so that someone else can check it without trusting the machine that built it.
+
+### What it can honestly claim
+
+A proof here has three parts, and each is trusted differently.
+
+```mermaid
+flowchart LR
+  A["Sparkle's prover<br/>turns code into queries"] --> B["z3<br/>answers each query: unsat"]
+  B --> C["the build<br/>drops those checks"]
+  style A stroke:#d9822b,stroke-width:3px
+```
+
+- **The queries** can be checked again by anyone, with z3 or another solver such as cvc5. A query is a small SMT-LIB file whose answer must be `unsat`: "there is no state where this check fails".
+- **The build** can be checked by hashes: these sources, with these flags and these tools, gave this binary, which dropped these checks.
+- **The translation** from code to queries (the coloured box) is not checked by the certificate. It is Sparkle's prover, and a bug in it is a wrong query that a solver will still answer. This is the trust base, as in SPARK and Dafny, and it is why the prover's specs matter.
+
+So the certificate is a **record that can be re-checked**, not a proof of the program by itself.
+
+### What it holds
+
+```
+DIR/
+  manifest.json     tools, flags, hashes, and one entry per dropped check
+  report.txt        the full `prove` report
+  queries/0001.smt2 one query per obligation behind a dropped check
+  ...
+  digest            sha256 of manifest.json
+```
+
+`manifest.json`, with keys sorted so that the same build writes the same bytes:
+
+```json
+{
+  "binary": {"path": "nqueens", "sha256": "…"},
+  "checks": [
+    {"file": "main.spk", "line": 6, "col": 5, "kind": "overflow", "method": "C.sum_to",
+     "queries": [{"path": "queries/0001.smt2", "sha256": "…"}]}
+  ],
+  "flags": ["--prove"],
+  "report": {"path": "report.txt", "sha256": "…"},
+  "sources": [{"path": "main.spk", "sha256": "…"}],
+  "tools": {"ponyc": "0.78.2", "sparkle": "<git commit>", "z3": "5.5.0"}
+}
+```
+
+The `digest` file is the sha256 of `manifest.json`, which in turn holds the hashes of everything else: one value names the whole build. Signing that value, so that it says who built it, is left out; a signature can be added around the digest later without changing the format.
+
+### Checking one
+
+`sparkle verify-cert DIR [--binary PATH] [--solver cvc5]`:
+
+1. Recompute the digest from `manifest.json`, and each hash in it from the files.
+2. Hash the sources in the current directory and the binary, and compare.
+3. Run every query on the solver and require `unsat`.
+
+It reports each step, and exits 1 on any mismatch. Step 3 is the one that does not trust the builder's z3.
+
+## Risks
+
+- **A prover bug becomes a wrong answer.** Today it gives a wrong report; with `--prove` the check is gone. Mitigations: only "proved outright" is dropped; CI builds and runs every example and benchmark with and without `--prove` and compares the output; the queries in a certificate can be checked by a second solver.
+- **Little to drop at first.** On today's benchmarks few checks are proved: nqueens has 2 of 9, because nothing states that a column is below the board's size. The gain comes as programs carry `expects` and `maintains`; the flag makes that work pay.
+- **Build time.** `prove` adds seconds: about 8 for the bounded buffer. That is paid only with the flag.
+
+## Phases
+
+1. **`--prove`** on `build` and `run`, dropping arithmetic and conversion checks under the rules above, with the summary line and the report.
+2. **`--certificate DIR`** and `sparkle verify-cert`.
+3. **Contract clauses**: a proved `guarantees`, `maintains` after a method, or a loop's or block's `maintains`. `expects` stays, as a caller outside the program can break it; a private method's `expects` could go when every call is proved.
+4. **Aliasing**: let checks that read sizes go, once the prover models which fields may share an array. Pony's capabilities help: an `iso` field shares with nothing.
+
+Separately, and needing no solver: a block's start-of-run check repeats the previous run's end-of-run check with nothing in between, so only the first run's is needed.
+
+## Decisions for the user
+
+1. **The flag's name.** `--prove` (recommended: it says what the build does) or `--drop-proved` (says what it removes).
+2. **z3 missing with the flag.** An error (recommended), or a warning and a build with every check kept.
+3. **The certificate's scope.** As above, re-checkable queries and hashes (recommended); or also z3's own proof objects, which a separate proof checker could verify, closing the solver out of the trust base at a large cost in size and work.
