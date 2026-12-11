@@ -3,6 +3,7 @@ require "./rules"
 require "./pony_type"
 require "./ponyc/tree"
 require "./contracts"
+require "./drops"
 
 module Sparkle
   # Lowers a Sparkle program to ponyc AST nodes, in the shape ponyc's parser
@@ -62,6 +63,7 @@ module Sparkle
     @plain = Set({String, Int32, Int32}).new
     @probes = {} of {String, Int32, Int32} => Expr
     @narrowing = {} of UInt64 => {Int32, Int32}
+    @drops : Drops? = nil
 
     # Lowers a program whose yielding methods are not inlined yet, for a
     # type-checking round: `yield a` is `a`, and a call to a method named
@@ -77,6 +79,12 @@ module Sparkle
     # the position given, whose type a round reports (see `Narrowing`).
     def narrowing(probes : Hash(UInt64, {Int32, Int32})) : self
       @narrowing = probes
+      self
+    end
+
+    # Lowers the checks `drops` names as plain operations.
+    def drops(drops : Drops?) : self
+      @drops = drops
       self
     end
 
@@ -229,7 +237,7 @@ module Sparkle
     private def conversion(c : Call, recv : Expr, from : TypeNode) : Node
       target = Rules::CONVERSIONS[c.name]
       name_at = {c.name_line, c.name_col}
-      if target.starts_with?('F')
+      if target.starts_with?('F') || dropped?(c, c.name, !recv.is_a?(IntLit))
         return @tree.node(Tk::CALL, name_at, [@tree.node(Tk::DOT, name_at, [receiver(recv), id(target.downcase, name_at)]), none, none, none])
       end
       helper = from.is_a?(NamedType) && from.name.starts_with?('F') ? "convert_float" : "convert"
@@ -241,9 +249,16 @@ module Sparkle
       @tree.node(Tk::CALL, pos, [callee, @tree.node(Tk::POSITIONALARGS, pos, args.map { |arg| @tree.node(Tk::SEQ, pos, [arg]) }), none, none])
     end
 
+    # Whether the check of `op` at `e` is left out; `possible` is false
+    # where the plain operation would not compile alike.
+    private def dropped?(e : Expr, op : String, possible : Bool) : Bool
+      drops = @drops || return false
+      drops.drop?(@file, e, op, possible)
+    end
+
     # An op-assignment's probe, if it has one, holds the operation.
     private def arithmetic(op : String, kind : Tk, checked : TypeNode?, left : Node, right : Node, e : Expr) : Node
-      if checked && (helper = CHECKED[op]?)
+      if checked && (helper = CHECKED[op]?) && !dropped?(e, op, !(e.is_a?(Binary) && e.left.is_a?(IntLit) && e.right.is_a?(IntLit)))
         return checked_call(helper[0], checked, [left, right], e)
       end
       plain = @tree.node(kind, at(e), [left, right, none])
@@ -723,7 +738,7 @@ module Sparkle
     end
 
     private def unary(e : Unary) : Node
-      if (checked = e.checked) && e.op == "-"
+      if (checked = e.checked) && e.op == "-" && !dropped?(e, "neg", !e.operand.is_a?(IntLit))
         return checked_call("neg", checked, [operand(e.operand)], e)
       end
       kind = case e.op

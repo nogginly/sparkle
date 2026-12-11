@@ -83,6 +83,20 @@ describe "end to end" do
       end
     end
 
+    (examples + Dir.glob(File.join(ROOT, "bench", "savina", "*", "main.spk")).sort).each do |spk|
+      relative = Path[spk].relative_to(ROOT).to_s
+      # Through `bin/sparkle`, as every build in this process keeps memory.
+      it "runs #{File.dirname(relative)} the same with --prove" do
+        Process.find_executable("z3") || pending!("z3 not found")
+        stdout = IO::Memory.new
+        err = IO::Memory.new
+        status = Process.run(File.join(ROOT, "bin", "sparkle"), ["run", relative, "--prove"], output: stdout, error: err, chdir: ROOT)
+        status.exit_code.should eq(0), err.to_s
+        err.to_s.should contain "sparkle: dropped "
+        stdout.to_s.should eq File.read(File.join(File.dirname(spk), "expected.out"))
+      end
+    end
+
     Dir.glob(File.join(ROOT, "bench", "savina", "*", "main.spk")).sort.each do |spk|
       dir = File.dirname(spk)
       it "runs bench/savina/#{File.basename(dir)}" do
