@@ -1,6 +1,6 @@
 # Dropping proved checks
 
-A design for `sparkle build --prove`: a build that leaves out the run-time checks `sparkle prove` has shown cannot fail, and can write a certificate that says what was left out and why. Phase 1, `--prove`, is built; the certificate is not. The decisions at the end are settled.
+A design for `sparkle build --prove`: a build that leaves out the run-time checks `sparkle prove` has shown cannot fail, and can write a certificate that says what was left out and why. Phases 1 and 2, `--prove` and the certificate, are built; the spec's *CLI* section has their rules. The decisions at the end are settled.
 
 ## What it does
 
@@ -107,10 +107,10 @@ The `digest` file is the sha256 of `manifest.json`, which in turn holds the hash
 
 ### Checking one
 
-`sparkle verify-cert DIR [--binary PATH] [--solver cvc5]`:
+`sparkle verify-cert DIR [PATH] [--binary FILE] [--solver cvc5]`, with the sources at `PATH`:
 
 1. Recompute the digest from `manifest.json`, and each hash in it from the files.
-2. Hash the sources in the current directory, and compare.
+2. Hash the sources at `PATH` (default `.`), and compare; a `.spk` there that the manifest does not list also fails.
 3. Run every query on the solver and require `unsat`.
 4. With `--binary`, hash the binary and compare.
 
@@ -134,7 +134,7 @@ A binary is not expected to match after a rebuild elsewhere. Two builds on one m
 ## Phases
 
 1. **`--prove`** on `build` and `run`, dropping arithmetic and conversion checks under the rules above, with the summary line and the report. Built.
-2. **`--certificate DIR`** and `sparkle verify-cert`.
+2. **`--certificate DIR`** and `sparkle verify-cert`. Built, with a manifest that names a check as `--prove` does, and lists its kinds and methods.
 3. **Contract clauses**: a proved `guarantees`, `maintains` after a method, or a loop's or block's `maintains`. `expects` stays, as a caller outside the program can break it; a private method's `expects` could go when every call is proved.
 4. **Aliasing**: let checks that read sizes go, once the prover models which fields may share an array. Pony's capabilities help: an `iso` field shares with nothing.
 

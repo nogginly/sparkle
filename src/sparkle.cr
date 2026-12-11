@@ -8,12 +8,16 @@ module Sparkle
       sparkle check PATH [--wrapping]          type-check without generating code;
                                                --wrapping lists the operations that wrap
       sparkle prove PATH                       prove the checks cannot fail (needs z3)
-      sparkle build PATH [-o DIR] [--release] [--prove]
+      sparkle build PATH [-o DIR] [--release] [--prove] [--certificate DIR]
                                                compile; --release optimises the code
       sparkle run PATH [--release] [--prove] [-- args]
                                                build, then run the binary
         --release checks only `expects` clauses; add --contracts=all to keep all
-        --prove leaves out the arithmetic checks prove shows cannot fail (needs z3)
+        --prove leaves out the arithmetic checks prove shows cannot fail (needs z3);
+        --certificate DIR also writes what the build relied on
+      sparkle verify-cert DIR [PATH] [--binary FILE] [--solver CMD]
+                                               re-check a certificate against the sources
+                                               at PATH (default .), with z3 or CMD
       sparkle caps PATH...                     capability statistics
     translate, check, build and run take -D NAME, a build flag for ponyc,
     as `-D openssl_3.0.x` for the net package
@@ -24,12 +28,13 @@ module Sparkle
       cmd = args.shift?
       args = defines(args)
       case cmd
-      when "translate" then exit translate(args)
-      when "check"     then exit check(args)
-      when "prove"     then exit args.size == 1 ? Driver.prove(args[0]) : usage
-      when "build"     then exit build(args)
-      when "run"       then exit run_program(args)
-      when "caps"      then exit caps(args)
+      when "translate"   then exit translate(args)
+      when "check"       then exit check(args)
+      when "prove"       then exit args.size == 1 ? Driver.prove(args[0]) : usage
+      when "build"       then exit build(args)
+      when "run"         then exit run_program(args)
+      when "verify-cert" then exit verify_cert(args)
+      when "caps"        then exit caps(args)
       else
         STDERR.puts USAGE
         exit 2
@@ -74,6 +79,7 @@ module Sparkle
       release = false
       all = false
       prove = false
+      certificate = nil
       paths = [] of String
       while arg = args.shift?
         case arg
@@ -81,11 +87,12 @@ module Sparkle
         when "--release"       then release = true
         when "--contracts=all" then all = true
         when "--prove"         then prove = true
+        when "--certificate"   then certificate = args.shift? || return usage
         else                        paths << arg
         end
       end
       return usage unless paths.size == 1
-      Driver.build(paths[0], out_dir, release: release, all_contracts: all, prove: prove)[0]
+      Driver.build(paths[0], out_dir, release: release, all_contracts: all, prove: prove, certificate: certificate)[0]
     end
 
     private def self.run_program(args : Array(String)) : Int32
@@ -99,6 +106,21 @@ module Sparkle
       code, binary = Driver.build(own[0], nil, release: release, all_contracts: all, prove: prove)
       return code unless code == 0 && binary
       Process.run(File.expand_path(binary), program_args, input: Process::Redirect::Inherit, output: Process::Redirect::Inherit, error: Process::Redirect::Inherit).exit_code
+    end
+
+    private def self.verify_cert(args : Array(String)) : Int32
+      binary = nil
+      solver = "z3"
+      paths = [] of String
+      while arg = args.shift?
+        case arg
+        when "--binary" then binary = args.shift? || return usage
+        when "--solver" then solver = args.shift? || return usage
+        else                 paths << arg
+        end
+      end
+      return usage unless paths.size.in?(1, 2)
+      Driver.verify_cert(paths[0], paths[1]? || ".", binary, solver)
     end
 
     private def self.check(args : Array(String)) : Int32

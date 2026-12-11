@@ -703,6 +703,8 @@ sparkle translate PATH              # print the lowered tree, in ponyc's AST not
 sparkle check PATH [--wrapping]     # type-check only, no code generation; list wrapping operations
 sparkle build PATH [-o DIR] [--release [--contracts=all]] [--prove]  # PATH is a .spk file or a directory (one Pony package)
 sparkle run PATH [--release [--contracts=all]] [--prove] [-- args]   # build, then run the binary
+sparkle build PATH --certificate DIR                               # as --prove, and record what it relied on
+sparkle verify-cert DIR [PATH] [--binary FILE] [--solver CMD]      # re-check a certificate
 sparkle caps PATH...                # capability statistics
 sparkle prove PATH                  # spike: prove that checks cannot fail (needs z3)
 ```
@@ -734,6 +736,36 @@ main.spk:12:20: wraps: .u8
 - **Two literals**, as in `1 + 2`, keep their check, since the plain operator would leave the literals' type to inference.
 - **The build says** `sparkle: dropped 1 of 1 checks (see .sparkle/bin/NAME.prove.txt)` on standard error, and writes `prove`'s report beside the binary. The count covers the root package's checks.
 - z3 is needed, and its absence is an error. Without `--prove` nothing changes, and z3 is not needed.
+
+`build --certificate DIR` implies `--prove`, and writes into `DIR` what the build relied on:
+
+```
+DIR/
+  manifest.json      tools, flags, hashes, and an entry per dropped check
+  report.txt         prove's report
+  queries/0001.smt2  one SMT-LIB query per obligation behind a dropped check
+  digest             sha256 of manifest.json
+```
+
+- **The manifest** has its keys sorted, and nothing that changes from one build to the next, so two builds on one machine write the same bytes. It holds the binary's name and hash; each dropped check's name, file, line, column, kinds, methods and queries; the flags; the report's hash; each source's path and hash; and the versions of `ponyc`, `sparkle` (its commit) and z3.
+- **A source's path** is relative to the package's directory, or `@library/prelude/array.spk` for one from the Sparkle library.
+- **A query** is a file any solver reads: `(set-logic ALL)`, the declarations and facts, the claim negated, `(check-sat)`. `unsat` means the check cannot fail. Where the drop relied on the proof without the facts about array sizes, that is the query written.
+- `DIR/queries/` is replaced; other files in `DIR` stay.
+
+`verify-cert DIR [PATH]` checks a certificate against the sources at `PATH` (default `.`), reading `@library/` paths from the library `build` would use. It prints a line per step and exits 1 if any fails:
+
+```
+manifest: ok, digest 495e3e20…
+sources: ok, 5 files
+queries: ok, 1 unsat by z3
+proof: these sources carry the certificate's proof
+binary: not checked (give --binary PATH)
+```
+
+1. **manifest**: the digest matches `manifest.json`, and the report and each query match their hashes.
+2. **sources**: each source matches its hash, and every `.spk` in `PATH` is listed. A changed comment fails.
+3. **queries**: the solver answers `unsat` to each, run as `CMD FILE` (default `z3`), reading its first line.
+4. **binary**, with `--binary FILE`: its hash matches. This is reported apart from the proof, as a rebuild elsewhere is not expected to give the same bytes.
 
 ## 7. Not in step 1
 

@@ -71,6 +71,7 @@ Command                          | Description
 `bin/sparkle run PATH [-- args]` | Compile, unoptimised, and run a `.spk` file or directory; `--release` optimises, and `--prove` drops the checks proved to hold, with `build` too
 `bin/sparkle caps PATH...`       | Count capability annotations per file
 `bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`
+`bin/sparkle verify-cert DIR`    | Re-check a certificate that `build --certificate DIR` wrote
 
 ### Install
 
