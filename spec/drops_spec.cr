@@ -55,7 +55,7 @@ describe "sparkle build --prove" do
     binary.should contain "main.spk:3:5"
   end
 
-  it "keeps a check whose proof reads an array's size" do
+  it "keeps a check whose proof reads the size of an array another reference may change" do
     code, said, _, report = build_proved(<<-SPK)
       class C
         @items : Array(USize) = [] of USize
@@ -67,11 +67,121 @@ describe "sparkle build --prove" do
           end
           i
         end
+
+        def ref items : Array(USize)
+          @items
+        end
       end
       SPK
     code.should eq 0
     report.should contain "main.spk:7:7: overflow: proved"
     said.should contain "dropped 0 of 1 arithmetic checks"
+  end
+
+  it "drops a check whose proof reads the size of an array only its field holds" do
+    code, said, _, report = build_proved(<<-SPK, "C.new.count")
+      class C
+        @items : Array(USize) = [] of USize
+
+        def count : USize
+          i : USize = 0
+          while i < @items.size
+            i += 1
+          end
+          i
+        end
+
+        def ref add(x : USize)
+          @items << x
+        end
+      end
+      SPK
+    code.should eq 0
+    report.should contain "main.spk:7:7: overflow: proved"
+    said.should contain "dropped 1 of 1 arithmetic checks"
+  end
+
+  it "keeps the check when the field holds an array it was given" do
+    _, said, _, _ = build_proved(<<-SPK)
+      class C
+        @items : Array(USize)
+
+        def self.new(items : Array(USize))
+          @items = items
+        end
+
+        def count : USize
+          i : USize = 0
+          while i < @items.size
+            i += 1
+          end
+          i
+        end
+      end
+      SPK
+    said.should contain "dropped 0 of 1 arithmetic checks"
+  end
+
+  it "keeps the check when a method holds the field's array in a local" do
+    _, said, _, _ = build_proved(<<-SPK)
+      class C
+        @items : Array(USize) = [] of USize
+
+        def count : USize
+          i : USize = 0
+          while i < @items.size
+            i += 1
+          end
+          i
+        end
+
+        def ref share(other : Keeper)
+          xs = @items
+          other.keep(xs)
+        end
+      end
+
+      class Keeper
+        @held : Array(USize) = [] of USize
+
+        def ref keep(xs : Array(USize))
+          @held = xs
+        end
+      end
+      SPK
+    said.should contain "dropped 0 of 1 arithmetic checks"
+  end
+
+  it "drops a check on a val or iso array, and keeps it on a ref one" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive P
+        def frozen(xs : val Array(USize)) : USize
+          i : USize = 0
+          while i < xs.size
+            i += 1
+          end
+          i
+        end
+
+        def owned(xs : iso Array(USize)) : USize
+          i : USize = 0
+          while i < xs.size
+            i += 1
+          end
+          i
+        end
+
+        def shared(xs : Array(USize)) : USize
+          i : USize = 0
+          while i < xs.size
+            i += 1
+          end
+          i
+        end
+      end
+      SPK
+    report.should contain "main.spk:21:7: overflow: proved"
+    said.should contain "dropped 2 of 3 arithmetic checks"
   end
 
   it "keeps the checks of a method the prover did not walk to the end" do
@@ -215,7 +325,7 @@ describe "sparkle build --prove" do
     binary.should_not contain "maintains i <= n"
   end
 
-  it "keeps a clause whose proof reads an array's size" do
+  it "keeps a clause whose proof reads the size of an array another reference may change" do
     code, said, _, report = build_proved(<<-SPK, "C.new.add(1)")
       class C
         @items : Array(USize) = [] of USize
@@ -224,10 +334,33 @@ describe "sparkle build --prove" do
           guarantees @items.size == old(@items.size) + 1
           @items.push(x)
         end
+
+        def ref items : Array(USize)
+          @items
+        end
       end
       SPK
     code.should eq 0
     report.should contain "guarantees @items.size == old(@items.size) + 1: proved"
     said.should contain "0 of 1 contract checks"
+  end
+
+  it "drops a clause whose proof reads the size of an array only its field holds" do
+    code, said, _, _ = build_proved(<<-SPK, "C.new.add(1)")
+      class C
+        @items : Array(USize) = [] of USize
+
+        def ref add(x : USize)
+          guarantees @items.size == old(@items.size) + 1
+          @items.push(x)
+        end
+
+        def ref take : USize?
+          @items.shift?
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "1 of 1 contract checks"
   end
 end

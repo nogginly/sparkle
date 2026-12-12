@@ -47,9 +47,11 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - Left in step 3: clauses on yielding, abstract and `tag` methods; `maintains` in traits, interfaces and primitives; an `old` type error points its note at the generated primitive.
 - Still not lowered: a NUL escape in a string, and statements after a jump in the same block.
 
+- Branch `prove-aliasing`, stacked on `prove-contracts`, has phase 4: a proof may rest on the size of an unshared array (spec *CLI*, "When"). `Prover#input` leaves an array's size out of `@sizes` when its parameter or field is `iso`, `trn` or `val` (`unshared_cap?`), or a `ref` field `kept?` to its object: every use, in every method of every declaration of the type, is a call, index or `<<` receiver, or an assignment of a new array; `yN_self`, the inliner's receiver local, counts as the field. `resize` gives a forgotten or havocked size, now counted as shared unless the array is in `@trusted`; havocked sizes were not counted before. `examples/contracts` drops 11 of 11 contract checks; bounded_buffer 8 of 8 and 2 more arithmetic; sleeping_barber 3 of 3; logistic_map 2 of 3 arithmetic. No count fell.
+
 ## What's next
 
-1. **Next.** Phase 4 of [docs/drop-proved-design.md](docs/drop-proved-design.md), aliasing; or a CI job that certifies, derives and attests the examples. Or more proofs to drop: the benchmarks need `expects` on their indices. A termination clause, `decreases`, is not needed for Silver and waits. Constrained types wait for the report.
+1. **Next.** The start-of-run check a block repeats (docs/drop-proved-design.md, after the phases); or a CI job that certifies, derives and attests the examples. Or more proofs to drop: the benchmarks need `expects` on their indices. A termination clause, `decreases`, is not needed for Silver and waits. Constrained types wait for the report.
 2. **The user's applications**, with friction logs.
 
 Dropped for now, maybe for good: calls without parentheses. Deferred: methods inside an `enum`, flag enums, enum base types, a default type for chars, field-level invariants, constrained types. The upstream ponyc issue on the scheduler is drafted, not posted; posting is the user's call.

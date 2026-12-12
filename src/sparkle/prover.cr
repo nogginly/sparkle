@@ -78,6 +78,8 @@ module Sparkle
     @loops = [] of LoopFrame
     @runs = [] of String
     @sizes = [] of String
+    @trusted = Set(String).new
+    @unshared = {} of String => Set(String)
 
     # A loop being walked: its clauses, how the report names it, and the
     # state at each `break` in it.
@@ -156,7 +158,7 @@ module Sparkle
       label = "#{decl.name}.#{m.name}"
       @method = m
       @label = label
-      m.params.each { |param| input(param.name, param.name, param.type) }
+      m.params.each { |param| input(param.name, param.name, param.type, unshared_cap?(param.type)) }
       fields = decl.fields
       if m.self_recv
         fields.each do |field|
@@ -164,7 +166,8 @@ module Sparkle
           @vars["@#{field.name}"] = init ? value(init) : fresh("@#{field.name}", Smt.integer(field.type), field.type)
         end
       else
-        fields.each { |field| input("@#{field.name}", "f_#{field.name}", field.type) }
+        own = unshared(decl)
+        fields.each { |field| input("@#{field.name}", "f_#{field.name}", field.type, own.includes?(field.name)) }
         decl.maintains.each { |clause| assume(clause) }
         @assumed.concat(maintainers(decl)) unless decl.maintains.empty?
       end
@@ -229,6 +232,7 @@ module Sparkle
       @loops = [] of LoopFrame
       @runs = [] of String
       @sizes = [] of String
+      @trusted = Set(String).new
     end
 
     # Whether `maintains` must hold after `m`, as Contracts checks it.
@@ -244,14 +248,17 @@ module Sparkle
     end
 
     # An input of the method: a parameter, or a field's value on entry.
-    private def input(name : String, symbol : String, type : TypeNode?) : Nil
+    # `unshared` says no other reference can change it, when an array.
+    private def input(name : String, symbol : String, type : TypeNode?, unshared = false) : Nil
       if array?(type)
         sym = symbol("#{symbol}_size")
-        @sizes << sym
+        @sizes << sym unless unshared
         @decls << "(declare-const #{sym} Int)"
         @facts << Smt.in_range(sym, "USize")
         @inputs[sym] = "#{name}.size"
-        @vars[name] = new_array(element_type(type), sym)
+        term = new_array(element_type(type), sym)
+        @trusted << term.array.as(String) if unshared
+        @vars[name] = term
         return
       end
       int = Smt.integer(type)
@@ -274,7 +281,6 @@ module Sparkle
     private def fresh(base : String, int : String? = nil, type : TypeNode? = nil) : Term
       bool = type.is_a?(NamedType) && type.name == "Bool"
       sym = symbol("u_#{base}")
-      @sizes << sym if base == "size"
       @decls << "(declare-const #{sym} #{bool ? "Bool" : "Int"})"
       @facts << Smt.in_range(sym, int) if int
       Term.new(sym, !bool)
@@ -713,8 +719,108 @@ module Sparkle
 
     # An array passed to a call may come back with another size.
     private def forget(arg : Term) : Nil
-      id = arg.array || return
-      @vars[id] = fresh("size", "USize")
+      resize(arg.array || return)
+    end
+
+    # Gives the array `id` an unknown size, listed among the sizes a
+    # dropped check may not rest on unless no other reference can change
+    # that array.
+    private def resize(id : String) : Nil
+      term = fresh("size", "USize")
+      @sizes << term.text unless @trusted.includes?(id)
+      @vars[id] = term
+    end
+
+    UNSHARED_CAPS = %w[iso trn val]
+
+    # Whether an array of this type can be changed only through this
+    # reference: it is `iso` or `trn`, or it cannot change, `val`.
+    private def unshared_cap?(type : TypeNode?) : Bool
+      type.is_a?(NamedType) && type.cap.in?(UNSHARED_CAPS)
+    end
+
+    # The array fields of `decl` that only its own code, through the field,
+    # can change: those `unshared_cap?` says so of, and `ref` ones never
+    # read as a value, being only the receiver of a call, an index or
+    # `<<`, or assigned a new array.
+    private def unshared(decl : TypeDecl) : Set(String)
+      @unshared[decl.name] ||= begin
+        decls = @programs.flat_map(&.items).compact_map { |item| item.as?(TypeDecl) }.select { |item| item.name == decl.name }
+        fields = decls.flat_map(&.fields).select { |field| array?(field.type) }
+        fields.select { |field| unshared_cap?(field.type) || kept?(field, decls) }.map(&.name).to_set
+      end
+    end
+
+    # Whether every use of the `ref` array field is safe, as `unshared`
+    # says. The local an inlined copy binds its receiver to, `yN_self`,
+    # stands for the field, and its uses must be safe too.
+    private def kept?(field : Field, decls : Array(TypeDecl)) : Bool
+      type = field.type
+      return false if type.is_a?(NamedType) && type.cap && type.cap != "ref"
+      init = field.init
+      return false if init && !Prover.new_array?(init)
+      uses = FieldUses.new(field.name)
+      decls.each do |decl|
+        decl.methods.each do |method|
+          (method.body || next).each { |stmt| Walk.find(stmt) { |e| uses.see(e) } }
+        end
+      end
+      uses.safe? && !read_outside?(field.name)
+    end
+
+    # The uses of one field met in a walk, and which of them are safe.
+    private class FieldUses
+      @safe = Set(UInt64).new
+      @uses = [] of Expr
+      @locals = [] of Ident
+      @aliases = Set(String).new
+
+      def initialize(@name : String)
+      end
+
+      # Notes `e`; false, so that a walk goes on.
+      def see(e : Expr) : Bool
+        case e
+        when Call    then e.recv.try { |recv| @safe << recv.object_id }
+        when Index   then @safe << e.recv.object_id
+        when Binary  then @safe << e.left.object_id if e.op == "<<"
+        when Assign  then assigned(e.target, e.value)
+        when IVarRef then @uses << e if e.name == @name
+        when Ident   then @locals << e
+        end
+        false
+      end
+
+      def safe? : Bool
+        all = @uses + @locals.select { |local| @aliases.includes?(local.name) }
+        all.all? { |use| @safe.includes?(use.object_id) }
+      end
+
+      private def assigned(target : Expr, value : Expr) : Nil
+        @safe << target.object_id if target.is_a?(IVarRef) && Prover.new_array?(value)
+        return unless target.is_a?(Ident) && value.is_a?(IVarRef) && value.name == @name && target.name.matches?(/\Ay\d+_self\z/)
+        @aliases << target.name
+        @safe << value.object_id << target.object_id
+      end
+    end
+
+    # Whether `x.@name` appears anywhere, reading a field from outside.
+    private def read_outside?(name : String) : Bool
+      @programs.any? do |program|
+        program.items.any? do |item|
+          item.is_a?(TypeDecl) && item.methods.any? do |method|
+            (method.body || [] of Expr).any? { |stmt| Walk.find(stmt) { |e| e.is_a?(FieldRead) && e.name.lchop('@') == name } }
+          end
+        end
+      end
+    end
+
+    # Whether `e` makes a new array: a literal, or a call on `Array(T)`.
+    protected def self.new_array?(e : Expr) : Bool
+      return true if e.is_a?(ArrayLit)
+      return false unless e.is_a?(Call)
+      recv = e.recv
+      recv.is_a?(TypeRef) && (type = recv.type).is_a?(NamedType) && type.name == "Array"
     end
 
     # The body of a method on this object that cannot change it and is one
@@ -864,6 +970,7 @@ module Sparkle
       @vars.keys.select { |name| name.starts_with?('@') || name.starts_with?('#') }.each do |name|
         old = @vars[name]
         next if old.array
+        next resize(name) if name.starts_with?('#')
         @vars[name] = fresh(name, @types[name]?, old.int ? nil : NamedType.new(0, 0, "Bool"))
       end
     end
@@ -1431,7 +1538,7 @@ module Sparkle
         return false
       end
       if recv.is_a?(Ident) && !@vars.has_key?(recv.name)
-        @vars.keys.select(&.starts_with?('#')).each { |name| @vars[name] = fresh("size", "USize") }
+        @vars.keys.select(&.starts_with?('#')).each { |name| resize(name) }
       end
       return false if e.post || !changes_self?(e)
       target = callee(e)
