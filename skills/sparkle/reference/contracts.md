@@ -157,4 +157,19 @@ end
 | `--release --contracts=all` | every clause |
 | `--prove` (with any of the above) | as above, less the `guarantees` and `maintains` checks `sparkle prove` proves outright; `expects` stays. Needs z3 |
 
+A proof that reads an array's size drops its check only when no other reference can change that array: it is `iso`, `trn` or `val`, or a field the type keeps to itself.
+
+```crystal
+class Stack(A)
+  @items : Array(A) = [] of A       # used only as @items.push, @items.size: kept to itself
+
+  def ref push(x : A)
+    guarantees @items.size == old(@items.size) + 1   # dropped under --prove
+    @items.push(x)
+  end
+end
+```
+
+A getter returning `@items`, `xs = @items`, or `@items = items` from a parameter shares the array, and the check stays.
+
 Clauses on a method that yields, an abstract method or a `tag` method are not supported yet. See [limits](limits.md).
