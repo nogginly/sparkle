@@ -341,7 +341,7 @@ Integer arithmetic stops the program on overflow, as Crystal's does; Pony's own 
 | `a &+= b` (also `&-= &*=`) | `a = a + b` | none |
 
 - **Which operators.** `T` is the type of the whole expression, read from a type-check round, as narrowing reads a subject's. An integer type, `Int8` to `UInt128`, `ISize`, `USize`, `ILong`, `ULong`, gets the check; anything else, a `Float64`, a `String`, a type with its own `def +`, keeps the plain operator. A negative literal, `-1`, is a literal, not a negation.
-- **The helpers** are generic functions of `_SpkContract`, which a package that needs them gains as it gains `fail`. Each calls Pony's `addc`, `subc`, `mulc`, `divc` or `remc`, which return the result and an overflow flag, and calls `fail` when the flag is set. Division checks for zero first, so the message says which.
+- **The helpers** are generic functions of `_SpkContract`, which a package that needs them gains as it gains `fail`. Each calls Pony's `addc`, `subc`, `mulc`, `divc` or `remc`, which return the result and an overflow flag, and calls `fail` when the flag is set. Division checks for zero first, so the message says which. Their type parameters are `_SpkT`, `_SpkS` and `_SpkD`, which Sparkle code cannot write, so a program's own types may be named `T`, `S` or `D`.
 - **Stopping** prints the position and the cause to standard error and exits with status 1, as a broken contract does. It is not an error a `rescue` can catch, as Crystal's `OverflowError` is.
 - **Builds.** The checks stay in every build, `--release` too: a wrapped integer is a wrong answer, not a slow one.
 - **Not checked:** `<<` and `>>`, which drop bits as Crystal's do.

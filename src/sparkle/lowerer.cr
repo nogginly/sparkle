@@ -122,7 +122,7 @@ module Sparkle
 
     # `primitive _SpkContract` with `fail(message)`, which prints `message`
     # on standard error and exits with status 1, `keep(value: Any val)`,
-    # which only type-checks, and `absurd[T](): T`, a value never reached,
+    # which only type-checks, and `absurd[_SpkT](): _SpkT`, a value never reached,
     # which fails if it is; then the C functions `fail` calls. Added once
     # per package.
     private def contract_support(pos : {Int32, Int32}) : Nil
@@ -149,15 +149,15 @@ module Sparkle
       @tree.use_ffi(ffi_decl("fprintf", nominal("I32", pos), pos, params([{"stream", bytes.call}, {"fmt", bytes.call}], pos, variadic: true)))
     end
 
-    # `fun name[T: Integer[T] val](a: T, b: T, at: String): T`, which returns
+    # `fun name[_SpkT: Integer[_SpkT] val](a: _SpkT, b: _SpkT, at: String): _SpkT`, which returns
     # `a.method(b)` and calls `fail` with `at` when it overflows; `div` and
     # `rem` first fail on a zero `b`. `neg` takes no `b` and returns
-    # `(a - a).subc(a)`. Zero is `b - b`, as a literal cannot be a `T`.
+    # `(a - a).subc(a)`. Zero is `b - b`, as a literal cannot be a `_SpkT`.
     private def checked_fun(name : String, method : String, pos : {Int32, Int32}) : Node
-      t = -> { nominal("T", pos) }
+      t = -> { nominal("_SpkT", pos) }
       ref = ->(local : String) { reference(local, pos) }
       constraint = @tree.nominal("Integer", pos, [t.call], Tk::VAL)
-      type_params = @tree.node(Tk::TYPEPARAMS, pos, [@tree.node(Tk::TYPEPARAM, pos, [id("T", pos), constraint, none])])
+      type_params = @tree.node(Tk::TYPEPARAMS, pos, [@tree.node(Tk::TYPEPARAM, pos, [id("_SpkT", pos), constraint, none])])
       unary = name == "neg"
       list = [{"a", t.call}]
       list << {"b", t.call} unless unary
@@ -182,8 +182,8 @@ module Sparkle
       @tree.node(Tk::FUN, pos, [none, id(name, pos), type_params, params(list, pos), t.call, none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
     end
 
-    # `fun convert[S: (Integer[S] val & Number), D: (Integer[D] val & Number)](x: S, at: String): D`,
-    # which returns `D.from[S](x)` and calls `fail` with `at` unless turning
+    # `fun convert[_SpkS: (Integer[_SpkS] val & Number), _SpkD: (Integer[_SpkD] val & Number)](x: _SpkS, at: String): _SpkD`,
+    # which returns `_SpkD.from[_SpkS](x)` and calls `fail` with `at` unless turning
     # it back gives `x` with its sign. `convert_float`, from a
     # `FloatingPoint`, fails unless turning it back gives `x.trunc()`, and
     # on NaN.
@@ -200,23 +200,23 @@ module Sparkle
       end
       binary = ->(kind : Tk, left : Node, right : Node) { @tree.node(kind, pos, [left, right, none]) }
       negative = ->(local : String) { binary.call(Tk::LT, ref.call(local), paren.call(binary.call(Tk::MINUS, ref.call(local), ref.call(local)))) }
-      type_params = @tree.node(Tk::TYPEPARAMS, pos, [bound.call("S", source), bound.call("D", "Integer")])
+      type_params = @tree.node(Tk::TYPEPARAMS, pos, [bound.call("_SpkS", source), bound.call("_SpkD", "Integer")])
       cond = if name == "convert"
-               binary.call(Tk::OR, paren.call(binary.call(Tk::NE, from.call("S", "D", ref.call("r")), ref.call("x"))), paren.call(binary.call(Tk::NE, paren.call(negative.call("x")), paren.call(negative.call("r")))))
+               binary.call(Tk::OR, paren.call(binary.call(Tk::NE, from.call("_SpkS", "_SpkD", ref.call("r")), ref.call("x"))), paren.call(binary.call(Tk::NE, paren.call(negative.call("x")), paren.call(negative.call("r")))))
              else
                nan = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [ref.call("x"), id("nan", pos)]), none, none, none])
                trunc = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [ref.call("x"), id("trunc", pos)]), none, none, none])
-               binary.call(Tk::OR, nan, paren.call(binary.call(Tk::NE, from.call("S", "D", ref.call("r")), trunc)))
+               binary.call(Tk::OR, nan, paren.call(binary.call(Tk::NE, from.call("_SpkS", "_SpkD", ref.call("r")), trunc)))
              end
       text = @tree.node(Tk::PLUS, pos, [ref.call("at"), @tree.named(Tk::STRING, ": arithmetic overflow", pos), none])
       fail = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id("fail", pos)]), @tree.node(Tk::POSITIONALARGS, pos, [@tree.node(Tk::SEQ, pos, [text])]), none, none])
       body = [
-        @tree.node(Tk::ASSIGN, pos, [@tree.node(Tk::LET, pos, [id("r", pos), none]), from.call("D", "S", ref.call("x"))]),
+        @tree.node(Tk::ASSIGN, pos, [@tree.node(Tk::LET, pos, [id("r", pos), none]), from.call("_SpkD", "_SpkS", ref.call("x"))]),
         @tree.node(Tk::IF, pos, [@tree.node(Tk::SEQ, pos, [cond]), @tree.node(Tk::SEQ, pos, [fail], scope: true), none], scope: true),
         ref.call("r"),
       ]
-      list = params([{"x", nominal("S", pos)}, {"at", nominal("String", pos)}], pos)
-      @tree.node(Tk::FUN, pos, [none, id(name, pos), type_params, list, nominal("D", pos), none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
+      list = params([{"x", nominal("_SpkS", pos)}, {"at", nominal("String", pos)}], pos)
+      @tree.node(Tk::FUN, pos, [none, id(name, pos), type_params, list, nominal("_SpkD", pos), none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
     end
 
     # `_SpkContract.name[type](args…, "file:line:col")`, for a checked
@@ -267,8 +267,8 @@ module Sparkle
     end
 
     private def absurd_fun(pos : {Int32, Int32}) : Node
-      t = -> { nominal("T", pos) }
-      type_params = @tree.node(Tk::TYPEPARAMS, pos, [@tree.node(Tk::TYPEPARAM, pos, [id("T", pos), none, none])])
+      t = -> { nominal("_SpkT", pos) }
+      type_params = @tree.node(Tk::TYPEPARAMS, pos, [@tree.node(Tk::TYPEPARAM, pos, [id("_SpkT", pos), none, none])])
       fail = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id("fail", pos)]), @tree.node(Tk::POSITIONALARGS, pos, [@tree.node(Tk::SEQ, pos, [@tree.named(Tk::STRING, "unreachable code was reached", pos)])]), none, none])
       body = [fail, absurd_call(t.call, pos)]
       @tree.node(Tk::FUN, pos, [none, id("absurd", pos), type_params, none, t.call, none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)

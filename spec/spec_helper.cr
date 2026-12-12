@@ -64,50 +64,50 @@ SUPPORT = <<-'PONY'
     fun keep(value: Any val) =>
       None
 
-    fun absurd[T](): T =>
+    fun absurd[_SpkT](): _SpkT =>
       _SpkContract.fail("unreachable code was reached")
-      _SpkContract.absurd[T]()
+      _SpkContract.absurd[_SpkT]()
 
-    fun add[T: Integer[T] val](a: T, b: T, at: String): T =>
+    fun add[_SpkT: Integer[_SpkT] val](a: _SpkT, b: _SpkT, at: String): _SpkT =>
       let c = a.addc(b)
       if c._2 then _SpkContract.fail(at + ": arithmetic overflow") end
       c._1
 
-    fun sub[T: Integer[T] val](a: T, b: T, at: String): T =>
+    fun sub[_SpkT: Integer[_SpkT] val](a: _SpkT, b: _SpkT, at: String): _SpkT =>
       let c = a.subc(b)
       if c._2 then _SpkContract.fail(at + ": arithmetic overflow") end
       c._1
 
-    fun mul[T: Integer[T] val](a: T, b: T, at: String): T =>
+    fun mul[_SpkT: Integer[_SpkT] val](a: _SpkT, b: _SpkT, at: String): _SpkT =>
       let c = a.mulc(b)
       if c._2 then _SpkContract.fail(at + ": arithmetic overflow") end
       c._1
 
-    fun div[T: Integer[T] val](a: T, b: T, at: String): T =>
+    fun div[_SpkT: Integer[_SpkT] val](a: _SpkT, b: _SpkT, at: String): _SpkT =>
       if b == (b - b) then _SpkContract.fail(at + ": division by zero") end
       let c = a.divc(b)
       if c._2 then _SpkContract.fail(at + ": arithmetic overflow") end
       c._1
 
-    fun rem[T: Integer[T] val](a: T, b: T, at: String): T =>
+    fun rem[_SpkT: Integer[_SpkT] val](a: _SpkT, b: _SpkT, at: String): _SpkT =>
       if b == (b - b) then _SpkContract.fail(at + ": division by zero") end
       let c = a.remc(b)
       if c._2 then _SpkContract.fail(at + ": arithmetic overflow") end
       c._1
 
-    fun neg[T: Integer[T] val](a: T, at: String): T =>
+    fun neg[_SpkT: Integer[_SpkT] val](a: _SpkT, at: String): _SpkT =>
       let c = (a - a).subc(a)
       if c._2 then _SpkContract.fail(at + ": arithmetic overflow") end
       c._1
 
-    fun convert[S: (Integer[S] val & Number), D: (Integer[D] val & Number)](x: S, at: String): D =>
-      let r = D.from[S](x)
-      if (S.from[D](r) != x) or ((x < (x - x)) != (r < (r - r))) then _SpkContract.fail(at + ": arithmetic overflow") end
+    fun convert[_SpkS: (Integer[_SpkS] val & Number), _SpkD: (Integer[_SpkD] val & Number)](x: _SpkS, at: String): _SpkD =>
+      let r = _SpkD.from[_SpkS](x)
+      if (_SpkS.from[_SpkD](r) != x) or ((x < (x - x)) != (r < (r - r))) then _SpkContract.fail(at + ": arithmetic overflow") end
       r
 
-    fun convert_float[S: (FloatingPoint[S] val & Number), D: (Integer[D] val & Number)](x: S, at: String): D =>
-      let r = D.from[S](x)
-      if x.nan() or (S.from[D](r) != x.trunc()) then _SpkContract.fail(at + ": arithmetic overflow") end
+    fun convert_float[_SpkS: (FloatingPoint[_SpkS] val & Number), _SpkD: (Integer[_SpkD] val & Number)](x: _SpkS, at: String): _SpkD =>
+      let r = _SpkD.from[_SpkS](x)
+      if x.nan() or (_SpkS.from[_SpkD](r) != x.trunc()) then _SpkContract.fail(at + ": arithmetic overflow") end
       r
 
   PONY
