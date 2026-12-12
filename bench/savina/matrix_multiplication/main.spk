@@ -3,6 +3,8 @@
 # at most T cells, then computes it and sends its sum to the master.
 
 actor Worker
+  maintains @n <= 4_294_967_295
+
   @a : val Array(Int64)
   @b : val Array(Int64)
   @n : USize
@@ -10,6 +12,7 @@ actor Worker
   @master : Master
 
   def self.new(a : val Array(Int64), b : val Array(Int64), n : USize, threshold : USize, master : Master)
+    expects n <= 4_294_967_295
     @a = a
     @b = b
     @n = n
@@ -18,6 +21,8 @@ actor Worker
   end
 
   on block(row : USize, col : USize, size : USize)
+    expects row <= @n && size <= @n - row
+    expects col <= @n && size <= @n - col
     if size * size > @threshold && size > 1
       half = size / 2
       @master <~ split(3)
@@ -37,6 +42,7 @@ actor Worker
   end
 
   def cell(i : USize, j : USize) : Int64
+    expects i < @n && j < @n
     total : Int64 = 0
     @n.times do |k|
       begin

@@ -4,6 +4,8 @@
 # and a sink folds them into a checksum.
 
 actor Fir
+  maintains @every >= 1
+
   @coefficients : val Array(Float64)
   @every : USize
   @output : Fir | Combiner
@@ -12,6 +14,7 @@ actor Fir
   @seen : USize = 0
 
   def self.new(coefficients : val Array(Float64), every : USize, output : Fir | Combiner, branch : USize)
+    expects every >= 1
     @coefficients = coefficients
     @every = every
     @output = output

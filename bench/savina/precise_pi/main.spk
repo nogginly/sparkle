@@ -4,7 +4,9 @@
 # adds them exactly, keeping W terms in flight, until a term is zero.
 
 # Fixed-point numbers as arrays of base-10⁹ limbs: limb 0 is the whole
-# part, the rest are fractional digits, nine at a time.
+# part, the rest are fractional digits, nine at a time. A divisor of at
+# most 18_446_744_073, 2^64 / 10⁹, keeps a remainder times the base within
+# a UInt64.
 primitive Fixed
   def base : UInt64
     1_000_000_000
@@ -12,6 +14,7 @@ primitive Fixed
 
   # n / d, to `limbs` limbs.
   def ratio(n : UInt64, d : UInt64, limbs : USize) : Array(UInt64)
+    expects d >= 1 && d <= 18_446_744_073
     result = [] of UInt64
     remainder = n
     limbs.times do |i|
@@ -59,6 +62,7 @@ primitive Fixed
   end
 
   def divide(a : Array(UInt64), d : UInt64)
+    expects d >= 1 && d <= 18_446_744_073
     remainder : UInt64 = 0
     a.size.times do |i|
       current = remainder * base + (a[i]? || 0)
@@ -91,6 +95,7 @@ end
 
 actor Worker
   on term(k : UInt64, limbs : USize, master : Master)
+    expects k <= 1_000_000_000
     value = recover val do
       t = Fixed.ratio(4, 8 * k + 1, limbs)
       Fixed.subtract(t, Fixed.ratio(2, 8 * k + 4, limbs))

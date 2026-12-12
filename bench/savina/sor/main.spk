@@ -1,11 +1,15 @@
 # Savina successive over-relaxation: a grid is split into S strips of rows,
 # one actor each. Every half-step the strips swap edge rows with their
 # neighbours, then update the red or the black cells of a checkerboard,
-# each moved towards the mean of its four neighbours.
+# each moved towards the mean of its four neighbours. Sides of at most
+# 2^32 - 1 keep every index, row × width + column, within a USize.
 
 require "random"
 
 actor Strip
+  maintains @index < @strips && @strips <= 4_294_967_295
+  maintains @rows >= 1 && @rows <= 4_294_967_295 && @width >= 1 && @width <= 4_294_967_295
+
   @index : USize
   @rows : USize
   @width : USize
@@ -20,6 +24,8 @@ actor Strip
   @below : Hash(USize, val Array(Float64)) = {} of USize => val Array(Float64)
 
   def self.new(index : USize, rows : USize, width : USize, strips : USize, phases : USize, omega : Float64, grid : iso Array(Float64), master : Master)
+    expects index < strips && strips <= 4_294_967_295
+    expects rows >= 1 && rows <= 4_294_967_295 && width >= 1 && width <= 4_294_967_295
     @index = index
     @rows = rows
     @width = width
@@ -57,6 +63,7 @@ actor Strip
   end
 
   def row_copy(r : USize) : val Array(Float64)
+    expects r < @rows
     row = recover iso do
       [] of Float64
     end
@@ -81,6 +88,7 @@ actor Strip
   end
 
   def ref update(above : val Array(Float64)?, below : val Array(Float64)?)
+    guarantees @phase == old(@phase)
     colour = @phase % 2
     @rows.times do |r|
       global = @index * @rows + r

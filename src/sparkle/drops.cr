@@ -51,7 +51,7 @@ module Sparkle
     # each proof that mentions an array's size; raises `Smt::Failure` when
     # z3 cannot be run.
     def self.find(results : Array(Prover::Result), origins : Hash({String, Int32, Int32}, Inliner::Origin)) : Hash(String, Array(Relied))
-      unfinished = results.select { |result| result.verdict == :not_covered }.map(&.obligation.method).to_set
+      unfinished = results.select { |result| result.verdict == :not_covered && result.obligation.stops }.map(&.obligation.method).to_set
       groups = results.reject(&.obligation.op.empty?).group_by do |result|
         o = result.obligation
         key(o.path, o.at[0], o.at[1], o.op, origins)
