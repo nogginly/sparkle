@@ -37,7 +37,7 @@ describe "sparkle build --prove" do
       end
       SPK
     code.should eq 0
-    said.should match /^sparkle: dropped 1 of 1 checks \(see .*\.prove\.txt\)$/
+    said.should match /^sparkle: dropped 1 of 1 arithmetic checks and 0 of 0 contract checks \(see .*\.prove\.txt\)$/
     report.should contain "main.spk:7:7: overflow: proved"
     binary.should_not contain "main.spk:7:7"
   end
@@ -51,7 +51,7 @@ describe "sparkle build --prove" do
       end
       SPK
     code.should eq 0
-    said.should contain "dropped 0 of 1 checks"
+    said.should contain "dropped 0 of 1 arithmetic checks"
     binary.should contain "main.spk:3:5"
   end
 
@@ -71,7 +71,7 @@ describe "sparkle build --prove" do
       SPK
     code.should eq 0
     report.should contain "main.spk:7:7: overflow: proved"
-    said.should contain "dropped 0 of 1 checks"
+    said.should contain "dropped 0 of 1 arithmetic checks"
   end
 
   it "keeps the checks of a method the prover did not walk to the end" do
@@ -89,7 +89,7 @@ describe "sparkle build --prove" do
       SPK
     code.should eq 0
     report.should contain "not covered"
-    said.should contain "dropped 0 of 2 checks"
+    said.should contain "dropped 0 of 2 arithmetic checks"
   end
 
   it "drops a proved check in a yielding method's copy" do
@@ -111,7 +111,7 @@ describe "sparkle build --prove" do
       end
       SPK
     code.should eq 0
-    said.should contain "dropped 1 of 1 checks"
+    said.should contain "dropped 1 of 1 arithmetic checks"
     binary.should_not contain "main.spk:12:"
   end
 
@@ -130,6 +130,104 @@ describe "sparkle build --prove" do
       end
       SPK
     code.should eq 0
-    said.should contain "dropped 2 of 4 checks"
+    said.should contain "dropped 2 of 4 arithmetic checks"
+  end
+
+  it "drops a proved guarantees, and keeps one that may fail" do
+    code, said, binary, _ = build_proved(<<-SPK, "C.new.twice(3); C.new.half(3)")
+      class C
+        def twice(n : U8) : U8
+          expects n < 100
+          guarantees result >= n
+          n * 2
+        end
+
+        def half(n : U8) : U8
+          guarantees result > 0
+          n / 2
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "1 of 2 contract checks"
+    binary.should_not contain "guarantees result >= n"
+    binary.should contain "guarantees result > 0"
+  end
+
+  it "drops a type's proved maintains after each method" do
+    code, said, binary, _ = build_proved(<<-SPK, "c = C.new; c.up; c.reset")
+      class C
+        maintains @n >= 0
+        maintains @n <= 10
+
+        @n : Int32 = 0
+
+        def ref up
+          @n = @n < 10 ? @n + 1 : @n
+        end
+
+        def ref reset
+          @n = 0
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "2 of 2 contract checks"
+    binary.should_not contain "maintains @n <= 10"
+  end
+
+  it "keeps every maintains that rests on a method that may break it" do
+    code, said, _, report = build_proved(<<-SPK, "c = C.new; c.up; c.wild(3)")
+      class C
+        maintains @n >= 0
+
+        @n : Int32 = 0
+
+        def ref up
+          @n = @n < 10 ? @n + 1 : @n
+        end
+
+        def ref wild(x : Int32)
+          @n = x
+        end
+      end
+      SPK
+    code.should eq 0
+    report.should contain "maintains @n >= 0 after C.up: proved, assuming C.wild"
+    said.should contain "0 of 2 contract checks"
+  end
+
+  it "drops a loop's proved maintains" do
+    code, said, binary, _ = build_proved(<<-SPK, "C.new.count(5)")
+      class C
+        def count(n : USize) : USize
+          i : USize = 0
+          while i < n
+            maintains i <= n
+            i += 1
+          end
+          i
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "1 of 1 arithmetic checks and 1 of 1 contract checks"
+    binary.should_not contain "maintains i <= n"
+  end
+
+  it "keeps a clause whose proof reads an array's size" do
+    code, said, _, report = build_proved(<<-SPK, "C.new.add(1)")
+      class C
+        @items : Array(USize) = [] of USize
+
+        def ref add(x : USize)
+          guarantees @items.size == old(@items.size) + 1
+          @items.push(x)
+        end
+      end
+      SPK
+    code.should eq 0
+    report.should contain "guarantees @items.size == old(@items.size) + 1: proved"
+    said.should contain "0 of 1 contract checks"
   end
 end
