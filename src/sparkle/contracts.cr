@@ -1,4 +1,5 @@
 require "./ast"
+require "./drops"
 require "./rules"
 require "./pony_type"
 
@@ -20,10 +21,11 @@ module Sparkle
     WITH_STATE  = %w[class actor struct]
 
     # Rewrites the types of `program`, read from the file named `file`.
-    # Keeps every clause when `all` is set, otherwise only `expects`.
+    # Keeps every clause when `all` is set, otherwise only `expects`, and
+    # leaves out the checks of the clauses `drops` names as proved.
     # Returns whether any check was generated.
-    def self.apply(program : Program, file : String, all : Bool = true) : Bool
-      program.items.select(TypeDecl).map { |decl| new(File.basename(file), decl, all).apply }.includes?(true)
+    def self.apply(program : Program, file : String, all : Bool = true, drops : Drops? = nil) : Bool
+      program.items.select(TypeDecl).map { |decl| new(File.basename(file), decl, all, drops, file).apply }.includes?(true)
     end
 
     # The declarations `_SpkContract.fail` needs, added to one program of a package.
@@ -36,7 +38,7 @@ module Sparkle
     @result_used = false
     @view_used = false
 
-    def initialize(@file : String, @decl : TypeDecl, @all : Bool)
+    def initialize(@file : String, @decl : TypeDecl, @all : Bool, @drops : Drops? = nil, @path : String = @file)
     end
 
     def apply : Bool
@@ -55,8 +57,8 @@ module Sparkle
       @decl.methods.each do |method|
         validate(method)
         used = true if @all && loop_checks(method)
-        guarantees = @all ? method.guarantees : [] of Clause
-        checked = !maintains.empty? && maintained?(method)
+        guarantees = @all ? method.guarantees.reject { |clause| proved?([clause], Drops.guarantees(label(method))) } : [] of Clause
+        checked = !maintains.empty? && maintained?(method) && !proved?(maintains, Drops.after(label(method)))
         if method.expects.empty? && guarantees.empty? && !checked
           methods << method
           next
@@ -71,6 +73,12 @@ module Sparkle
       methods << maintains_method(maintains) unless maintains.empty?
       @decl.methods = methods
       used
+    end
+
+    # Whether `drops` lets the one check of `clauses` with `op` be left out.
+    private def proved?(clauses : Array(Clause), op : String) : Bool
+      drops = @drops || return false
+      drops.drop_clauses?(@path, clauses, op)
     end
 
     private def validate(m : Method) : Nil
@@ -236,7 +244,7 @@ module Sparkle
     private def loop_checks(m : Method) : Bool
       found = false
       loops(m).each do |e|
-        clauses = maintains_of(e)
+        clauses = maintains_of(e).reject { |clause| proved?([clause], Drops::MAINTAINS) }
         next if clauses.empty?
         found = true
         make = -> { clauses.map { |clause| loop_check(m, clause) } }

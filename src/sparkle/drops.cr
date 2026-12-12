@@ -11,10 +11,19 @@ module Sparkle
   # with it is proved outright, in a method walked to the end, and still
   # proved with every fact about an array's size left out.
   class Drops
-    # The checks lowered in the root package's files, and how many of them
-    # were left out.
+    # The arithmetic and conversion checks lowered in the root package's
+    # files, and how many of them were left out.
     getter checks = 0
     getter dropped = 0
+
+    # Likewise for the checks of contract clauses: a `guarantees` clause, a
+    # type's `maintains` after a method, and a loop's or block's
+    # `maintains` clause.
+    getter clause_checks = 0
+    getter clauses_dropped = 0
+
+    # The op of a loop's or block's `maintains` clause.
+    MAINTAINS = "maintains"
 
     # Where the program being lowered took each copied node from: its own
     # inliner's, which need not number copies as the prover's did.
@@ -67,6 +76,21 @@ module Sparkle
       names
     end
 
+    # The op of a `guarantees` clause of the method `label`, as `C.f`.
+    def self.guarantees(label : String) : String
+      "guarantees #{label}"
+    end
+
+    # The op of a type's `maintains` clause after the method `label`.
+    def self.after(label : String) : String
+      "maintains after #{label}"
+    end
+
+    # Whether `op` names a contract clause's check.
+    def self.clause?(op : String) : Bool
+      op == MAINTAINS || op.starts_with?("guarantees ") || op.starts_with?("maintains after ")
+    end
+
     # `op` at a node of `e`'s kind, as a name's first word: `Binary +`,
     # `Unary neg`, `Call to_u8`.
     def self.op(e : Node, op : String) : String
@@ -75,8 +99,17 @@ module Sparkle
 
     # The name of the check of `op` at `line` and `col` in `file`; nil for
     # a copied node whose origin is not known.
+    # A clause is named by where it is written, so a check of it copied
+    # into callers has its name: one decision covers every copy.
     def self.key(file : String, line : Int32, col : Int32, op : String, origins : Hash({String, Int32, Int32}, Inliner::Origin)) : String?
-      place(file, line, col, origins).try { |where| "#{op} #{where}" }
+      where = clause?(op) ? source(file, line, col, origins) : place(file, line, col, origins)
+      where.try { |found| "#{op} #{found}" }
+    end
+
+    private def self.source(file : String, line : Int32, col : Int32, origins : Hash({String, Int32, Int32}, Inliner::Origin)) : String?
+      return "#{file}:#{line}:#{col}" if col < Inliner::SYNTHETIC_COLUMN
+      origin = origins[{file, line, col}]? || return
+      source(origin.file, origin.line, origin.col, origins)
     end
 
     private def self.place(file : String, line : Int32, col : Int32, origins : Hash({String, Int32, Int32}, Inliner::Origin)) : String?
@@ -110,6 +143,20 @@ module Sparkle
       if @files.includes?(file)
         @checks += 1
         @dropped += 1 if drop
+      end
+      drop
+    end
+
+    # Whether every clause in `clauses`, written in `file`, has a
+    # droppable name with `op`, so that their one check is left out;
+    # counts the check when `file` is in the root package.
+    def drop_clauses?(file : String, clauses : Array(Clause), op : String) : Bool
+      names = clauses.map { |clause| Drops.key(file, clause.line, clause.col, op, @origins) }
+      drop = @files.includes?(file) && !clauses.empty? && names.all? { |name| name && @names.has_key?(name) }
+      names.each { |name| @used << name if name } if drop
+      if @files.includes?(file)
+        @clause_checks += 1
+        @clauses_dropped += 1 if drop
       end
       drop
     end

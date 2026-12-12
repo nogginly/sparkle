@@ -43,8 +43,9 @@ module Sparkle
     # the Pony installation whose packages' types a class may reopen. Every
     # contract clause is kept when `contracts` is set, otherwise only
     # `expects`. With `lower_contracts` unset, the clauses stay on their
-    # methods, unlowered, for `sparkle prove`.
-    def initialize(@library : String?, @contracts : Bool = true, @pony_home : String? = nil, @lower_contracts : Bool = true)
+    # methods, unlowered, for `sparkle prove`. The checks of the clauses
+    # `drops` names as proved are left out.
+    def initialize(@library : String?, @contracts : Bool = true, @pony_home : String? = nil, @lower_contracts : Bool = true, @drops : Drops? = nil)
     end
 
     # Loads the package in `dir`, made of `files`, and everything it
@@ -97,7 +98,7 @@ module Sparkle
           end
         end
         mark_reopenings(program, index, pony)
-        checked = Contracts.apply(program, file, all: @contracts) || checked if @lower_contracts
+        checked = Contracts.apply(program, PackageSet.shown(file), all: @contracts, drops: @drops) || checked if @lower_contracts
       end
       Contracts.support(@programs[indexes.first]) if checked && !indexes.empty?
       implicit = (prelude = @prelude) && !@in_prelude ? [prelude] : [] of String

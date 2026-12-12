@@ -196,8 +196,8 @@ module Sparkle
       @result = result
       where = at ? " (return at #{at.line}:#{at.col})" : ""
       @promising = true
-      m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}#{where}") }
-      decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}") } if maintained?(m)
+      m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}#{where}", Drops.guarantees(@label)) }
+      decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}", Drops.after(@label)) } if maintained?(m)
     ensure
       @promising = false
     end
@@ -285,11 +285,13 @@ module Sparkle
     rescue Untranslatable
     end
 
-    private def prove_clause(clause : Clause, what : String) : Nil
+    # `op` names the clause's check as `Drops` does: a loop's or block's
+    # `maintains` unless given.
+    private def prove_clause(clause : Clause, what : String, op : String = Drops::MAINTAINS) : Nil
       saved = @vars
       @vars = @vars.merge({"result" => @result}.compact)
       term = bool(clause_term(clause.cond))
-      obligation(clause, what, term)
+      obligation(clause, what, term, op)
     rescue Untranslatable
       uncovered(clause, "#{what}: it uses something the prover cannot model")
     ensure
@@ -1128,7 +1130,7 @@ module Sparkle
       ghost.clauses.each do |clause|
         what = "maintains #{clause.text} between runs of #{ghost.where}"
         begin
-          obligation(clause, what, "(=> #{ran} #{bool(clause_term(clause.cond))})")
+          obligation(clause, what, "(=> #{ran} #{bool(clause_term(clause.cond))})", Drops::MAINTAINS)
         rescue Untranslatable
           uncovered(clause, "#{what}: it uses something the prover cannot model")
         end

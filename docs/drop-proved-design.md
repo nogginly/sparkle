@@ -45,7 +45,7 @@ flowchart LR
 1. **Opt-in.** `build` and `run` take `--prove`. Without it nothing changes: every check stays, and z3 is not needed, so a program can always be shipped, only slower.
 2. **z3 missing is an error.** With `--prove` and no z3, the build stops and says so. It does not quietly keep every check: the flag asked for proof, and a build that silently ignored it would mislead.
 3. **Same build, same source.** The prover runs inside the build, on the source being compiled. No earlier report is reused, so a proof cannot go stale.
-4. **What may be dropped, first:** integer arithmetic (`+ - * / %`, unary `-`, their assignments) and conversions (`to_u8` …). Contract clauses keep their checks for now; see *Phases*.
+4. **What may be dropped:** integer arithmetic (`+ - * / %`, unary `-`, their assignments) and conversions (`to_u8` …); and, since phase 3, the checks of `guarantees`, of `maintains` after a method, and of a loop's or block's `maintains`. `expects` stays.
 5. **When a check is droppable.** All of these hold:
    - every obligation for it is **proved** outright: not a counterexample, unknown, not covered, or "proved, assuming";
    - the method it is in was walked to the end, with no "not covered; the rest of M is not checked";
@@ -140,7 +140,7 @@ A binary is not expected to match after a rebuild elsewhere. Two builds on one m
 
 1. **`--prove`** on `build` and `run`, dropping arithmetic and conversion checks under the rules above, with the summary line and the report. Built.
 2. **`--certificate DIR`** and `sparkle verify-cert`. Built, with a manifest that names a check as `--prove` does, and lists its kinds and methods; with deriving, and SSH signing (`--sign KEY`, `--signers FILE`).
-3. **Contract clauses**: a proved `guarantees`, `maintains` after a method, or a loop's or block's `maintains`. `expects` stays, as a caller outside the program can break it; a private method's `expects` could go when every call is proved.
+3. **Contract clauses**: a proved `guarantees`, `maintains` after a method, or a loop's or block's `maintains`. `expects` stays, as a caller outside the program can break it; a private method's `expects` could go when every call is proved. Built. The contracts pass, which runs as the sources are read, leaves out a clause whose name is droppable; a clause in a yielding method is named where it is written, so every copy goes or none. A proof "assuming" another method's promise is not used, though that promise's check stays: the prover counts a yielding method among those that keep a type's `maintains`, and the contracts pass does not check it after one.
 4. **Aliasing**: let checks that read sizes go, once the prover models which fields may share an array. Pony's capabilities help: an `iso` field shares with nothing.
 
 Separately, and needing no solver: a block's start-of-run check repeats the previous run's end-of-run check with nothing in between, so only the first run's is needed.
