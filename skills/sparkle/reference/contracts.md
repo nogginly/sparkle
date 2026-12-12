@@ -160,10 +160,10 @@ end
 A proof that reads an array's size drops its check only when no other reference can change that array: it is `iso`, `trn` or `val`, or a field the type keeps to itself.
 
 ```crystal
-class Stack(A)
-  @items : Array(A) = [] of A       # used only as @items.push, @items.size: kept to itself
+class Stack
+  @items : Array(USize) = [] of USize   # used only as @items.push, @items.size: kept to itself
 
-  def ref push(x : A)
+  def ref push(x : USize)
     guarantees @items.size == old(@items.size) + 1   # dropped under --prove
     @items.push(x)
   end
