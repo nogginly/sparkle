@@ -172,6 +172,20 @@ end
 
 A getter returning `@items`, `xs = @items`, or `@items = items` from a parameter shares the array, and the check stays.
 
+A shared array's size is also relied on until something runs that could change it: a call, or a change to an array. Comparisons and arithmetic do not count, and nor do `size`, `[]` or `each` on an array.
+
+```crystal
+primitive Board
+  def safe?(board : box Array(USize), col : USize) : Bool
+    row = board.size
+    board.each_with_index do |c, r|
+      return false if c + (row - r) == col   # row - r dropped: nothing runs in the loop
+    end
+    true
+  end
+end
+```
+
 A field that only constructors assign keeps its value through calls, so a bound stated once holds everywhere:
 
 ```crystal

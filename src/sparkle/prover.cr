@@ -79,6 +79,7 @@ module Sparkle
     @runs = [] of String
     @sizes = [] of String
     @trusted = Set(String).new
+    @stirred = false
     @unshared = {} of String => Set(String)
     @fixed = {} of String => Set(String)
 
@@ -234,6 +235,7 @@ module Sparkle
       @runs = [] of String
       @sizes = [] of String
       @trusted = Set(String).new
+      @stirred = false
     end
 
     # Whether `maintains` must hold after `m`, as Contracts checks it.
@@ -318,7 +320,7 @@ module Sparkle
     private def obligation(at : Node, what : String, claim : String, op : String = "") : Nil
       query = Smt::Query.new(@decls.dup, @facts.dup, claim, @inputs.keys)
       col, inlined = column(at)
-      @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id, op: op, path: @path, at: {at.line, at.col}, sizes: @sizes.dup)
+      @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id, op: op, path: @path, at: {at.line, at.col}, sizes: @stirred ? @sizes.dup : [] of String)
       @facts << claim
     end
 
@@ -395,6 +397,7 @@ module Sparkle
       when Lambda   then raise Uncovered.new(e, "a block")
       end
       raise Untranslatable.new if @clause
+      @stirred ||= stirs_node?(e)
       Walk.map_children(e) { |child| value(child); child }
       unknown(e)
     end
@@ -418,6 +421,7 @@ module Sparkle
     # compare the subject with a literal, and by an unknown flag otherwise.
     private def case_(e : Case) : Term
       raise Untranslatable.new if @clause
+      @stirred = true
       subject = value(e.subject)
       arms = [] of {String, Arm?}
       taken = [] of String
@@ -563,13 +567,16 @@ module Sparkle
       case e.op
       when "&&", "||" then logical(e)
       when "==", "!=", "<", "<=", ">", ">="
+        @stirred ||= !plain?(e.left) || !plain?(e.right)
         l, r = value(e.left), value(e.right)
         return Term.new(bool(fresh("flag", type: NamedType.new(0, 0, "Bool"))), false) unless l.int == r.int
         compared = "(#{COMPARE[e.op]? || "="} #{l.text} #{r.text})"
         Term.new(e.op == "!=" ? "(not #{compared})" : compared, false)
       when "+", "-", "*", "/", "%"
+        @stirred ||= Smt.integer(e.checked).nil?
         arithmetic(e, e.op, value(e.left), value(e.right), Smt.integer(e.checked))
       else
+        @stirred = true
         if e.op == "<<" && (arr = array_value(e.left)) && (id = arr.array)
           value(e.right)
           raise Untranslatable.new if @clause
@@ -618,6 +625,7 @@ module Sparkle
 
     private def unary(e : Unary) : Term
       operand = value(e.operand)
+      @stirred ||= e.op == "!" ? operand.int : Smt.integer(e.checked).nil?
       return Term.new("(not #{bool(operand)})", false) if e.op == "!"
       result = "(- #{int(operand)})"
       return Term.new(result, true) if @clause
@@ -635,6 +643,7 @@ module Sparkle
              when IVarRef then "@#{target.name}"
              end
       unless name
+        @stirred ||= !(target.is_a?(Index) && array_value(target.recv))
         Walk.map_children(target) { |child| value(child); child }
         havoc if changes_self?(target)
         return
@@ -655,7 +664,9 @@ module Sparkle
              when IVarRef then "@#{target.name}"
              end
       rhs = value(e.value)
+      @stirred ||= Smt.integer(e.checked).nil? && !e.op.starts_with?('&')
       unless name
+        @stirred = true
         Walk.map_children(target) { |child| value(child); child }
         havoc if changes_self?(target)
         return
@@ -705,6 +716,7 @@ module Sparkle
       value(recv) if recv
       args = e.args.map { |arg| value(arg) }
       named = e.named.to_h { |arg| {arg.name, value(arg.value)} }
+      @stirred = true unless e.post
       (args + named.values).each { |arg| forget(arg) }
       if target = callee(e)
         contracted(e, target, args, named)
@@ -729,6 +741,7 @@ module Sparkle
     # dropped check may not rest on unless no other reference can change
     # that array.
     private def resize(id : String) : Nil
+      @stirred = true
       term = fresh("size", "USize")
       @sizes << term.text unless @trusted.includes?(id)
       @vars[id] = term
@@ -918,7 +931,8 @@ module Sparkle
 
     # The type and method a call reaches, and whether it is on the object
     # being proved, when the prover can tell: a call on `self`, on a named
-    # type, or on a receiver whose type a round reported.
+    # type (a primitive's own methods among them), or on a receiver whose
+    # type a round reported.
     private def callee(e : Call) : {TypeDecl, Method, Bool}?
       recv = e.recv
       decl = case recv
@@ -928,7 +942,9 @@ module Sparkle
              end
       decl || return
       static = recv.is_a?(TypeRef)
-      m = decl.methods.find { |each| each.name == e.name && each.self_recv == static } || return
+      m = decl.methods.find { |each| each.name == e.name && each.self_recv == static }
+      m ||= decl.methods.find { |each| each.name == e.name && !each.self_recv } if static && decl.kind == "primitive"
+      m || return
       {decl, m, !static && (recv.nil? || recv.is_a?(SelfRef))}
     end
 
@@ -1071,6 +1087,7 @@ module Sparkle
       raise Untranslatable.new if @clause
       args = e.args.map { |arg| value(arg) }
       e.named.each { |arg| value(arg.value) }
+      @stirred = true
       case {e.name, args.size}
       when {"push", 1}, {"<<", 1}, {"unshift", 1}
         @vars[id] = Term.new("(+ #{size} 1)", true)
@@ -1097,6 +1114,7 @@ module Sparkle
     private def index(e : Index) : Term
       raise Untranslatable.new if @clause
       arr = array_value(e.recv)
+      @stirred ||= arr.nil?
       value(e.recv) unless arr
       args = e.args.map { |arg| value(arg) }
       return fresh("value") unless e.bang
@@ -1163,20 +1181,24 @@ module Sparkle
       col, inlined = column(at)
       frame = LoopFrame.new(clauses, "the loop at #{at.line}:#{col}#{inlined}")
       clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} on entry to #{frame.where}") }
-      forget_pass(body, frame)
-      clauses.each { |clause| assume(clause) }
-      test = cond ? bool(value(cond)) : "true"
-      test = "(not #{test})" if inverted
+      test = "true"
       base = @facts.size
-      @loops << frame
-      begin
-        arm(test) do
-          block(body, false)
-          end_pass(frame, "")
-          nil
+      stirring do
+        forget_pass(body, frame)
+        clauses.each { |clause| assume(clause) }
+        test = cond ? bool(value(cond)) : "true"
+        test = "(not #{test})" if inverted
+        base = @facts.size
+        @loops << frame
+        begin
+          arm(test) do
+            block(body, false)
+            end_pass(frame, "")
+            nil
+          end
+        ensure
+          @loops.pop
         end
-      ensure
-        @loops.pop
       end
       arms = [{"(not #{test})", Arm.new(@vars.dup, [] of String, nil, @assumed.dup).as(Arm?)}]
       frame.breaks.each do |point|
@@ -1185,6 +1207,18 @@ module Sparkle
       end
       merge_all(arms)
       fresh("value")
+    end
+
+    # Walks a pass that runs again after itself: when the pass changes what
+    # sizes rest on, the obligations it recorded before the change follow
+    # that change on the next pass, so they lose the sizes too.
+    private def stirring(&) : Nil
+      start, was = @obligations.size, @stirred
+      yield
+      return if was || !@stirred
+      (start...@obligations.size).each do |i|
+        @obligations[i] = @obligations[i].copy_with(sizes: @sizes.dup)
+      end
     end
 
     private def end_pass(frame : LoopFrame, suffix : String) : Nil
@@ -1324,28 +1358,33 @@ module Sparkle
         block.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} at the start of a run of #{frame.where}") }
         nil
       end
-      forget_pass(block.body, frame)
       base = @facts.size
-      block.maintains.each { |clause| assume(clause) }
-      held = @facts[base..]
-      names = params.map do |param|
-        term = fresh(param.name, param.int)
-        param.low.try { |low| @facts << "(<= #{low} #{term.text})" }
-        param.high.try { |high| @facts << "(< #{term.text} #{high})" }
-        @vars[param.name] = term
-        @inputs[term.text] = param.name
-        param.int.try { |int| @types[param.name] = int }
-        param.name
-      end
-      @loops << frame
-      begin
-        arm("true") do
-          block(block.body, false)
-          end_pass(frame, "")
-          nil
+      held = [] of String
+      names = [] of String
+      stirring do
+        forget_pass(block.body, frame)
+        base = @facts.size
+        block.maintains.each { |clause| assume(clause) }
+        held = @facts[base..]
+        names = params.map do |param|
+          term = fresh(param.name, param.int)
+          param.low.try { |low| @facts << "(<= #{low} #{term.text})" }
+          param.high.try { |high| @facts << "(< #{term.text} #{high})" }
+          @vars[param.name] = term
+          @inputs[term.text] = param.name
+          param.int.try { |int| @types[param.name] = int }
+          param.name
         end
-      ensure
-        @loops.pop
+        @loops << frame
+        begin
+          arm("true") do
+            block(block.body, false)
+            end_pass(frame, "")
+            nil
+          end
+        ensure
+          @loops.pop
+        end
       end
       exit = fresh("exit", "USize").text
       arms = [{"(not #{runs})", Arm.new(before, [] of String, nil, assumed).as(Arm?)}]
@@ -1560,6 +1599,51 @@ module Sparkle
         @vars[name] = term
       end
       havoc if fields
+    end
+
+    QUIET = READS + Rules::LOOP_METHODS.to_a
+
+    # Whether a call in a loop's body may run code or change an array, so
+    # that a size read in one pass may differ in the next through another
+    # reference: anything but a read or loop on a known array, or a
+    # conversion.
+    private def stirs?(e : Call) : Bool
+      return false if Rules::CONVERSIONS.has_key?(e.name) || (PONY_CONVERSIONS.includes?(e.name) && e.args.empty?)
+      recv = e.recv
+      !(recv && QUIET.includes?(e.name) && array_value(recv))
+    end
+
+    # Whether evaluating `e` itself, a node the walk models as an unknown
+    # value, may run code of the program's: anything but a literal, `self`,
+    # a field read, a type, or a string without interpolation.
+    private def stirs_node?(e : Expr) : Bool
+      case e
+      when FloatLit, CharLit, SelfRef, FieldRead, TypeRef, EnumRef then false
+      when StrLit                                                  then e.parts.any?(Expr)
+      else                                                              true
+      end
+    end
+
+    # Whether `e` is evidently an integer or a `Bool` the prover knows, so
+    # that comparing it runs no code of the program's: a literal, a typed
+    # local or field, an array's size, checked arithmetic, or a comparison
+    # or logical operation of such.
+    private def plain?(e : Expr) : Bool
+      case e
+      when IntLit, BoolLit then true
+      when Paren           then plain?(e.expr)
+      when Ident           then @types.has_key?(e.name) || @vars[e.name]?.try { |term| !term.int } || false
+      when IVarRef         then @types.has_key?("@#{e.name}") || @vars["@#{e.name}"]?.try { |term| !term.int } || false
+      when Unary           then e.op == "!" ? plain?(e.operand) : !Smt.integer(e.checked).nil?
+      when Binary
+        case e.op
+        when "+", "-", "*", "/", "%"                      then !Smt.integer(e.checked).nil?
+        when "==", "!=", "<", "<=", ">", ">=", "&&", "||" then plain?(e.left) && plain?(e.right)
+        else                                                   false
+        end
+      when Call then !!(e.recv.try { |recv| array_value(recv) }) && e.name.in?("size", "empty?") && e.args.empty?
+      else           false
+      end
     end
 
     # The integer type an assignment shows its target has, if any.

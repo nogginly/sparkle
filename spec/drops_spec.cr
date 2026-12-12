@@ -64,12 +64,19 @@ describe "sparkle build --prove" do
           i : USize = 0
           while i < @items.size
             i += 1
+            Clock.tick
           end
           i
         end
 
         def ref items : Array(USize)
           @items
+        end
+      end
+
+      primitive Clock
+        def tick
+          None
         end
       end
       SPK
@@ -87,12 +94,19 @@ describe "sparkle build --prove" do
           i : USize = 0
           while i < @items.size
             i += 1
+            Clock.tick
           end
           i
         end
 
         def ref add(x : USize)
           @items << x
+        end
+      end
+
+      primitive Clock
+        def tick
+          None
         end
       end
       SPK
@@ -114,8 +128,15 @@ describe "sparkle build --prove" do
           i : USize = 0
           while i < @items.size
             i += 1
+            Clock.tick
           end
           i
+        end
+      end
+
+      primitive Clock
+        def tick
+          None
         end
       end
       SPK
@@ -131,6 +152,7 @@ describe "sparkle build --prove" do
           i : USize = 0
           while i < @items.size
             i += 1
+            Clock.tick
           end
           i
         end
@@ -148,6 +170,12 @@ describe "sparkle build --prove" do
           @held = xs
         end
       end
+
+      primitive Clock
+        def tick
+          None
+        end
+      end
       SPK
     said.should contain "dropped 0 of 1 arithmetic checks"
   end
@@ -159,6 +187,7 @@ describe "sparkle build --prove" do
           i : USize = 0
           while i < xs.size
             i += 1
+            Clock.tick
           end
           i
         end
@@ -167,6 +196,7 @@ describe "sparkle build --prove" do
           i : USize = 0
           while i < xs.size
             i += 1
+            Clock.tick
           end
           i
         end
@@ -175,12 +205,19 @@ describe "sparkle build --prove" do
           i : USize = 0
           while i < xs.size
             i += 1
+            Clock.tick
           end
           i
         end
       end
+
+      primitive Clock
+        def tick
+          None
+        end
+      end
       SPK
-    report.should contain "main.spk:21:7: overflow: proved"
+    report.should contain "main.spk:23:7: overflow: proved"
     said.should contain "dropped 2 of 3 arithmetic checks"
   end
 
@@ -460,5 +497,79 @@ describe "sparkle build --prove" do
       SPK
     code.should eq 0
     said.should contain "1 of 1 contract checks"
+  end
+
+  it "drops a check on a shared array's size when nothing runs before it" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive P
+        def last(xs : box Array(USize)) : USize
+          return 0 if xs.size == 0
+          xs.size - 1
+        end
+      end
+      SPK
+    report.should contain "main.spk:4:5: overflow: proved"
+    said.should contain "dropped 1 of 1 arithmetic checks"
+  end
+
+  it "keeps a check on a shared array's size when a call runs before it" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive P
+        def last(xs : box Array(USize)) : USize
+          return 0 if xs.size == 0
+          Clock.tick
+          xs.size - 1
+        end
+      end
+
+      primitive Clock
+        def tick
+          None
+        end
+      end
+      SPK
+    report.should contain "main.spk:5:5: overflow: proved"
+    said.should contain "dropped 0 of 1 arithmetic checks"
+  end
+
+  it "keeps a check in a loop whose later statement runs a call" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive P
+        def count(xs : box Array(USize)) : USize
+          i : USize = 0
+          while i < xs.size
+            i += 1
+            Clock.tick
+          end
+          i
+        end
+      end
+
+      primitive Clock
+        def tick
+          None
+        end
+      end
+      SPK
+    report.should contain "main.spk:5:7: overflow: proved"
+    said.should contain "dropped 0 of 1 arithmetic checks"
+  end
+
+  it "types the result of a call to a primitive's method by its return type" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive Mix
+        def hash(x : U8) : U8
+          x &* 7
+        end
+      end
+
+      primitive P
+        def bucket(x : U8) : U8
+          Mix.hash(x) % 10
+        end
+      end
+      SPK
+    report.should contain "main.spk:9:5: overflow: proved"
+    said.should contain "dropped 1 of 1 arithmetic checks"
   end
 end
