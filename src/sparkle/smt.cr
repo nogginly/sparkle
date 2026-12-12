@@ -83,9 +83,7 @@ module Sparkle
         io << "(set-option :timeout " << timeout_ms << ")\n"
         queries.each do |query|
           io << "(push)\n"
-          query.declarations.each { |decl| io << decl << '\n' }
-          query.facts.each { |fact| io << "(assert " << fact << ")\n" }
-          io << "(assert (not " << query.claim << "))\n"
+          problem(io, query)
           if minimize
             query.shown.each do |sym|
               io << "(minimize (ite (< " << sym << " 0) (- " << sym << ") " << sym << "))\n" if query.declarations.includes?("(declare-const #{sym} Int)")
@@ -117,6 +115,23 @@ module Sparkle
         else              Answer.new(:unknown)
         end
       end
+    end
+
+    # `query` as an SMT-LIB file of its own, for any solver: `unsat`
+    # means the claim holds.
+    def self.script(query : Query) : String
+      String.build do |io|
+        io << "(set-logic ALL)\n"
+        problem(io, query)
+        io << "(check-sat)\n"
+      end
+    end
+
+    # The declarations and facts of `query`, and the claim negated.
+    private def self.problem(io : IO, query : Query) : Nil
+      query.declarations.each { |decl| io << decl << '\n' }
+      query.facts.each { |fact| io << "(assert " << fact << ")\n" }
+      io << "(assert (not " << query.claim << "))\n"
     end
 
     # The lines of one `get-value` answer or error, which may span lines.

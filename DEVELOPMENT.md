@@ -9,7 +9,7 @@ How to build, test and change this shard. For how it works, see [DESIGN.md](DESI
    - or directly [install Crystal](https://crystal-lang.org/install/) from the website
 2. `make` and `curl`. On Linux, also `lld` (for example `apt-get install lld`): the Pony compiler's own objects in `libponyc-standalone.a` are LLVM bitcode, which GNU `ld` cannot read.
 3. The Pony compiler, `ponyc`. `make ponyc` fetches it; see below. It is needed to build Sparkle, not only to test it: `bin/sparkle` links its `libponyc-standalone.a`, and the shim compiles against the headers in the `vendor/ponyc` submodule.
-4. `z3`, only for `sparkle prove`, `--prove` and their specs (`apt-get install z3`, `brew install z3` or `pip install z3-solver`). Those specs are pending without it.
+4. `z3`, only for `sparkle prove`, `--prove` and their specs; `ssh-keygen` (OpenSSH), only for certificate signing and its specs (`apt-get install z3`, `brew install z3` or `pip install z3-solver`). Those specs are pending without it.
 5. Only to build `ponyc` from source: Clang, CMake 3.25 or later, Python 3, and the zlib and OpenSSL development headers.
 
 Sparkle has no runtime shard dependencies. Its one development dependency is the linter, `ameba`.
@@ -71,6 +71,7 @@ Command                          | Description
 `bin/sparkle run PATH [-- args]` | Compile, unoptimised, and run a `.spk` file or directory; `--release` optimises, and `--prove` drops the checks proved to hold, with `build` too
 `bin/sparkle caps PATH...`       | Count capability annotations per file
 `bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`
+`bin/sparkle verify-cert DIR`    | Re-check a certificate that `build --certificate DIR` wrote
 
 ### Install
 

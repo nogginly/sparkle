@@ -703,6 +703,8 @@ sparkle translate PATH              # print the lowered tree, in ponyc's AST not
 sparkle check PATH [--wrapping]     # type-check only, no code generation; list wrapping operations
 sparkle build PATH [-o DIR] [--release [--contracts=all]] [--prove]  # PATH is a .spk file or a directory (one Pony package)
 sparkle run PATH [--release [--contracts=all]] [--prove] [-- args]   # build, then run the binary
+sparkle build PATH --certificate DIR [--sign KEY]                  # as --prove, and record what it relied on
+sparkle verify-cert DIR [PATH] [--binary FILE] [--solver CMD] [--signers FILE]  # re-check a certificate
 sparkle caps PATH...                # capability statistics
 sparkle prove PATH                  # spike: prove that checks cannot fail (needs z3)
 ```
@@ -734,6 +736,45 @@ main.spk:12:20: wraps: .u8
 - **Two literals**, as in `1 + 2`, keep their check, since the plain operator would leave the literals' type to inference.
 - **The build says** `sparkle: dropped 1 of 1 checks (see .sparkle/bin/NAME.prove.txt)` on standard error, and writes `prove`'s report beside the binary. The count covers the root package's checks.
 - z3 is needed, and its absence is an error. Without `--prove` nothing changes, and z3 is not needed.
+
+`build --certificate DIR` implies `--prove`, and writes into `DIR` what the build relied on:
+
+```
+DIR/
+  manifest.json      tools, flags, hashes, and an entry per dropped check
+  report.txt         prove's report
+  queries/0001.smt2  one SMT-LIB query per obligation behind a dropped check
+  digest             sha256 of manifest.json
+  digest.sig         with --sign KEY: an SSH signature of digest
+```
+
+- **The manifest** has its keys sorted, and nothing that changes from one build to the next, so two builds on one machine write the same bytes. It holds the binary's name and hash; each dropped check's name, file, line, column, kinds, methods and queries; the flags; the report's hash; each source's path and hash; and the versions of `ponyc`, `sparkle` (its commit) and z3.
+- **A source's path** is relative to the package's directory, or `@library/prelude/array.spk` for one from the Sparkle library.
+- **A query** is a file any solver reads: `(set-logic ALL)`, the declarations and facts, the claim negated, `(check-sat)`. `unsat` means the check cannot fail. Where the drop relied on the proof without the facts about array sizes, that is the query written.
+- `DIR/queries/` is replaced; other files in `DIR` stay.
+- **`--sign KEY`** runs `ssh-keygen -Y sign -n sparkle-cert -f KEY DIR/digest`, so anyone with `ssh-keygen` can check it, as below. The digest names the whole certificate, so one signature covers it.
+
+`verify-cert DIR [PATH]` checks a certificate against the sources at `PATH` (default `.`), reading `@library/` paths from the library `build` would use. It prints a line per step and exits 1 if any fails:
+
+```
+manifest: ok, digest 495e3e20…
+sources: ok, 5 files
+queries: ok, 1 unsat by z3
+derived: ok, 1 query matches sparkle 87cc185
+proof: these sources carry the certificate's proof
+signature: ok, by builder@example
+binary: not checked (give --binary PATH)
+```
+
+1. **manifest**: the digest matches `manifest.json`, and the report and each query match their hashes.
+2. **sources**: each source matches its hash, and every `.spk` in `PATH` is listed. A changed comment fails.
+3. **queries**: the solver answers `unsat` to each, run as `CMD FILE` (default `z3`), reading its first line.
+4. **derived**: this `sparkle` proves the sources again, with z3, and finds each listed check droppable with the same queries. This ties the queries to the sources: a query that is unsat but not the sources' own, such as `(assert false)`, fails here. It runs only when the manifest names this `sparkle`'s commit, as the queries' text depends on the prover; otherwise it says `not checked` and does not fail.
+5. **proof**: `these sources carry the certificate's proof` when steps 1 to 4 pass; `the queries are unsat and the sources match; not derived` when step 4 did not run; else `not shown`.
+6. **signature**, with `--signers FILE`, an SSH allowed-signers file (`builder@example ssh-ed25519 AAAA…`): `digest.sig` is a signature of `digest` in the namespace `sparkle-cert` by someone in it, and the line names them. Without `--signers` a signature is reported but not checked. `--signers` with no signature fails.
+7. **binary**, with `--binary FILE`: its hash matches. This is reported apart from the proof, as a rebuild elsewhere is not expected to give the same bytes.
+
+Without `sparkle`, steps 1, 3 and 6 can be done with `sha256sum`, a solver and `ssh-keygen -Y verify -f FILE -I builder@example -n sparkle-cert -s digest.sig < digest`.
 
 ## 7. Not in step 1
 

@@ -31,6 +31,8 @@ Hello, world!
 | `-D NAME` | A build flag for ponyc. Overrides the OpenSSL flag Sparkle detects for `net`, as `-D openssl_3.0.x` or `-D libressl` |
 | `--release` (with `build` or `run`) | Optimise the code, and check only `expects` contracts; builds take about twice as long |
 | `--prove` (with `build` or `run`) | Leave out the overflow and conversion checks `sparkle prove` shows cannot fail; needs `z3`. Prints `dropped N of M checks` |
+| `sparkle build PATH --certificate DIR` | As `--prove`, and write what it relied on: hashes, and a query per dropped check; `--sign KEY` signs it with an SSH key |
+| `sparkle verify-cert DIR [PATH]` | Re-check a certificate against the sources at `PATH`, deriving the proof again; `--binary FILE` checks the binary, `--signers FILE` the signature, `--solver CMD` uses another solver |
 | `sparkle translate PATH` | Print the Pony syntax tree it compiles, to see how code was read |
 
 Errors are reported at `.spk` lines with types in Sparkle syntax. Fix the first error first. `check` is the fast way to see them; `run` also generates code.

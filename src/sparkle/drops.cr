@@ -20,13 +20,28 @@ module Sparkle
     # inliner's, which need not number copies as the prover's did.
     property origins = {} of {String, Int32, Int32} => Inliner::Origin
 
-    def initialize(@names : Set(String), @files : Set(String))
+    # The names of the checks left out, as `drop?` met them.
+    getter used = Set(String).new
+
+    # `names` maps each droppable name to the obligations behind it, each
+    # with the query whose proof the drop relies on.
+    def initialize(@names : Hash(String, Array(Relied)), @files : Set(String))
     end
 
-    # The droppable names among `results`, whose positions `origins` maps
-    # back through the inliner. Asks z3 again for each proof that mentions
-    # an array's size; raises `Smt::Failure` when z3 cannot be run.
-    def self.find(results : Array(Prover::Result), origins : Hash({String, Int32, Int32}, Inliner::Origin)) : Set(String)
+    # An obligation, and the query whose `unsat` a drop relies on: its own,
+    # or the one without the facts about array sizes.
+    record Relied, obligation : Prover::Obligation, query : Smt::Query
+
+    # What a drop of `name` relies on.
+    def relied(name : String) : Array(Relied)
+      @names[name]
+    end
+
+    # The droppable names among `results`, with what each relies on;
+    # `origins` maps positions back through the inliner. Asks z3 again for
+    # each proof that mentions an array's size; raises `Smt::Failure` when
+    # z3 cannot be run.
+    def self.find(results : Array(Prover::Result), origins : Hash({String, Int32, Int32}, Inliner::Origin)) : Hash(String, Array(Relied))
       unfinished = results.select { |result| result.verdict == :not_covered }.map(&.obligation.method).to_set
       groups = results.reject(&.obligation.op.empty?).group_by do |result|
         o = result.obligation
@@ -36,12 +51,15 @@ module Sparkle
         name && group.all? { |result| result.verdict == :proved && result.assuming.empty? && !unfinished.includes?(result.obligation.method) }
       end
       sized = [] of {String, Smt::Query}
-      names = Set(String).new
+      names = {} of String => Array(Relied)
       candidates.each do |name, group|
         next unless name
         checks = group.map { |result| unsized(result.obligation) }
         next unless checks.all?(&.[0])
-        names << name
+        names[name] = group.zip(checks).map do |result, (_, bare)|
+          o = result.obligation
+          Relied.new(o, bare || o.query || raise "a proved obligation has a query")
+        end
         checks.each { |_, query| sized << {name, query} if query }
       end
       answers = Smt.answer(sized.map(&.[1]))
@@ -87,7 +105,8 @@ module Sparkle
     # two literals. Counts the check when `file` is in the root package.
     def drop?(file : String, e : Node, op : String, possible : Bool = true) : Bool
       name = Drops.key(file, e.line, e.col, Drops.op(e, op), @origins)
-      drop = possible && !name.nil? && @names.includes?(name)
+      drop = possible && !name.nil? && @names.has_key?(name)
+      @used << name if drop && name
       if @files.includes?(file)
         @checks += 1
         @dropped += 1 if drop

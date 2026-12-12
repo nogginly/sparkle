@@ -1,6 +1,6 @@
 # Dropping proved checks
 
-A design for `sparkle build --prove`: a build that leaves out the run-time checks `sparkle prove` has shown cannot fail, and can write a certificate that says what was left out and why. Phase 1, `--prove`, is built; the certificate is not. The decisions at the end are settled.
+A design for `sparkle build --prove`: a build that leaves out the run-time checks `sparkle prove` has shown cannot fail, and can write a certificate that says what was left out and why. Phases 1 and 2, `--prove` and the certificate, are built; the spec's *CLI* section has their rules. The decisions at the end are settled.
 
 ## What it does
 
@@ -103,25 +103,30 @@ DIR/
 }
 ```
 
-The `digest` file is the sha256 of `manifest.json`, which in turn holds the hashes of everything else: one value names the whole build. Signing that value, so that it says who built it, is left out; a signature can be added around the digest later without changing the format.
+The `digest` file is the sha256 of `manifest.json`, which in turn holds the hashes of everything else: one value names the whole build. `--sign KEY` signs that value with an SSH key, as `digest.sig`, so that it says who built it; `ssh-keygen` checks it, and GitHub publishes each user's public keys at `github.com/USER.keys`.
 
 ### Checking one
 
-`sparkle verify-cert DIR [--binary PATH] [--solver cvc5]`:
+`sparkle verify-cert DIR [PATH] [--binary FILE] [--solver cvc5] [--signers FILE]`, with the sources at `PATH`:
 
 1. Recompute the digest from `manifest.json`, and each hash in it from the files.
-2. Hash the sources in the current directory, and compare.
+2. Hash the sources at `PATH` (default `.`), and compare; a `.spk` there that the manifest does not list also fails.
 3. Run every query on the solver and require `unsat`.
-4. With `--binary`, hash the binary and compare.
+4. Derive the proof again: prove the sources with this `sparkle` and require each listed check, with the same queries. Only when the manifest names this `sparkle`'s commit.
+5. With `--signers`, check the signature of the digest and name the signer.
+6. With `--binary`, hash the binary and compare.
 
-It reports each step, and exits 1 on any mismatch. Step 3 is the one that does not trust the builder's z3.
+It reports each step, and exits 1 on any mismatch. Step 3 is the one that does not trust the builder's z3; step 4 the one that does not trust the builder's `sparkle`. Without step 4, an unsat query that is not the sources' own, such as `(assert false)` with its hashes made to match, would pass, since nothing else ties the queries to the sources.
 
-Steps 1 to 3 and step 4 answer different questions, so they are reported apart:
+The steps answer different questions, so they are reported apart:
 
 | Steps | Question | When they pass |
 |---|---|---|
-| 1 to 3 | Do these sources carry this proof? | The checks the certificate lists can be dropped from these sources |
-| 4 | Is this the binary that was certified? | The binary is the one built with them dropped |
+| 1 to 4 | Do these sources carry this proof? | The checks the certificate lists can be dropped from these sources |
+| 5 | Who vouches for it? | Someone in the signers file signed this digest |
+| 6 | Is this the binary that was certified? | The binary is the one built with them dropped |
+
+Signing and deriving complement each other. A signature says who to hold to account, not that the proof is right; deriving shows the proof but needs `sparkle`. So a CI job can build with `--certificate`, run `verify-cert` with deriving, and sign: a consumer then checks the signature and hashes with `ssh-keygen` and `sha256sum`, and the queries with any solver, trusting CI's run of `sparkle` but not whoever built the binary.
 
 A binary is not expected to match after a rebuild elsewhere. Two builds on one machine with the same tools give the same bytes, with or without `--release`, but a different `ponyc`, LLVM or system library changes them. So a mismatch at step 4 says only that this binary is not the certified one: use the certified binary, or build again with `--certificate` and keep the new certificate with the new binary.
 
@@ -134,7 +139,7 @@ A binary is not expected to match after a rebuild elsewhere. Two builds on one m
 ## Phases
 
 1. **`--prove`** on `build` and `run`, dropping arithmetic and conversion checks under the rules above, with the summary line and the report. Built.
-2. **`--certificate DIR`** and `sparkle verify-cert`.
+2. **`--certificate DIR`** and `sparkle verify-cert`. Built, with a manifest that names a check as `--prove` does, and lists its kinds and methods; with deriving, and SSH signing (`--sign KEY`, `--signers FILE`).
 3. **Contract clauses**: a proved `guarantees`, `maintains` after a method, or a loop's or block's `maintains`. `expects` stays, as a caller outside the program can break it; a private method's `expects` could go when every call is proved.
 4. **Aliasing**: let checks that read sizes go, once the prover models which fields may share an array. Pony's capabilities help: an `iso` field shares with nothing.
 

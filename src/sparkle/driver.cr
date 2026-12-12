@@ -10,6 +10,7 @@ require "./ponyc/compiler"
 require "./ponyc/session"
 require "./openssl"
 require "./prover"
+require "./certificate"
 
 module Sparkle
   module Driver
@@ -228,7 +229,8 @@ module Sparkle
 
     # What `prove` found: its results, its report, the inliner's origins
     # for the positions it names, and the root package's files.
-    private record Proof, results : Array(Prover::Result), text : String, origins : Hash({String, Int32, Int32}, Inliner::Origin), files : Set(String)
+    # `all` lists every source file.
+    private record Proof, results : Array(Prover::Result), text : String, origins : Hash({String, Int32, Int32}, Inliner::Origin), files : Set(String), all : Array(String)
 
     # Runs the prover on the package at `path`; nil, with the reason on
     # `err`, when the program does not compile or z3 cannot be run.
@@ -256,7 +258,7 @@ module Sparkle
         end.types
         root = project.units.last.files
         results = Prover.new(project.files, project.programs, root, types).collect.results
-        Proof.new(results, ProofReport.text(results, wrapping), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set)
+        Proof.new(results, ProofReport.text(results, wrapping), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set, project.files)
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)
         nil
@@ -453,10 +455,13 @@ module Sparkle
     # With `prove`, the arithmetic and conversion checks `prove` shows
     # cannot fail are left out (see `Drops`); the build says how many on
     # `err` and writes the report beside the binary, as `NAME.prove.txt`.
+    # A `certificate` directory implies `prove`, and receives what the
+    # build relied on (see `Certificate`); `sign` names an SSH private key
+    # to sign it with.
     # Returns the exit code and the binary's path, which lands in `out_dir`.
-    def self.build(path : String, out_dir : String?, err : IO = STDERR, release : Bool = false, all_contracts : Bool = false, prove : Bool = false) : {Int32, String?}
+    def self.build(path : String, out_dir : String?, err : IO = STDERR, release : Bool = false, all_contracts : Bool = false, prove : Bool = false, certificate : String? = nil, sign : String? = nil) : {Int32, String?}
       drops = nil
-      if prove
+      if prove || certificate
         proof = proof(path, err) || return {1, nil}
         begin
           drops = Drops.new(Drops.find(proof.results, proof.origins), proof.files)
@@ -471,8 +476,52 @@ module Sparkle
         report = "#{binary}.prove.txt"
         File.write(report, proof.text)
         err.puts "sparkle: dropped #{drops.dropped} of #{drops.checks} checks (see #{report})"
+        if certificate
+          flags = ["--prove"]
+          flags << "--release" if release
+          flags << "--contracts=all" if all_contracts
+          flags.concat(Ponyc.defines.map { |name| "-D #{name}" })
+          package = File.directory?(path) ? path : File.dirname(path)
+          build = Certificate::Build.new(project.files, package, find_library, binary, flags, tools)
+          Certificate.write(certificate, build, drops, proof.text)
+          if sign && (problem = Certificate.sign(certificate, sign))
+            err.puts "sparkle: #{problem}"
+            return {1, binary}
+          end
+          err.puts "sparkle: certificate in #{certificate}#{sign ? ", signed" : ""}"
+        end
       end
       {code, binary}
+    end
+
+    # The versions of the tools a build used: `sparkle`'s commit, ponyc's
+    # and z3's.
+    private def self.tools : Hash(String, String)
+      version = ->(command : String?) do
+        return "unknown" unless command
+        output = IO::Memory.new
+        Process.run(command, ["--version"], output: output, error: Process::Redirect::Close)
+        output.to_s[/\d+\.\d+\.\d+[^\s\[]*/]? || "unknown"
+    rescue File::NotFoundError | IO::Error
+      "unknown"
+      end
+      {"ponyc" => version.call(find_ponyc), "sparkle" => Certificate::SPARKLE, "z3" => version.call("z3")}
+    end
+
+    # Checks the certificate in `dir` against the sources of the package
+    # at `path` (see `Certificate.verify`), deriving the proof again with
+    # this `sparkle`. Returns the exit code.
+    def self.verify_cert(dir : String, path : String = ".", binary : String? = nil, solver : String = "z3", output : IO = STDOUT, signers : String? = nil) : Int32
+      package = File.directory?(path) ? path : File.dirname(path)
+      library = find_library
+      derive = -> do
+        err = IO::Memory.new
+        proof = proof(package, err) || return err.to_s.lines.first?.try(&.sub(/^sparkle: /, "")) || "the sources do not compile"
+        Certificate.derived(Drops.find(proof.results, proof.origins), proof.all, package, library)
+    rescue e : Smt::Failure
+      e.message || "z3 failed"
+      end
+      Certificate.verify(dir, package, library, binary, solver, output, signers, derive)
     end
   end
 end
