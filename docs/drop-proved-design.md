@@ -49,7 +49,7 @@ flowchart LR
 5. **When a check is droppable.** All of these hold:
    - every obligation for it is **proved** outright: not a counterexample, unknown, not covered, or "proved, assuming";
    - the method it is in was walked to the end, with no "not covered; the rest of M is not checked";
-   - the proof does not read an array's size. The prover assumes at entry that two fields hold different arrays; if they alias, a size it believes unchanged may have changed. Until aliasing is modelled, these stay. The test: z3 is asked again with every fact that mentions a size symbol left out (a size the prover read from an input array, or one it forgot), and the claim must not mention one. Two literals, as in `1 + 2`, also keep their check, as the plain operator would leave their type to inference.
+   - the proof does not read the size of a shared array. The prover assumes at entry that two fields hold different arrays; if they alias, a size it believes unchanged may have changed. An array no other reference can change is unshared: one that is `iso`, `trn` or `val`, or a `ref` field that never leaves its object (phase 4). The test: z3 is asked again with every fact that mentions a shared array's size symbol left out (a size the prover read from an input array, or one it forgot), and the claim must not mention one. Two literals, as in `1 + 2`, also keep their check, as the plain operator would leave their type to inference.
 6. **Matching a proof to a check.** `prove` reads the program with its contracts as clauses, and `build` with them lowered, so the two are separate loads and a check is matched by name, not by node. A name is the operation and its node's kind (`Binary +`, `Unary neg`, `Call to_u8`), the file and position, and, for a node a yielding method's copy holds, the position it was copied from and the call it was copied into; the inliner numbers its copies, and the two loads need not number them alike. Several checks can share a name: `a + b + c` puts both `+` at the column where the expression starts. So a name is droppable only when **every** obligation with that name is proved, and then every check with that name is dropped. That is sound however the checks pair up.
 7. **The build reports it**: `sparkle: dropped 12 of 31 checks (see .sparkle/bin/nqueens.prove.txt)`, with the full `prove` report written beside the binary.
 
@@ -141,7 +141,20 @@ A binary is not expected to match after a rebuild elsewhere. Two builds on one m
 1. **`--prove`** on `build` and `run`, dropping arithmetic and conversion checks under the rules above, with the summary line and the report. Built.
 2. **`--certificate DIR`** and `sparkle verify-cert`. Built, with a manifest that names a check as `--prove` does, and lists its kinds and methods; with deriving, and SSH signing (`--sign KEY`, `--signers FILE`).
 3. **Contract clauses**: a proved `guarantees`, `maintains` after a method, or a loop's or block's `maintains`. `expects` stays, as a caller outside the program can break it; a private method's `expects` could go when every call is proved. Built. The contracts pass, which runs as the sources are read, leaves out a clause whose name is droppable; a clause in a yielding method is named where it is written, so every copy goes or none. A proof "assuming" another method's promise is not used, though that promise's check stays: the prover counts a yielding method among those that keep a type's `maintains`, and the contracts pass does not check it after one.
-4. **Aliasing**: let checks that read sizes go, once the prover models which fields may share an array. Pony's capabilities help: an `iso` field shares with nothing.
+4. **Aliasing**: let checks that read sizes go, when the array is unshared. Built. Capabilities settle most: an `iso` or `trn` array has no other writable reference, and a `val` one cannot change. A `ref` field is unshared when every use, in every method of its type, is the receiver of a call, an index or `<<`, or an assignment of a new array; the local a yielding method's copy binds its receiver to counts as the field, so its uses must be the same. The size the prover gives an array after a call that may change it is shared unless the array is unshared, as is the size after a call that may change the object.
+
+   ```mermaid
+   flowchart TD
+     A[array read by a proof] --> B{{"iso, trn or val?"}}
+     B -- yes --> U[unshared: size may be relied on]
+     B -- no --> C{{"ref field?"}}
+     C -- no --> S[shared: proof must stand without its size]
+     C -- yes --> D{{"every use a call, index, << or new array?"}}
+     D -- yes --> U
+     D -- no --> S
+     style U stroke:#2a2,stroke-width:3px
+     style S stroke:#c22,stroke-width:3px
+   ```
 
 Separately, and needing no solver: a block's start-of-run check repeats the previous run's end-of-run check with nothing in between, so only the first run's is needed.
 
