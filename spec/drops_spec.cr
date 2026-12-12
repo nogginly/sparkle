@@ -187,6 +187,28 @@ describe "sparkle build --prove" do
   it "keeps the checks of a method the prover did not walk to the end" do
     code, said, _, report = build_proved(<<-SPK)
       class C
+        def f(n : U8) : U8
+          begin
+            n
+          ensure
+            n
+          end
+          if n < 10
+            n + 1
+          else
+            n
+          end
+        end
+      end
+      SPK
+    code.should eq 0
+    report.should contain "the rest of C.f is not checked"
+    said.should contain "dropped 0 of 1 arithmetic checks"
+  end
+
+  it "keeps only the check the prover cannot model when it walks on past it" do
+    code, said, _, report = build_proved(<<-SPK)
+      class C
         def f(x : Float64, n : U8) : U8
           y = x.to_u8
           if n < 10
@@ -198,8 +220,8 @@ describe "sparkle build --prove" do
       end
       SPK
     code.should eq 0
-    report.should contain "not covered"
-    said.should contain "dropped 0 of 2 arithmetic checks"
+    report.should contain "not covered: a conversion from a float"
+    said.should contain "dropped 1 of 2 arithmetic checks"
   end
 
   it "drops a proved check in a yielding method's copy" do
