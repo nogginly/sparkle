@@ -172,4 +172,19 @@ end
 
 A getter returning `@items`, `xs = @items`, or `@items = items` from a parameter shares the array, and the check stays.
 
+A field that only constructors assign keeps its value through calls, so a bound stated once holds everywhere:
+
+```crystal
+class Grid
+  maintains @width >= 1 && @width <= 4_294_967_295   # r × width + c fits a USize
+
+  @width : USize
+
+  def self.new(width : USize)
+    expects width >= 1 && width <= 4_294_967_295
+    @width = width
+  end
+end
+```
+
 Clauses on a method that yields, an abstract method or a `tag` method are not supported yet. See [limits](limits.md).

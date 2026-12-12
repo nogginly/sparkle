@@ -325,6 +325,82 @@ describe "sparkle build --prove" do
     binary.should_not contain "maintains i <= n"
   end
 
+  it "keeps a field only constructors assign through a call that may change the object" do
+    _, said, _, report = build_proved(<<-SPK)
+      class C
+        @n : USize
+
+        def self.new(n : USize)
+          @n = n
+        end
+
+        def grow(other : Other) : USize
+          expects @n <= 100
+          other.poke
+          @n + 1
+        end
+      end
+
+      class Other
+        def poke
+        end
+      end
+      SPK
+    report.should contain "main.spk:11:5: overflow: proved"
+    said.should contain "dropped 1 of 1 arithmetic checks"
+  end
+
+  it "forgets a field another method assigns" do
+    _, said, _, _ = build_proved(<<-SPK)
+      class C
+        @n : USize
+
+        def self.new(n : USize)
+          @n = n
+        end
+
+        def grow(other : Other) : USize
+          expects @n <= 100
+          other.poke
+          @n + 1
+        end
+
+        def ref reset
+          @n = 0
+        end
+      end
+
+      class Other
+        def poke
+        end
+      end
+      SPK
+    said.should contain "dropped 0 of 1 arithmetic checks"
+  end
+
+  it "drops a check beside a callee's expects that the prover cannot model" do
+    _, said, _, report = build_proved(<<-SPK)
+      class C
+        def add(other : Other, x : U8) : U8
+          expects x < 10
+          other.take(3)
+          x + 1
+        end
+      end
+
+      class Other
+        @limit : USize = 10
+
+        def take(v : USize)
+          expects v <= @limit
+        end
+      end
+      SPK
+    report.should contain "not covered: expects v <= @limit of Other.take"
+    report.should contain "main.spk:5:5: overflow: proved"
+    said.should contain "dropped 1 of 1 arithmetic checks"
+  end
+
   it "keeps a clause whose proof reads the size of an array another reference may change" do
     code, said, _, report = build_proved(<<-SPK, "C.new.add(1)")
       class C

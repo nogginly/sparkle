@@ -21,7 +21,7 @@ module Sparkle
     # an operation, `op` names it as `Drops.op` does, `path` and `at` give
     # the file and the node's own position, and `sizes` lists the symbols
     # that stand for an array's size (see `Drops`).
-    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false
 
     # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
     # or `:not_covered`, with the inputs' values for a counterexample.
@@ -80,6 +80,7 @@ module Sparkle
     @sizes = [] of String
     @trusted = Set(String).new
     @unshared = {} of String => Set(String)
+    @fixed = {} of String => Set(String)
 
     # A loop being walked: its clauses, how the report names it, and the
     # state at each `break` in it.
@@ -180,7 +181,7 @@ module Sparkle
       rescue PathEnd
       rescue e : Uncovered
         @promising = true
-        uncovered(e.node, "#{e.message}; the rest of #{label} is not checked")
+        uncovered(e.node, "#{e.message}; the rest of #{label} is not checked", stops: true)
       ensure
         @promising = false
       end
@@ -299,7 +300,7 @@ module Sparkle
       term = bool(clause_term(clause.cond))
       obligation(clause, what, term, op)
     rescue Untranslatable
-      uncovered(clause, "#{what}: it uses something the prover cannot model")
+      uncovered(clause, "#{what}: it uses something the prover cannot model", op)
     ensure
       @vars = saved if saved
     end
@@ -321,9 +322,11 @@ module Sparkle
       @facts << claim
     end
 
-    private def uncovered(at : Node, reason : String) : Nil
+    # An obligation the prover cannot decide, for the check `op` names, if
+    # any; `stops` when the walk of the method ends there.
+    private def uncovered(at : Node, reason : String, op : String = "", stops : Bool = false) : Nil
       col, inlined = column(at)
-      @obligations << Obligation.new(@file, at.line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"), method: @label, promise: @promising, node: at.object_id)
+      @obligations << Obligation.new(@file, at.line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"), method: @label, promise: @promising, node: at.object_id, op: op, path: @path, at: {at.line, at.col}, stops: stops)
     end
 
     # `@f += 1`, or another literal: a counter, whose overflow is reported
@@ -745,7 +748,7 @@ module Sparkle
     # `<<`, or assigned a new array.
     private def unshared(decl : TypeDecl) : Set(String)
       @unshared[decl.name] ||= begin
-        decls = @programs.flat_map(&.items).compact_map { |item| item.as?(TypeDecl) }.select { |item| item.name == decl.name }
+        decls = declarations(decl)
         fields = decls.flat_map(&.fields).select { |field| array?(field.type) }
         fields.select { |field| unshared_cap?(field.type) || kept?(field, decls) }.map(&.name).to_set
       end
@@ -802,6 +805,46 @@ module Sparkle
         @aliases << target.name
         @safe << value.object_id << target.object_id
       end
+    end
+
+    # Every declaration of `decl`'s type, the first and each reopening.
+    private def declarations(decl : TypeDecl) : Array(TypeDecl)
+      @programs.flat_map(&.items).compact_map { |item| item.as?(TypeDecl) }.select { |item| item.name == decl.name }
+    end
+
+    # The fields of `decl` that only its constructors assign, which keep
+    # their value once the object is made: no other method of the type
+    # assigns them, and no code anywhere assigns them as `x.@name`.
+    private def fixed(decl : TypeDecl) : Set(String)
+      @fixed[decl.name] ||= begin
+        written = Set(String).new
+        @programs.each do |program|
+          program.items.each do |item|
+            next unless item.is_a?(TypeDecl)
+            own = item.name == decl.name
+            item.methods.each do |method|
+              next if own && method.self_recv
+              (method.body || next).each { |stmt| Walk.find(stmt) { |e| assigned_fields(e, own, written) } }
+            end
+          end
+        end
+        declarations(decl).flat_map(&.fields).map(&.name).reject { |name| written.includes?(name) }.to_set
+      end
+    end
+
+    # Adds to `written` the fields an assignment `e` writes: `x.@name`
+    # anywhere, and `@name` when `own`, in a method of the type. False, so
+    # that a walk goes on.
+    private def assigned_fields(e : Expr, own : Bool, written : Set(String)) : Bool
+      target = case e
+               when Assign   then e.target
+               when OpAssign then e.target
+               end
+      case target
+      when FieldRead then written << target.name.lchop('@')
+      when IVarRef   then written << target.name if own
+      end
+      false
     end
 
     # Whether `x.@name` appears anywhere, reading a field from outside.
@@ -944,7 +987,7 @@ module Sparkle
       target = Rules::CONVERSIONS[e.name]
       return fresh("value") unless Smt::RANGES.has_key?(target)
       unless Smt.integer(from)
-        uncovered(e, "a conversion from a float")
+        uncovered(e, "a conversion from a float", Drops.op(e, e.name))
         return fresh("value", target)
       end
       obligation(e, "overflow", Smt.in_range(int(v), target), Drops.op(e, e.name))
@@ -966,10 +1009,12 @@ module Sparkle
     end
 
     # Forgets what is known about the fields, keeping their bounds.
+    # A field only constructors assign keeps its value.
     private def havoc : Nil
+      kept = @decl.try { |decl| fixed(decl) } || Set(String).new
       @vars.keys.select { |name| name.starts_with?('@') || name.starts_with?('#') }.each do |name|
         old = @vars[name]
-        next if old.array
+        next if old.array || kept.includes?(name.lchop('@'))
         next resize(name) if name.starts_with?('#')
         @vars[name] = fresh(name, @types[name]?, old.int ? nil : NamedType.new(0, 0, "Bool"))
       end
@@ -1239,7 +1284,7 @@ module Sparkle
         begin
           obligation(clause, what, "(=> #{ran} #{bool(clause_term(clause.cond))})", Drops::MAINTAINS)
         rescue Untranslatable
-          uncovered(clause, "#{what}: it uses something the prover cannot model")
+          uncovered(clause, "#{what}: it uses something the prover cannot model", Drops::MAINTAINS)
         end
       end
     end

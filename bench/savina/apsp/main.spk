@@ -2,11 +2,15 @@
 # distance matrix is split into B × B blocks, one actor each. At step k the
 # blocks holding row k send it down their column of blocks, and those
 # holding column k send it along their row; a block updates once it has
-# both, then moves to step k + 1.
+# both, then moves to step k + 1. A side of at most 2^32 - 1 keeps every
+# index into a block, row × side + column, within a USize.
 
 require "random"
 
 actor Block
+  maintains @size >= 1 && @size <= 4_294_967_295 && @per_side <= 4_294_967_295
+  maintains @bi <= 4_294_967_295 && @bj <= 4_294_967_295
+
   @bi : USize
   @bj : USize
   @size : USize
@@ -20,6 +24,7 @@ actor Block
   @cols : Hash(USize, val Array(Int64)) = {} of USize => val Array(Int64)
 
   def self.new(bi : USize, bj : USize, size : USize, nodes : USize, d : iso Array(Int64), master : Master)
+    expects size >= 1 && size <= 4_294_967_295 && bi <= 4_294_967_295 && bj <= 4_294_967_295
     @bi = bi
     @bj = bj
     @size = size
@@ -29,6 +34,7 @@ actor Block
   end
 
   on start(blocks : val Array(Block), per_side : USize)
+    expects per_side <= 4_294_967_295
     @blocks = blocks
     @per_side = per_side
     share
@@ -66,6 +72,7 @@ actor Block
 
   def ref advance
     while @k < @nodes
+      maintains @per_side <= 4_294_967_295
       row = @rows[@k]? || return
       col = @cols[@k]? || return
       @rows.delete(@k)
@@ -89,6 +96,7 @@ actor Block
   end
 
   def at(x : USize, y : USize) : Block
+    expects x <= 4_294_967_295 && y <= 4_294_967_295
     @blocks[x * @per_side + y]? || self
   end
 end

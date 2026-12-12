@@ -2,14 +2,19 @@
 # with blocked cells. Each wave, the master splits the frontier among W
 # workers, nearest to the goal first; the workers return the open
 # neighbours, and the master keeps those not yet visited as the next wave.
+# A side of at most 2^32 - 1 keeps every cell number, row × side + column,
+# within a USize.
 
 require "random"
 
 actor Worker
+  maintains @side >= 1 && @side <= 4_294_967_295
+
   @grid : val Array(Bool)
   @side : USize
 
   def self.new(grid : val Array(Bool), side : USize)
+    expects side >= 1 && side <= 4_294_967_295
     @grid = grid
     @side = side
   end
@@ -35,6 +40,8 @@ actor Worker
 end
 
 actor Master
+  maintains @side >= 1 && @side <= 4_294_967_295
+
   @env : Env
   @side : USize
   @goal : USize
@@ -46,6 +53,7 @@ actor Master
   @seen : USize = 1
 
   def self.new(env : Env, grid : val Array(Bool), side : USize, workers : USize)
+    expects side >= 1 && side <= 4_294_967_295
     @env = env
     @side = side
     @goal = side * side - 1
@@ -103,6 +111,7 @@ actor Master
   end
 
   def distance(cell : USize) : USize
+    expects cell / @side < @side
     (@side - 1 - cell / @side) + (@side - 1 - cell % @side)
   end
 end
