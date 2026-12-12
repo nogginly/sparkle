@@ -153,9 +153,9 @@
         (fun:scope
           x
           (id absurd)
-          (typeparams (typeparam (id T) x x))
+          (typeparams (typeparam (id _SpkT) x x))
           x
-          (nominal x (id T) x x x)
+          (nominal x (id _SpkT) x x x)
           x
           x
           (seq
@@ -168,7 +168,7 @@
             (call
               (qualify
                 (. (reference (id _SpkContract)) (id absurd))
-                (typeargs (nominal x (id T) x x x))
+                (typeargs (nominal x (id _SpkT) x x x))
               )
               x
               x
@@ -182,11 +182,11 @@
           (id add)
           (typeparams
             (typeparam
-              (id T)
+              (id _SpkT)
               (nominal
                 x
                 (id Integer)
-                (typeargs (nominal x (id T) x x x))
+                (typeargs (nominal x (id _SpkT) x x x))
                 val
                 x
               )
@@ -194,11 +194,11 @@
             )
           )
           (params
-            (param (id a) (nominal x (id T) x x x) x)
-            (param (id b) (nominal x (id T) x x x) x)
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id b) (nominal x (id _SpkT) x x x) x)
             (param (id at) (nominal x (id String) x x x) x)
           )
-          (nominal x (id T) x x x)
+          (nominal x (id _SpkT) x x x)
           x
           x
           (seq
@@ -234,11 +234,11 @@
           (id sub)
           (typeparams
             (typeparam
-              (id T)
+              (id _SpkT)
               (nominal
                 x
                 (id Integer)
-                (typeargs (nominal x (id T) x x x))
+                (typeargs (nominal x (id _SpkT) x x x))
                 val
                 x
               )
@@ -246,11 +246,11 @@
             )
           )
           (params
-            (param (id a) (nominal x (id T) x x x) x)
-            (param (id b) (nominal x (id T) x x x) x)
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id b) (nominal x (id _SpkT) x x x) x)
             (param (id at) (nominal x (id String) x x x) x)
           )
-          (nominal x (id T) x x x)
+          (nominal x (id _SpkT) x x x)
           x
           x
           (seq
@@ -286,11 +286,11 @@
           (id mul)
           (typeparams
             (typeparam
-              (id T)
+              (id _SpkT)
               (nominal
                 x
                 (id Integer)
-                (typeargs (nominal x (id T) x x x))
+                (typeargs (nominal x (id _SpkT) x x x))
                 val
                 x
               )
@@ -298,11 +298,11 @@
             )
           )
           (params
-            (param (id a) (nominal x (id T) x x x) x)
-            (param (id b) (nominal x (id T) x x x) x)
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id b) (nominal x (id _SpkT) x x x) x)
             (param (id at) (nominal x (id String) x x x) x)
           )
-          (nominal x (id T) x x x)
+          (nominal x (id _SpkT) x x x)
           x
           x
           (seq
@@ -338,11 +338,11 @@
           (id div)
           (typeparams
             (typeparam
-              (id T)
+              (id _SpkT)
               (nominal
                 x
                 (id Integer)
-                (typeargs (nominal x (id T) x x x))
+                (typeargs (nominal x (id _SpkT) x x x))
                 val
                 x
               )
@@ -350,11 +350,11 @@
             )
           )
           (params
-            (param (id a) (nominal x (id T) x x x) x)
-            (param (id b) (nominal x (id T) x x x) x)
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id b) (nominal x (id _SpkT) x x x) x)
             (param (id at) (nominal x (id String) x x x) x)
           )
-          (nominal x (id T) x x x)
+          (nominal x (id _SpkT) x x x)
           x
           x
           (seq
@@ -410,11 +410,11 @@
           (id rem)
           (typeparams
             (typeparam
-              (id T)
+              (id _SpkT)
               (nominal
                 x
                 (id Integer)
-                (typeargs (nominal x (id T) x x x))
+                (typeargs (nominal x (id _SpkT) x x x))
                 val
                 x
               )
@@ -422,11 +422,11 @@
             )
           )
           (params
-            (param (id a) (nominal x (id T) x x x) x)
-            (param (id b) (nominal x (id T) x x x) x)
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id b) (nominal x (id _SpkT) x x x) x)
             (param (id at) (nominal x (id String) x x x) x)
           )
-          (nominal x (id T) x x x)
+          (nominal x (id _SpkT) x x x)
           x
           x
           (seq
@@ -482,11 +482,11 @@
           (id neg)
           (typeparams
             (typeparam
-              (id T)
+              (id _SpkT)
               (nominal
                 x
                 (id Integer)
-                (typeargs (nominal x (id T) x x x))
+                (typeargs (nominal x (id _SpkT) x x x))
                 val
                 x
               )
@@ -494,10 +494,10 @@
             )
           )
           (params
-            (param (id a) (nominal x (id T) x x x) x)
+            (param (id a) (nominal x (id _SpkT) x x x) x)
             (param (id at) (nominal x (id String) x x x) x)
           )
-          (nominal x (id T) x x x)
+          (nominal x (id _SpkT) x x x)
           x
           x
           (seq
@@ -533,12 +533,12 @@
           (id convert)
           (typeparams
             (typeparam
-              (id S)
+              (id _SpkS)
               (&
                 (nominal
                   x
                   (id Integer)
-                  (typeargs (nominal x (id S) x x x))
+                  (typeargs (nominal x (id _SpkS) x x x))
                   val
                   x
                 )
@@ -547,12 +547,12 @@
               x
             )
             (typeparam
-              (id D)
+              (id _SpkD)
               (&
                 (nominal
                   x
                   (id Integer)
-                  (typeargs (nominal x (id D) x x x))
+                  (typeargs (nominal x (id _SpkD) x x x))
                   val
                   x
                 )
@@ -562,10 +562,10 @@
             )
           )
           (params
-            (param (id x) (nominal x (id S) x x x) x)
+            (param (id x) (nominal x (id _SpkS) x x x) x)
             (param (id at) (nominal x (id String) x x x) x)
           )
-          (nominal x (id D) x x x)
+          (nominal x (id _SpkD) x x x)
           x
           x
           (seq
@@ -573,8 +573,8 @@
               (let (id r) x)
               (call
                 (qualify
-                  (. (reference (id D)) (id from))
-                  (typeargs (nominal x (id S) x x x))
+                  (. (reference (id _SpkD)) (id from))
+                  (typeargs (nominal x (id _SpkS) x x x))
                 )
                 (positionalargs (seq (reference (id x))))
                 x
@@ -588,8 +588,8 @@
                     (!=
                       (call
                         (qualify
-                          (. (reference (id S)) (id from))
-                          (typeargs (nominal x (id D) x x x))
+                          (. (reference (id _SpkS)) (id from))
+                          (typeargs (nominal x (id _SpkD) x x x))
                         )
                         (positionalargs (seq (reference (id r))))
                         x
@@ -642,12 +642,12 @@
           (id convert_float)
           (typeparams
             (typeparam
-              (id S)
+              (id _SpkS)
               (&
                 (nominal
                   x
                   (id FloatingPoint)
-                  (typeargs (nominal x (id S) x x x))
+                  (typeargs (nominal x (id _SpkS) x x x))
                   val
                   x
                 )
@@ -656,12 +656,12 @@
               x
             )
             (typeparam
-              (id D)
+              (id _SpkD)
               (&
                 (nominal
                   x
                   (id Integer)
-                  (typeargs (nominal x (id D) x x x))
+                  (typeargs (nominal x (id _SpkD) x x x))
                   val
                   x
                 )
@@ -671,10 +671,10 @@
             )
           )
           (params
-            (param (id x) (nominal x (id S) x x x) x)
+            (param (id x) (nominal x (id _SpkS) x x x) x)
             (param (id at) (nominal x (id String) x x x) x)
           )
-          (nominal x (id D) x x x)
+          (nominal x (id _SpkD) x x x)
           x
           x
           (seq
@@ -682,8 +682,8 @@
               (let (id r) x)
               (call
                 (qualify
-                  (. (reference (id D)) (id from))
-                  (typeargs (nominal x (id S) x x x))
+                  (. (reference (id _SpkD)) (id from))
+                  (typeargs (nominal x (id _SpkS) x x x))
                 )
                 (positionalargs (seq (reference (id x))))
                 x
@@ -698,8 +698,8 @@
                     (!=
                       (call
                         (qualify
-                          (. (reference (id S)) (id from))
-                          (typeargs (nominal x (id D) x x x))
+                          (. (reference (id _SpkS)) (id from))
+                          (typeargs (nominal x (id _SpkD) x x x))
                         )
                         (positionalargs (seq (reference (id r))))
                         x

@@ -172,6 +172,39 @@ describe "end to end" do
       text.should contain "    env.out <~ print(missing_name)"
     end
 
+    it "checks arithmetic and conversions in a program whose types are named T, S and D" do
+      code, out, err = run_source(<<-'SPK')
+        class T
+        end
+
+        class S
+        end
+
+        class D
+          def add(x : U8, y : I32) : U8
+            x + y.to_u8
+          end
+
+          def neg(x : I32) : I32
+            -x
+          end
+
+          def whole(f : Float64) : U8
+            f.to_u8
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            env.out <~ print("#{D.new.add(1, 2)} #{D.new.neg(3)} #{D.new.whole(4.5)}")
+          end
+        end
+        SPK
+      err.should eq ""
+      code.should eq 0
+      out.should eq "3 -3 4\n"
+    end
+
     it "stops at a failed contract, naming the clause and its place" do
       code, _, err = run_source(CONTRACTED.sub("ARG", "0"))
       code.should eq 1
