@@ -99,7 +99,7 @@ module Sparkle
 
     # Parses the Sparkle files at `path`, and the packages they require, and
     # finds ponyc; nil, with the reason on `err`, if either fails.
-    private def self.load_project(path : String, err : IO, contracts : Bool = true, lower_contracts : Bool = true) : Project?
+    private def self.load_project(path : String, err : IO, contracts : Bool = true, lower_contracts : Bool = true, drops : Drops? = nil) : Project?
       unless File.exists?(path)
         err.puts "sparkle: #{path}: no such file or directory"
         return
@@ -114,7 +114,7 @@ module Sparkle
         err.puts "sparkle: ponyc not found (set SPARKLE_PONYC, run `make ponyc`, or put ponyc on PATH)"
         return
       end
-      set = PackageSet.new(find_library, contracts, home, lower_contracts)
+      set = PackageSet.new(find_library, contracts, home, lower_contracts, drops)
       begin
         set.load(File.directory?(path) ? path : File.dirname(path), root)
       rescue e : PackageSet::Failure
@@ -452,8 +452,9 @@ module Sparkle
     # as with `crystal build`, unless `release` is set.
     # Every contract clause is checked, unless `release` is set and
     # `all_contracts` is not: then only `expects` is.
-    # With `prove`, the arithmetic and conversion checks `prove` shows
-    # cannot fail are left out (see `Drops`); the build says how many on
+    # With `prove`, the arithmetic and conversion checks, and the checks of
+    # `guarantees` and `maintains` clauses, that `prove` shows cannot fail
+    # are left out (see `Drops`); the build says how many on
     # `err` and writes the report beside the binary, as `NAME.prove.txt`.
     # A `certificate` directory implies `prove`, and receives what the
     # build relied on (see `Certificate`); `sign` names an SSH private key
@@ -470,12 +471,12 @@ module Sparkle
           return {1, nil}
         end
       end
-      project = load_project(path, err, contracts: all_contracts || !release) || return {1, nil}
+      project = load_project(path, err, contracts: all_contracts || !release, drops: drops) || return {1, nil}
       code, binary = build_tree(project, out_dir, err, release, drops)
       if proof && drops && code == 0 && binary
         report = "#{binary}.prove.txt"
         File.write(report, proof.text)
-        err.puts "sparkle: dropped #{drops.dropped} of #{drops.checks} checks (see #{report})"
+        err.puts "sparkle: dropped #{drops.dropped} of #{drops.checks} arithmetic checks and #{drops.clauses_dropped} of #{drops.clause_checks} contract checks (see #{report})"
         if certificate
           flags = ["--prove"]
           flags << "--release" if release
