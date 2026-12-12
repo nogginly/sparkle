@@ -229,7 +229,8 @@ module Sparkle
 
     # What `prove` found: its results, its report, the inliner's origins
     # for the positions it names, and the root package's files.
-    private record Proof, results : Array(Prover::Result), text : String, origins : Hash({String, Int32, Int32}, Inliner::Origin), files : Set(String)
+    # `all` lists every source file.
+    private record Proof, results : Array(Prover::Result), text : String, origins : Hash({String, Int32, Int32}, Inliner::Origin), files : Set(String), all : Array(String)
 
     # Runs the prover on the package at `path`; nil, with the reason on
     # `err`, when the program does not compile or z3 cannot be run.
@@ -257,7 +258,7 @@ module Sparkle
         end.types
         root = project.units.last.files
         results = Prover.new(project.files, project.programs, root, types).collect.results
-        Proof.new(results, ProofReport.text(results, wrapping), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set)
+        Proof.new(results, ProofReport.text(results, wrapping), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set, project.files)
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)
         nil
@@ -455,9 +456,10 @@ module Sparkle
     # cannot fail are left out (see `Drops`); the build says how many on
     # `err` and writes the report beside the binary, as `NAME.prove.txt`.
     # A `certificate` directory implies `prove`, and receives what the
-    # build relied on (see `Certificate`).
+    # build relied on (see `Certificate`); `sign` names an SSH private key
+    # to sign it with.
     # Returns the exit code and the binary's path, which lands in `out_dir`.
-    def self.build(path : String, out_dir : String?, err : IO = STDERR, release : Bool = false, all_contracts : Bool = false, prove : Bool = false, certificate : String? = nil) : {Int32, String?}
+    def self.build(path : String, out_dir : String?, err : IO = STDERR, release : Bool = false, all_contracts : Bool = false, prove : Bool = false, certificate : String? = nil, sign : String? = nil) : {Int32, String?}
       drops = nil
       if prove || certificate
         proof = proof(path, err) || return {1, nil}
@@ -482,7 +484,11 @@ module Sparkle
           package = File.directory?(path) ? path : File.dirname(path)
           build = Certificate::Build.new(project.files, package, find_library, binary, flags, tools)
           Certificate.write(certificate, build, drops, proof.text)
-          err.puts "sparkle: certificate in #{certificate}"
+          if sign && (problem = Certificate.sign(certificate, sign))
+            err.puts "sparkle: #{problem}"
+            return {1, binary}
+          end
+          err.puts "sparkle: certificate in #{certificate}#{sign ? ", signed" : ""}"
         end
       end
       {code, binary}
@@ -503,10 +509,19 @@ module Sparkle
     end
 
     # Checks the certificate in `dir` against the sources of the package
-    # at `path` (see `Certificate.verify`). Returns the exit code.
-    def self.verify_cert(dir : String, path : String = ".", binary : String? = nil, solver : String = "z3", output : IO = STDOUT) : Int32
+    # at `path` (see `Certificate.verify`), deriving the proof again with
+    # this `sparkle`. Returns the exit code.
+    def self.verify_cert(dir : String, path : String = ".", binary : String? = nil, solver : String = "z3", output : IO = STDOUT, signers : String? = nil) : Int32
       package = File.directory?(path) ? path : File.dirname(path)
-      Certificate.verify(dir, package, find_library, binary, solver, output)
+      library = find_library
+      derive = -> do
+        err = IO::Memory.new
+        proof = proof(package, err) || return err.to_s.lines.first?.try(&.sub(/^sparkle: /, "")) || "the sources do not compile"
+        Certificate.derived(Drops.find(proof.results, proof.origins), proof.all, package, library)
+    rescue e : Smt::Failure
+      e.message || "z3 failed"
+      end
+      Certificate.verify(dir, package, library, binary, solver, output, signers, derive)
     end
   end
 end

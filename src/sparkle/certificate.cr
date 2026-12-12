@@ -13,6 +13,10 @@ module Sparkle
   module Certificate
     SPARKLE = {{ system("git -C " + __DIR__ + " describe --always --dirty 2>/dev/null || echo unknown").stringify.strip }}
 
+    # The namespace of a certificate's SSH signature, so that it cannot be
+    # taken for a signature made for another purpose.
+    NAMESPACE = "sparkle-cert"
+
     # How a source from the Sparkle library is recorded: by its path in
     # the library, after this prefix.
     LIBRARY = "@library/"
@@ -32,7 +36,7 @@ module Sparkle
       FileUtils.rm_rf(File.join(dir, "queries"))
       Dir.mkdir_p(File.join(dir, "queries"))
       File.write(File.join(dir, "report.txt"), report)
-      recorded = build.files.to_h { |file| {file, record(file, build)} }
+      recorded = build.files.to_h { |file| {file, record(file, build.package, build.library)} }
       count = 0
       checks = drops.used.map { |name| {name, drops.relied(name)} }.sort_by! do |_, relied|
         o = relied.first.obligation
@@ -89,12 +93,12 @@ module Sparkle
 
     # A source's path as the certificate records it: in the library, or
     # relative to the root package's directory.
-    private def self.record(file : String, build : Build) : String
+    def self.record(file : String, package : String, library : String?) : String
       full = File.expand_path(file)
-      if (library = build.library) && full.starts_with?(File.expand_path(library) + "/")
+      if library && full.starts_with?(File.expand_path(library) + "/")
         return LIBRARY + full[File.expand_path(library).size + 1..]
       end
-      Path[full].relative_to(File.expand_path(build.package)).to_s
+      Path[full].relative_to(File.expand_path(package)).to_s
     end
 
     # A check's name with its sources' paths as recorded.
@@ -102,11 +106,34 @@ module Sparkle
       recorded.keys.sort_by!(&.size).reverse_each.reduce(name) { |text, file| text.gsub(file, recorded[file]) }
     end
 
+    # The hashes of the queries each droppable name in `names` relies on,
+    # by the name as a certificate records it: what `verify` compares with
+    # the manifest when it derives the proof again.
+    def self.derived(names : Hash(String, Array(Drops::Relied)), files : Array(String), package : String, library : String?) : Hash(String, Array(String))
+      recorded = files.to_h { |file| {file, record(file, package, library)} }
+      names.to_h { |name, relied| {relative(name, recorded), relied.map { |each| sha256(Smt.script(each.query)) }} }
+    end
+
+    # Signs the digest in `dir` with the SSH private key `key`, writing
+    # `digest.sig`. Returns ssh-keygen's complaint when it fails.
+    def self.sign(dir : String, key : String) : String?
+      signature = File.join(dir, "digest.sig")
+      File.delete(signature) if File.exists?(signature)
+      error = IO::Memory.new
+      status = Process.run("ssh-keygen", ["-Y", "sign", "-n", NAMESPACE, "-f", key, File.join(dir, "digest")], output: Process::Redirect::Close, error: error)
+      status.success? ? nil : "ssh-keygen could not sign: #{error.to_s.strip}"
+    rescue File::NotFoundError | IO::Error
+      "ssh-keygen not found"
+    end
+
     # Checks the certificate in `dir` against the sources in `package`,
-    # reading library sources from `library`; runs each query on `solver`,
-    # and with `binary`, hashes it. Prints a line per step to `output`.
-    # Returns 1 when any step fails.
-    def self.verify(dir : String, package : String, library : String?, binary : String?, solver : String, output : IO) : Int32
+    # reading library sources from `library`; runs each query on `solver`;
+    # when the certificate is from this `sparkle`, calls `derive` for the
+    # hashes of the queries its prover finds in the sources (see
+    # `derived`), or the reason it could not. With `signers`, an SSH
+    # allowed-signers file, checks `digest.sig`; with `binary`, hashes it.
+    # Prints a line per step to `output`. Returns 1 when any step fails.
+    def self.verify(dir : String, package : String, library : String?, binary : String?, solver : String, output : IO, signers : String? = nil, derive : Proc(Hash(String, Array(String)) | String)? = nil) : Int32
       manifest_path = File.join(dir, "manifest.json")
       unless File.exists?(manifest_path)
         output.puts "manifest: no manifest.json in #{dir}"
@@ -119,16 +146,29 @@ module Sparkle
         step(output, "sources") { source_problems(manifest, package, library) },
         step(output, "queries") { query_problems(dir, manifest, solver) },
       ].all?
-      output.puts proof ? "proof: these sources carry the certificate's proof" : "proof: not shown"
+      from = manifest["tools"]["sparkle"].as_s
+      derived = if derive && from == SPARKLE
+                  step(output, "derived") { derive_problems(manifest, derive.call) }
+                else
+                  output.puts "derived: not checked (certificate from sparkle #{from}, this is #{SPARKLE})"
+                  nil
+                end
+      proof &&= derived != false
+      output.puts case
+      when !proof  then "proof: not shown"
+      when derived then "proof: these sources carry the certificate's proof"
+      else              "proof: the queries are unsat and the sources match; not derived"
+      end
+      signed = signature(output, dir, signers)
       unless binary
         output.puts "binary: not checked (give --binary PATH)"
-        return proof ? 0 : 1
+        return proof && signed ? 0 : 1
       end
       built = step(output, "binary") do
         expected = manifest["binary"]["sha256"].as_s
         !File.exists?(binary) ? ["#{binary} not found"] : sha256(File.read(binary)) == expected ? [] of String : ["#{binary} is not the certified binary"]
       end
-      proof && built ? 0 : 1
+      proof && signed && built ? 0 : 1
     rescue e : JSON::ParseException | KeyError | TypeCastError
       output.puts "manifest: unreadable (#{e.message})"
       1
@@ -186,6 +226,49 @@ module Sparkle
         problems << "#{name} is not in the certificate" unless listed.includes?(name)
       end
       {problems, "#{sources.size} files"}
+    end
+
+    private def self.derive_problems(manifest : JSON::Any, found : Hash(String, Array(String)) | String) : {Array(String), String}
+      return {[found], ""} if found.is_a?(String)
+      checks = manifest["checks"].as_a
+      problems = checks.compact_map do |check|
+        name = check["name"].as_s
+        hashes = found[name]?
+        next "#{name} is not proved droppable in these sources" unless hashes
+        "#{name} has other queries in these sources" unless hashes == check["queries"].as_a.map(&.["sha256"].as_s)
+      end
+      count = checks.sum(&.["queries"].size)
+      {problems, "#{count} #{count == 1 ? "query matches" : "queries match"} sparkle #{SPARKLE}"}
+    end
+
+    # Checks `digest.sig` against the allowed signers in `signers`, and
+    # prints who signed; nil when there is nothing to check. Returns
+    # whether the step passed.
+    private def self.signature(output : IO, dir : String, signers : String?) : Bool
+      signature = File.join(dir, "digest.sig")
+      unless File.exists?(signature)
+        output.puts signers ? "signature: none, though --signers was given" : "signature: none"
+        return signers.nil?
+      end
+      unless signers
+        output.puts "signature: not checked (give --signers FILE)"
+        return true
+      end
+      principals = IO::Memory.new
+      Process.run("ssh-keygen", ["-Y", "find-principals", "-s", signature, "-f", signers], output: principals, error: Process::Redirect::Close)
+      principal = principals.to_s.lines.first?.try(&.strip)
+      unless principal
+        output.puts "signature: not by anyone in #{signers}"
+        return false
+      end
+      status = File.open(File.join(dir, "digest")) do |digest|
+        Process.run("ssh-keygen", ["-Y", "verify", "-f", signers, "-I", principal, "-n", NAMESPACE, "-s", signature], input: digest, output: Process::Redirect::Close, error: Process::Redirect::Close)
+      end
+      output.puts status.success? ? "signature: ok, by #{principal}" : "signature: does not match the digest"
+      status.success?
+    rescue File::NotFoundError | IO::Error
+      output.puts "signature: ssh-keygen not found"
+      false
     end
 
     private def self.query_problems(dir : String, manifest : JSON::Any, solver : String) : {Array(String), String}

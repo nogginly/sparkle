@@ -14,8 +14,8 @@ module Sparkle
                                                build, then run the binary
         --release checks only `expects` clauses; add --contracts=all to keep all
         --prove leaves out the arithmetic checks prove shows cannot fail (needs z3);
-        --certificate DIR also writes what the build relied on
-      sparkle verify-cert DIR [PATH] [--binary FILE] [--solver CMD]
+        --certificate DIR also writes what the build relied on; --sign KEY signs it
+      sparkle verify-cert DIR [PATH] [--binary FILE] [--solver CMD] [--signers FILE]
                                                re-check a certificate against the sources
                                                at PATH (default .), with z3 or CMD
       sparkle caps PATH...                     capability statistics
@@ -80,6 +80,7 @@ module Sparkle
       all = false
       prove = false
       certificate = nil
+      sign = nil
       paths = [] of String
       while arg = args.shift?
         case arg
@@ -88,11 +89,12 @@ module Sparkle
         when "--contracts=all" then all = true
         when "--prove"         then prove = true
         when "--certificate"   then certificate = args.shift? || return usage
+        when "--sign"          then sign = args.shift? || return usage
         else                        paths << arg
         end
       end
       return usage unless paths.size == 1
-      Driver.build(paths[0], out_dir, release: release, all_contracts: all, prove: prove, certificate: certificate)[0]
+      Driver.build(paths[0], out_dir, release: release, all_contracts: all, prove: prove, certificate: certificate, sign: sign)[0]
     end
 
     private def self.run_program(args : Array(String)) : Int32
@@ -110,17 +112,19 @@ module Sparkle
 
     private def self.verify_cert(args : Array(String)) : Int32
       binary = nil
+      signers = nil
       solver = "z3"
       paths = [] of String
       while arg = args.shift?
         case arg
-        when "--binary" then binary = args.shift? || return usage
-        when "--solver" then solver = args.shift? || return usage
-        else                 paths << arg
+        when "--binary"  then binary = args.shift? || return usage
+        when "--solver"  then solver = args.shift? || return usage
+        when "--signers" then signers = args.shift? || return usage
+        else                  paths << arg
         end
       end
       return usage unless paths.size.in?(1, 2)
-      Driver.verify_cert(paths[0], paths[1]? || ".", binary, solver)
+      Driver.verify_cert(paths[0], paths[1]? || ".", binary, solver, signers: signers)
     end
 
     private def self.check(args : Array(String)) : Int32
