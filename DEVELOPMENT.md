@@ -57,6 +57,7 @@ Command                          | Description
 `crystal spec --order random`    | Run the specs in random order
 `UPDATE_GOLDEN=1 crystal spec spec/e2e_spec.cr` | Rewrite every example's `expected.ast` (the lowered tree)
 `make lint`                      | Lint all source code (`bin/ameba src spec`)
+`make certify`                   | Certify and verify each Savina benchmark and `examples/contracts` into `.certify/`, as CI does (about 5 minutes)
 `make ameba`                     | Install shards and build `bin/ameba`, unless `shards check` passes and `bin/ameba` exists
 `crystal tool format`            | Format all source code
 `make ponyc`                     | Install the prebuilt `ponyc` into `.tools/`
@@ -203,7 +204,7 @@ Keep `vendor/ponyc` unmodified during step 1. To move to a newer Pony, check out
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and on every push to `main`, on Linux (`ubuntu-24.04`, x86-64) and macOS (`macos-26`, arm64, whose default Xcode 26 can read the Pony release's bitcode; `macos-15`'s newest Xcode cannot). It installs the prebuilt `ponyc` (cached per `vendor/ponyc/VERSION`) and builds `ameba` (cached with `lib/` per Crystal version and `shard.lock`), then runs the build, the specs, `make lint` and the format check. It fails if any spec is pending, so the end-to-end tier always runs.
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`, on Linux (`ubuntu-24.04`, x86-64) and macOS (`macos-26`, arm64, whose default Xcode 26 can read the Pony release's bitcode; `macos-15`'s newest Xcode cannot). It installs the prebuilt `ponyc` (cached per `vendor/ponyc/VERSION`) and builds `ameba` (cached with `lib/` per Crystal version and `shard.lock`), then runs the build, the specs, `make lint` and the format check. It fails if any spec is pending, so the end-to-end tier always runs. A `certify` job on Linux runs `make certify` and keeps `.certify/` as the `certificates` artifact; on a push to `main`, an `attest` job, one per program, signs each binary's certificate with `actions/attest` (Sigstore, keyless, with the workflow's `id-token` and `attestations` permissions).
 
 ### Keeping the documents current
 

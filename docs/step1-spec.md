@@ -806,6 +806,18 @@ jq -r '.subject[0].digest.sha256' statement.json       # compare with sha256sum 
 ssh-keygen -Y verify -f allowed_signers -I builder@example -n sparkle-cert -s sig < pae
 ```
 
+**Attestations.** `verify-cert` also reads a certificate as GitHub attests it: a Sigstore bundle, whose `dsseEnvelope` is the envelope above, or JSON Lines of bundles, as `gh attestation download` writes, taking the first whose statement is a Sparkle certificate. The statement is checked as before. A bundle's signatures are Sigstore's, which `gh attestation verify` checks: the signature step says so and passes, fails with `--signers`, and `sign-cert` refuses a bundle.
+
+CI attests every Savina benchmark and `examples/contracts` on each push to `main` (`script/certify.sh`, `make certify`): it builds each with `--certificate`, runs `verify-cert` with deriving and `--binary`, then hands the binary and the statement's predicate to `actions/attest`. The binaries and certificates are kept as the run's `certificates` artifact. To check one:
+
+```sh
+gh attestation verify nqueens -R nogginly/sparkle --predicate-type https://github.com/nogginly/sparkle/certificate/v1
+gh attestation download nqueens -R nogginly/sparkle      # the bundles, as a .jsonl named after the binary's digest
+sparkle verify-cert sha256:….jsonl bench/savina/nqueens --binary nqueens
+```
+
+The first says GitHub's workflow on this repository signed a Sparkle certificate for this binary; the last, that the sources carry its proof.
+
 ## 7. Not in step 1
 
 Macros (`record`, `getter!`, `property!`), methods inside an `enum`, calls with arguments but no parentheses (`puts "x"`), symbol literals, FFI, `let`/`embed` fields, generic method calls, reopening types.

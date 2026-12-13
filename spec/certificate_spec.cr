@@ -220,4 +220,22 @@ describe "sparkle build --certificate" do
     lines.should contain "signature: none, though --signers was given"
     code.should eq 1
   end
+
+  it "reads a GitHub attestation: JSON Lines of Sigstore bundles, the Sparkle one among them" do
+    package, cert, binary = certified
+    other = Base64.strict_encode(%({"_type": "https://in-toto.io/Statement/v1", "predicateType": "https://slsa.dev/provenance/v1", "predicate": {}, "subject": []}))
+    provenance = {"dsseEnvelope" => {"payload" => other, "payloadType" => "application/vnd.in-toto+json", "signatures" => [{"sig" => "AAAA"}]}}
+    ours = {"dsseEnvelope" => JSON.parse(File.read(cert))}
+    downloaded = File.join(DIR, "sha256:attestations.jsonl")
+    File.write(downloaded, [provenance.to_json, {"bundle" => ours}.to_json].join("\n") + "\n")
+    code, lines = verify(downloaded, package, binary)
+    lines.should contain "proof: these sources carry the certificate's proof"
+    lines.should contain "signature: in a Sigstore bundle; check it with gh attestation verify"
+    lines.should contain "binary: ok"
+    code.should eq 0
+
+    _, signers = ssh_key("bundled", "builder@example")
+    verify(downloaded, package, signers: signers)[1].should contain "signature: in a Sigstore bundle, which --signers cannot check"
+    Sparkle::Certificate.sign(downloaded, "unused").should eq "cannot sign: #{downloaded} is a Sigstore bundle"
+  end
 end

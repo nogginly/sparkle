@@ -65,3 +65,61 @@ jobs:
 
       - name: Format
         run: crystal tool format --check src spec
+
+  certify:
+    runs-on: ubuntu-24.04
+    outputs:
+      programs: ${{ steps.certify.outputs.programs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+
+      - uses: actions/cache@v6
+        with:
+          path: .tools/ponyc
+          key: ponyc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/ponyc/VERSION') }}
+
+      - name: Install ponyc, lld and z3
+        run: |
+          make ponyc
+          command -v ld.lld && command -v z3 || { sudo apt-get update && sudo apt-get install -y lld z3; }
+
+      - name: Certify and verify the benchmarks
+        id: certify
+        run: |
+          make certify
+          echo "programs=$(cat .certify/programs.json)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: certificates
+          path: .certify
+          include-hidden-files: true
+
+  attest:
+    needs: certify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        program: ${{ fromJSON(needs.certify.outputs.programs) }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: certificates
+          path: certified
+
+      - uses: actions/attest@v4
+        with:
+          subject-path: certified/${{ matrix.program }}/${{ matrix.program }}
+          predicate-type: https://github.com/nogginly/sparkle/certificate/v1
+          predicate-path: certified/${{ matrix.program }}/predicate.json
