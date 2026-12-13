@@ -5,6 +5,8 @@
 # tree a cobweb, and does some work. Counts travel back up to the root.
 
 actor TreeNode
+  maintains @depth <= 1_000
+
   @id : UInt64
   @depth : USize
   @parent : TreeNode | Root
@@ -15,6 +17,7 @@ actor TreeNode
   @links : UInt64 = 0
 
   def self.new(id : UInt64, depth : USize, parent : TreeNode | Root, grandparent : TreeNode | Root)
+    expects depth <= 1_000
     @id = id
     @depth = depth
     @parent = parent
@@ -23,6 +26,7 @@ actor TreeNode
   end
 
   on grow(max_depth : USize, branching : UInt64, work : USize)
+    expects max_depth <= 1_000 && branching < 1_000
     @grandparent <~ link(self)
     Work.busy(work)
     children = @depth < max_depth ? Mix.hash(@id) % (branching + 1) : 0

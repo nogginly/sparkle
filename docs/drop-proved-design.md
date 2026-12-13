@@ -141,17 +141,19 @@ A binary is not expected to match after a rebuild elsewhere. Two builds on one m
 1. **`--prove`** on `build` and `run`, dropping arithmetic and conversion checks under the rules above, with the summary line and the report. Built.
 2. **`--certificate DIR`** and `sparkle verify-cert`. Built, with a manifest that names a check as `--prove` does, and lists its kinds and methods; with deriving, and SSH signing (`--sign KEY`, `--signers FILE`).
 3. **Contract clauses**: a proved `guarantees`, `maintains` after a method, or a loop's or block's `maintains`. `expects` stays, as a caller outside the program can break it; a private method's `expects` could go when every call is proved. Built. The contracts pass, which runs as the sources are read, leaves out a clause whose name is droppable; a clause in a yielding method is named where it is written, so every copy goes or none. A proof "assuming" another method's promise is not used, though that promise's check stays: the prover counts a yielding method among those that keep a type's `maintains`, and the contracts pass does not check it after one.
-4. **Aliasing**: let checks that read sizes go, when the array is unshared. Built. Capabilities settle most: an `iso` or `trn` array has no other writable reference, and a `val` one cannot change. A `ref` field is unshared when every use, in every method of its type, is the receiver of a call, an index or `<<`, or an assignment of a new array; the local a yielding method's copy binds its receiver to counts as the field, so its uses must be the same. The size the prover gives an array after a call that may change it is shared unless the array is unshared, as is the size after a call that may change the object.
+4. **Aliasing**: let checks that read sizes go, when the array is unshared. Built. Capabilities settle most: an `iso` or `trn` array has no other writable reference, and a `val` one cannot change. A `ref` field is unshared when every use, in every method of its type, is the receiver of a call, an index or `<<`, or an assignment of a new array; the local a yielding method's copy binds its receiver to counts as the field, so its uses must be the same. The size the prover gives an array after a call that may change it is shared unless the array is unshared, as is the size after a call that may change the object. A shared array's size is safe too until something runs: a call, a change to an array, or an operation the prover does not model. `Board.safe?` in nqueens reads a `box` board in a loop of comparisons, so `row - r` is proved from `r < board.size`. The walk marks each obligation with whether anything has run; a loop's pass that runs something marks its earlier obligations after the fact, as the next pass follows it.
 
    ```mermaid
    flowchart TD
      A[array read by a proof] --> B{{"iso, trn or val?"}}
      B -- yes --> U[unshared: size may be relied on]
      B -- no --> C{{"ref field?"}}
-     C -- no --> S[shared: proof must stand without its size]
+     C -- no --> R{{"has anything run before the check?"}}
      C -- yes --> D{{"every use a call, index, << or new array?"}}
      D -- yes --> U
-     D -- no --> S
+     D -- no --> R
+     R -- no --> U
+     R -- yes --> S[shared: proof must stand without its size]
      style U stroke:#2a2,stroke-width:3px
      style S stroke:#c22,stroke-width:3px
    ```
