@@ -26,12 +26,12 @@ private DIR = File.join(Dir.tempdir, "sparkle-cert-#{Process.pid}")
 Spec.after_suite { FileUtils.rm_rf(DIR) }
 
 # Builds `SOURCE` once with `--certificate`; returns the package's
-# directory, the certificate's, and the binary. Pending when ponyc or z3
-# is not found.
+# directory, the certificate, and the binary. Pending when ponyc or z3 is
+# not found.
 private def certified : {String, String, String}
   RULE_HOME || pending!("ponyc not found")
   Process.find_executable("z3") || pending!("z3 not found")
-  package, cert = File.join(DIR, "sum"), File.join(DIR, "cert")
+  package, cert = File.join(DIR, "sum"), File.join(DIR, "sum.cert.json")
   binary = File.join(DIR, "bin", "sum")
   unless File.exists?(binary)
     Dir.mkdir_p(package)
@@ -43,12 +43,16 @@ private def certified : {String, String, String}
   {package, cert, binary}
 end
 
-# A copy of the certificate, changed by the block.
-private def altered(cert : String, name : String, & : String -> Nil) : String
+private def statement(cert : String) : String
+  Sparkle::Certificate.read(cert).payload
+end
+
+# A copy of the certificate, its statement rewritten by the block and its
+# signatures kept.
+private def altered(cert : String, name : String, & : String -> String) : String
   copy = File.join(DIR, name)
-  FileUtils.rm_rf(copy)
-  FileUtils.cp_r(cert, copy)
-  yield copy
+  e = Sparkle::Certificate.read(cert)
+  File.write(copy, Sparkle::Certificate.envelope(Sparkle::Certificate::Envelope.new(yield(e.payload), e.signatures)))
   copy
 end
 
@@ -72,24 +76,40 @@ private def ssh_key(name : String, principal : String) : {String, String}
 end
 
 describe "sparkle build --certificate" do
-  it "writes a manifest whose digest names it, with a query per dropped check" do
-    _, cert, _ = certified
-    manifest = File.read(File.join(cert, "manifest.json"))
-    File.read(File.join(cert, "digest")).should eq Digest::SHA256.hexdigest(manifest) + "\n"
-    check = JSON.parse(manifest)["checks"].as_a.first
+  it "writes an in-toto statement in a DSSE envelope, with the binary as subject and the queries of each dropped check" do
+    _, cert, binary = certified
+    envelope = JSON.parse(File.read(cert))
+    envelope["payloadType"].as_s.should eq "application/vnd.in-toto+json"
+    envelope["signatures"].as_a.should be_empty
+    payload = JSON.parse(statement(cert))
+    payload["_type"].as_s.should eq "https://in-toto.io/Statement/v1"
+    payload["predicateType"].as_s.should eq Sparkle::Certificate::PREDICATE_TYPE
+    payload["subject"][0]["name"].as_s.should eq "sum"
+    payload["subject"][0]["digest"]["sha256"].as_s.should eq Digest::SHA256.hexdigest(File.read(binary))
+    check = payload["predicate"]["checks"].as_a.first
     check["name"].as_s.should eq "OpAssign + main.spk:7:7"
     check["methods"].as_a.map(&.as_s).should eq ["C.sum_to"]
-    query = File.read(File.join(cert, check["queries"][0]["path"].as_s))
+    query = check["queries"][0].as_s
     query.should start_with "(set-logic ALL)\n"
     query.should end_with "(check-sat)\n"
-    JSON.parse(manifest)["sources"].as_a.map(&.["path"].as_s).should contain "main.spk"
+    payload["predicate"]["sources"].as_a.map(&.["path"].as_s).should contain "main.spk"
+  end
+
+  it "refuses a directory as the certificate" do
+    RULE_HOME || pending!("ponyc not found")
+    Dir.mkdir_p(File.join(DIR, "a-dir"))
+    err = IO::Memory.new
+    code, _ = Sparkle::Driver.build(File.join(DIR, "sum"), File.join(DIR, "bin"), err, certificate: File.join(DIR, "a-dir"))
+    code.should eq 1
+    err.to_s.should contain "--certificate takes a file"
   end
 
   it "verifies against the same sources and binary" do
     package, cert, binary = certified
     code, lines = verify(cert, package, binary)
-    lines[1..].should eq [
-      "sources: ok, #{JSON.parse(File.read(File.join(cert, "manifest.json")))["sources"].size} files",
+    lines.should eq [
+      "statement: ok, digest #{Digest::SHA256.hexdigest(statement(cert))}",
+      "sources: ok, #{JSON.parse(statement(cert))["predicate"]["sources"].size} files",
       "queries: ok, 1 unsat by z3",
       "derived: ok, 1 query matches sparkle #{Sparkle::Certificate::SPARKLE}",
       "proof: these sources carry the certificate's proof",
@@ -111,11 +131,16 @@ describe "sparkle build --certificate" do
     code.should eq 1
   end
 
-  it "fails on a query that does not match the manifest" do
+  it "fails on an envelope that does not hold a Sparkle statement" do
     package, cert, _ = certified
-    copy = altered(cert, "tampered") { |dir| File.write(File.join(dir, "queries", "0001.smt2"), "(check-sat)\n") }
+    copy = altered(cert, "other.cert.json", &.sub(Sparkle::Certificate::PREDICATE_TYPE, "https://example.com/other/v1"))
     code, lines = verify(copy, package)
-    lines.should contain "manifest: queries/0001.smt2 does not match its hash"
+    lines.should eq ["statement: unreadable (not a Sparkle certificate)"]
+    code.should eq 1
+
+    File.write(copy, "{}")
+    code, lines = verify(copy, package)
+    lines.should eq ["statement: unreadable (payload type is not application/vnd.in-toto+json)"]
     code.should eq 1
   end
 
@@ -125,7 +150,7 @@ describe "sparkle build --certificate" do
     File.write(solver, "#!/bin/sh\necho sat\n")
     File.chmod(solver, 0o755)
     code, lines = verify(cert, package, solver: solver)
-    lines.should contain "queries: queries/0001.smt2: sat, not unsat"
+    lines.should contain "queries: OpAssign + main.spk:7:7, query 1: sat, not unsat"
     code.should eq 1
   end
 
@@ -139,15 +164,12 @@ describe "sparkle build --certificate" do
     code.should eq 1
   end
 
-  it "fails on a forged query that is unsat, with its hashes made to match" do
+  it "fails on a forged query that is unsat" do
     package, cert, _ = certified
-    copy = altered(cert, "forged") do |dir|
-      File.write(File.join(dir, "queries", "0001.smt2"), "(set-logic ALL)\n(assert false)\n(check-sat)\n")
-      manifest = File.read(File.join(dir, "manifest.json"))
-      old = JSON.parse(manifest)["checks"][0]["queries"][0]["sha256"].as_s
-      manifest = manifest.sub(old, Digest::SHA256.hexdigest(File.read(File.join(dir, "queries", "0001.smt2"))))
-      File.write(File.join(dir, "manifest.json"), manifest)
-      File.write(File.join(dir, "digest"), Digest::SHA256.hexdigest(manifest) + "\n")
+    copy = altered(cert, "forged.cert.json") do |text|
+      payload = JSON.parse(text)
+      payload["predicate"]["checks"][0]["queries"].as_a[0] = JSON::Any.new("(set-logic ALL)\n(assert false)\n(check-sat)\n")
+      payload.to_pretty_json + "\n"
     end
     code, lines = verify(copy, package)
     lines.should contain "queries: ok, 1 unsat by z3"
@@ -158,34 +180,36 @@ describe "sparkle build --certificate" do
 
   it "says when it cannot derive the proof with this sparkle" do
     package, cert, _ = certified
-    copy = altered(cert, "older") do |dir|
-      manifest = File.read(File.join(dir, "manifest.json")).sub(%("sparkle": "#{Sparkle::Certificate::SPARKLE}"), %("sparkle": "0000000"))
-      File.write(File.join(dir, "manifest.json"), manifest)
-      File.write(File.join(dir, "digest"), Digest::SHA256.hexdigest(manifest) + "\n")
-    end
+    copy = altered(cert, "older.cert.json", &.sub(%("sparkle": "#{Sparkle::Certificate::SPARKLE}"), %("sparkle": "0000000")))
     code, lines = verify(copy, package)
     lines.should contain "derived: not checked (certificate from sparkle 0000000, this is #{Sparkle::Certificate::SPARKLE})"
     lines.should contain "proof: the queries are unsat and the sources match; not derived"
     code.should eq 0
   end
 
-  it "checks an SSH signature of the digest, and who made it" do
+  it "checks an SSH signature of the statement, and who made it" do
     package, cert, _ = certified
     key, signers = ssh_key("signer", "builder@example")
-    copy = altered(cert, "signed") { |dir| Sparkle::Certificate.sign(dir, key).should be_nil }
-    code, lines = verify(copy, package, signers: signers)
+    signed = File.join(DIR, "signed.cert.json")
+    FileUtils.cp(cert, signed)
+    Sparkle::Certificate.sign(signed, key).should be_nil
+    code, lines = verify(signed, package, signers: signers)
     lines.should contain "signature: ok, by builder@example"
     code.should eq 0
 
-    _, strangers = ssh_key("stranger", "stranger@example")
-    code, lines = verify(copy, package, signers: strangers)
+    stranger, strangers = ssh_key("stranger", "stranger@example")
+    code, lines = verify(signed, package, signers: strangers)
     lines.should contain "signature: not by anyone in #{strangers}"
     code.should eq 1
 
-    File.write(File.join(copy, "digest"), "0" * 64 + "\n")
-    code, lines = verify(copy, package, signers: signers)
-    lines.should contain "manifest: the digest does not match manifest.json"
-    lines.should contain "signature: does not match the digest"
+    Sparkle::Driver.sign_cert(signed, stranger, IO::Memory.new).should eq 0
+    JSON.parse(File.read(signed))["signatures"].size.should eq 2
+    verify(signed, package, signers: signers)[1].should contain "signature: ok, by builder@example"
+    verify(signed, package, signers: strangers)[1].should contain "signature: ok, by stranger@example"
+
+    tampered = altered(signed, "tampered.cert.json", &.sub(%("--prove"), %("--prove", "--release")))
+    code, lines = verify(tampered, package, signers: signers)
+    lines.should contain "signature: does not match the statement"
     code.should eq 1
   end
 

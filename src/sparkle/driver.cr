@@ -456,12 +456,16 @@ module Sparkle
     # `guarantees` and `maintains` clauses, that `prove` shows cannot fail
     # are left out (see `Drops`); the build says how many on
     # `err` and writes the report beside the binary, as `NAME.prove.txt`.
-    # A `certificate` directory implies `prove`, and receives what the
-    # build relied on (see `Certificate`); `sign` names an SSH private key
-    # to sign it with.
+    # A `certificate` file implies `prove`, and receives what the build
+    # relied on (see `Certificate`); `sign` names an SSH private key to
+    # sign it with.
     # Returns the exit code and the binary's path, which lands in `out_dir`.
     def self.build(path : String, out_dir : String?, err : IO = STDERR, release : Bool = false, all_contracts : Bool = false, prove : Bool = false, certificate : String? = nil, sign : String? = nil) : {Int32, String?}
       drops = nil
+      if certificate && File.directory?(certificate)
+        err.puts "sparkle: --certificate takes a file; #{certificate} is a directory"
+        return {1, nil}
+      end
       if prove || certificate
         proof = proof(path, err) || return {1, nil}
         begin
@@ -509,10 +513,21 @@ module Sparkle
       {"ponyc" => version.call(find_ponyc), "sparkle" => Certificate::SPARKLE, "z3" => version.call("z3")}
     end
 
-    # Checks the certificate in `dir` against the sources of the package
+    # Adds to the certificate in `file` a signature by the SSH private key
+    # `key`. Returns the exit code.
+    def self.sign_cert(file : String, key : String, err : IO = STDERR) : Int32
+      if problem = Certificate.sign(file, key)
+        err.puts "sparkle: #{problem}"
+        return 1
+      end
+      err.puts "sparkle: signed #{file}"
+      0
+    end
+
+    # Checks the certificate in `file` against the sources of the package
     # at `path` (see `Certificate.verify`), deriving the proof again with
     # this `sparkle`. Returns the exit code.
-    def self.verify_cert(dir : String, path : String = ".", binary : String? = nil, solver : String = "z3", output : IO = STDOUT, signers : String? = nil) : Int32
+    def self.verify_cert(file : String, path : String = ".", binary : String? = nil, solver : String = "z3", output : IO = STDOUT, signers : String? = nil) : Int32
       package = File.directory?(path) ? path : File.dirname(path)
       library = find_library
       derive = -> do
@@ -522,7 +537,7 @@ module Sparkle
     rescue e : Smt::Failure
       e.message || "z3 failed"
       end
-      Certificate.verify(dir, package, library, binary, solver, output, signers, derive)
+      Certificate.verify(file, package, library, binary, solver, output, signers, derive)
     end
   end
 end

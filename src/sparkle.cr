@@ -8,16 +8,17 @@ module Sparkle
       sparkle check PATH [--wrapping]          type-check without generating code;
                                                --wrapping lists the operations that wrap
       sparkle prove PATH                       prove the checks cannot fail (needs z3)
-      sparkle build PATH [-o DIR] [--release] [--prove] [--certificate DIR]
+      sparkle build PATH [-o DIR] [--release] [--prove] [--certificate FILE]
                                                compile; --release optimises the code
       sparkle run PATH [--release] [--prove] [-- args]
                                                build, then run the binary
         --release checks only `expects` clauses; add --contracts=all to keep all
         --prove leaves out the arithmetic checks prove shows cannot fail (needs z3);
-        --certificate DIR also writes what the build relied on; --sign KEY signs it
-      sparkle verify-cert DIR [PATH] [--binary FILE] [--solver CMD] [--signers FILE]
+        --certificate FILE also writes what the build relied on; --sign KEY signs it
+      sparkle verify-cert FILE [PATH] [--binary FILE] [--solver CMD] [--signers FILE]
                                                re-check a certificate against the sources
                                                at PATH (default .), with z3 or CMD
+      sparkle sign-cert FILE KEY               add a signature by the SSH key KEY
       sparkle caps PATH...                     capability statistics
     translate, check, build and run take -D NAME, a build flag for ponyc,
     as `-D openssl_3.0.x` for the net package
@@ -34,6 +35,7 @@ module Sparkle
       when "build"       then exit build(args)
       when "run"         then exit run_program(args)
       when "verify-cert" then exit verify_cert(args)
+      when "sign-cert"   then exit args.size == 2 ? Driver.sign_cert(args[0], args[1]) : usage
       when "caps"        then exit caps(args)
       else
         STDERR.puts USAGE
