@@ -1,15 +1,16 @@
 require "json"
+require "base64"
 require "file_utils"
 require "digest/sha256"
 require "./drops"
 require "./smt"
 
 module Sparkle
-  # What `build --certificate DIR` relied on, written so that others can
-  # check it again (docs/drop-proved-design.md): a manifest of tools,
-  # flags and hashes with an entry per dropped check, the `prove` report,
-  # one SMT-LIB query per obligation behind a dropped check, and a digest
-  # of the manifest that names the whole build.
+  # What `build --certificate FILE` relied on, written so that others can
+  # check it again (docs/drop-proved-design.md): an in-toto statement in a
+  # DSSE envelope, whose subject is the binary and whose predicate holds
+  # the tools, flags and sources' hashes, the `prove` report, and the
+  # SMT-LIB queries behind each dropped check.
   module Certificate
     SPARKLE = {{ system("git -C " + __DIR__ + " describe --always --dirty 2>/dev/null || echo unknown").stringify.strip }}
 
@@ -30,58 +31,126 @@ module Sparkle
       Digest::SHA256.hexdigest(bytes)
     end
 
-    # Writes the certificate of `build` into `dir`, replacing its queries.
-    def self.write(dir : String, build : Build, drops : Drops, report : String) : Nil
-      Dir.mkdir_p(dir)
-      FileUtils.rm_rf(File.join(dir, "queries"))
-      Dir.mkdir_p(File.join(dir, "queries"))
-      File.write(File.join(dir, "report.txt"), report)
+    # The DSSE payload type of an in-toto statement.
+    PAYLOAD_TYPE = "application/vnd.in-toto+json"
+
+    STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
+
+    # What a Sparkle certificate's predicate holds: the checks a build
+    # dropped and what each relied on.
+    PREDICATE_TYPE = "https://github.com/nogginly/sparkle/certificate/v1"
+
+    # A DSSE signature: `sig` is the unarmoured SSH signature in base64,
+    # `keyid` the key's fingerprint.
+    record Signature, keyid : String, sig : String
+
+    # A certificate as read: the statement's bytes, as signed, and its
+    # signatures.
+    record Envelope, payload : String, signatures : Array(Signature)
+
+    # Raised when a certificate is not an envelope holding a Sparkle
+    # statement.
+    class Unreadable < Exception
+    end
+
+    # Writes the certificate of `build` to `file`: its statement in an
+    # envelope with no signatures.
+    def self.write(file : String, build : Build, drops : Drops, report : String) : Nil
+      dir = File.dirname(file)
+      Dir.mkdir_p(dir) unless dir.empty?
+      File.write(file, envelope(Envelope.new(statement(build, drops, report), [] of Signature)))
+    end
+
+    # The in-toto statement of `build`, its keys sorted: the binary as
+    # subject, and the dropped checks with their queries, the report, the
+    # sources' hashes, the flags and the tools as predicate.
+    def self.statement(build : Build, drops : Drops, report : String) : String
       recorded = build.files.to_h { |file| {file, record(file, build.package, build.library)} }
-      count = 0
       checks = drops.used.map { |name| {name, drops.relied(name)} }.sort_by! do |_, relied|
         o = relied.first.obligation
         {recorded[o.path]? || o.path, o.line, o.col}
       end
-      manifest = JSON.build(indent: "  ") do |json|
+      JSON.build(indent: "  ") do |json|
         json.object do
-          json.field("binary") { file_entry(json, File.basename(build.binary), File.read(build.binary)) }
-          json.field("checks") do
-            json.array do
-              checks.each do |name, relied|
-                o = relied.first.obligation
-                json.object do
-                  json.field "col", o.col
-                  json.field "file", recorded[o.path]? || o.file
-                  json.field "kinds", relied.map(&.obligation.what).uniq!.sort!
-                  json.field "line", o.line
-                  json.field "methods", relied.map(&.obligation.method).uniq!.sort!
-                  json.field "name", relative(name, recorded)
-                  json.field("queries") do
-                    json.array do
-                      relied.each do |each|
-                        count += 1
-                        path = "queries/#{count.to_s.rjust(4, '0')}.smt2"
-                        text = Smt.script(each.query)
-                        File.write(File.join(dir, path), text)
-                        file_entry(json, path, text)
-                      end
+          json.field "_type", STATEMENT_TYPE
+          json.field("predicate") do
+            json.object do
+              json.field("checks") do
+                json.array do
+                  checks.each do |name, relied|
+                    o = relied.first.obligation
+                    json.object do
+                      json.field "col", o.col
+                      json.field "file", recorded[o.path]? || o.file
+                      json.field "kinds", relied.map(&.obligation.what).uniq!.sort!
+                      json.field "line", o.line
+                      json.field "methods", relied.map(&.obligation.method).uniq!.sort!
+                      json.field "name", relative(name, recorded)
+                      json.field "queries", relied.map { |each| Smt.script(each.query) }
                     end
                   end
                 end
               end
+              json.field "flags", build.flags
+              json.field "report", report
+              json.field("sources") do
+                json.array { recorded.to_a.sort_by(&.[1]).each { |file, path| file_entry(json, path, File.read(file)) } }
+              end
+              json.field("tools") { json.object { build.tools.to_a.sort.each { |tool, version| json.field tool, version } } }
             end
           end
-          json.field "flags", build.flags
-          json.field("report") { file_entry(json, "report.txt", report) }
-          json.field("sources") do
-            json.array { recorded.to_a.sort_by(&.[1]).each { |file, path| file_entry(json, path, File.read(file)) } }
+          json.field "predicateType", PREDICATE_TYPE
+          json.field("subject") do
+            json.array do
+              json.object do
+                json.field("digest") { json.object { json.field "sha256", sha256(File.read(build.binary)) } }
+                json.field "name", File.basename(build.binary)
+              end
+            end
           end
-          json.field("tools") { json.object { build.tools.to_a.sort.each { |tool, version| json.field tool, version } } }
         end
+      end + "\n"
+    end
+
+    # The envelope's JSON, keys sorted.
+    def self.envelope(e : Envelope) : String
+      JSON.build(indent: "  ") do |json|
+        json.object do
+          json.field "payload", Base64.strict_encode(e.payload)
+          json.field "payloadType", PAYLOAD_TYPE
+          json.field("signatures") do
+            json.array do
+              e.signatures.each do |signature|
+                json.object do
+                  json.field "keyid", signature.keyid
+                  json.field "sig", signature.sig
+                end
+              end
+            end
+          end
+        end
+      end + "\n"
+    end
+
+    # Reads the envelope in `file`; raises `Unreadable` when it is not one
+    # whose payload is an in-toto statement.
+    def self.read(file : String) : Envelope
+      raise Unreadable.new("#{file} not found") unless File.file?(file)
+      json = JSON.parse(File.read(file))
+      raise Unreadable.new("payload type is not #{PAYLOAD_TYPE}") unless json["payloadType"]?.try(&.as_s?) == PAYLOAD_TYPE
+      payload = String.new(Base64.decode(json["payload"].as_s))
+      signatures = (json["signatures"]?.try(&.as_a?) || [] of JSON::Any).map do |each|
+        Signature.new(each["keyid"]?.try(&.as_s?) || "", each["sig"].as_s)
       end
-      manifest += "\n"
-      File.write(File.join(dir, "manifest.json"), manifest)
-      File.write(File.join(dir, "digest"), sha256(manifest) + "\n")
+      Envelope.new(payload, signatures)
+    rescue e : JSON::ParseException | KeyError | TypeCastError | Base64::Error
+      raise Unreadable.new(e.message)
+    end
+
+    # DSSE's pre-authentication encoding of `payload`: the bytes a
+    # signature covers.
+    def self.pae(payload : String) : String
+      "DSSEv1 #{PAYLOAD_TYPE.bytesize} #{PAYLOAD_TYPE} #{payload.bytesize} #{payload}"
     end
 
     private def self.file_entry(json : JSON::Builder, path : String, bytes : String) : Nil
@@ -108,47 +177,73 @@ module Sparkle
 
     # The hashes of the queries each droppable name in `names` relies on,
     # by the name as a certificate records it: what `verify` compares with
-    # the manifest when it derives the proof again.
+    # the statement when it derives the proof again.
     def self.derived(names : Hash(String, Array(Drops::Relied)), files : Array(String), package : String, library : String?) : Hash(String, Array(String))
       recorded = files.to_h { |file| {file, record(file, package, library)} }
       names.to_h { |name, relied| {relative(name, recorded), relied.map { |each| sha256(Smt.script(each.query)) }} }
     end
 
-    # Signs the digest in `dir` with the SSH private key `key`, writing
-    # `digest.sig`. Returns ssh-keygen's complaint when it fails.
-    def self.sign(dir : String, key : String) : String?
-      signature = File.join(dir, "digest.sig")
-      File.delete(signature) if File.exists?(signature)
-      error = IO::Memory.new
-      status = Process.run("ssh-keygen", ["-Y", "sign", "-n", NAMESPACE, "-f", key, File.join(dir, "digest")], output: Process::Redirect::Close, error: error)
-      status.success? ? nil : "ssh-keygen could not sign: #{error.to_s.strip}"
+    # Adds to the certificate in `file` a signature by the SSH private
+    # key `key`. Returns the problem when it cannot.
+    def self.sign(file : String, key : String) : String?
+      e = read(file)
+      scratch do |dir|
+        pae_file = File.join(dir, "pae")
+        File.write(pae_file, pae(e.payload))
+        error = IO::Memory.new
+        status = Process.run("ssh-keygen", ["-Y", "sign", "-n", NAMESPACE, "-f", key, pae_file], output: Process::Redirect::Close, error: error)
+        return "ssh-keygen could not sign: #{error.to_s.strip}" unless status.success?
+        armoured = File.read("#{pae_file}.sig").lines.reject(&.starts_with?("-----")).join.gsub(/\s/, "")
+        signature = Signature.new(fingerprint(key), Base64.strict_encode(Base64.decode(armoured)))
+        File.write(file, envelope(Envelope.new(e.payload, e.signatures + [signature])))
+        nil
+      end
+    rescue e : Unreadable
+      "cannot sign: #{e.message}"
     rescue File::NotFoundError | IO::Error
       "ssh-keygen not found"
     end
 
-    # Checks the certificate in `dir` against the sources in `package`,
+    # The SSH fingerprint of `key`, or empty when ssh-keygen cannot tell.
+    private def self.fingerprint(key : String) : String
+      output = IO::Memory.new
+      Process.run("ssh-keygen", ["-l", "-f", key], output: output, error: Process::Redirect::Close)
+      output.to_s.split[1]? || ""
+    end
+
+    # Runs the block with a new temporary directory, removed after.
+    private def self.scratch(& : String -> T) : T forall T
+      dir = File.join(Dir.tempdir, "sparkle-cert-#{Process.pid}-#{Random::Secure.hex(6)}")
+      Dir.mkdir_p(dir)
+      begin
+        yield dir
+      ensure
+        FileUtils.rm_rf(dir)
+      end
+    end
+
+    # Checks the certificate in `file` against the sources in `package`,
     # reading library sources from `library`; runs each query on `solver`;
     # when the certificate is from this `sparkle`, calls `derive` for the
     # hashes of the queries its prover finds in the sources (see
     # `derived`), or the reason it could not. With `signers`, an SSH
-    # allowed-signers file, checks `digest.sig`; with `binary`, hashes it.
-    # Prints a line per step to `output`. Returns 1 when any step fails.
-    def self.verify(dir : String, package : String, library : String?, binary : String?, solver : String, output : IO, signers : String? = nil, derive : Proc(Hash(String, Array(String)) | String)? = nil) : Int32
-      manifest_path = File.join(dir, "manifest.json")
-      unless File.exists?(manifest_path)
-        output.puts "manifest: no manifest.json in #{dir}"
-        return 1
-      end
-      text = File.read(manifest_path)
-      manifest = JSON.parse(text)
+    # allowed-signers file, checks the signatures; with `binary`, hashes
+    # it. Prints a line per step to `output`. Returns 1 when any step
+    # fails.
+    def self.verify(file : String, package : String, library : String?, binary : String?, solver : String, output : IO, signers : String? = nil, derive : Proc(Hash(String, Array(String)) | String)? = nil) : Int32
+      e = read(file)
+      statement = JSON.parse(e.payload)
+      raise Unreadable.new("not an in-toto statement") unless statement["_type"]?.try(&.as_s?) == STATEMENT_TYPE
+      raise Unreadable.new("not a Sparkle certificate") unless statement["predicateType"]?.try(&.as_s?) == PREDICATE_TYPE
+      predicate = statement["predicate"]
+      output.puts "statement: ok, digest #{sha256(e.payload)}"
       proof = [
-        step(output, "manifest") { manifest_problems(dir, text, manifest) },
-        step(output, "sources") { source_problems(manifest, package, library) },
-        step(output, "queries") { query_problems(dir, manifest, solver) },
+        step(output, "sources") { source_problems(predicate, package, library) },
+        step(output, "queries") { query_problems(predicate, solver) },
       ].all?
-      from = manifest["tools"]["sparkle"].as_s
+      from = predicate["tools"]["sparkle"].as_s
       derived = if derive && from == SPARKLE
-                  step(output, "derived") { derive_problems(manifest, derive.call) }
+                  step(output, "derived") { derive_problems(predicate, derive.call) }
                 else
                   output.puts "derived: not checked (certificate from sparkle #{from}, this is #{SPARKLE})"
                   nil
@@ -159,18 +254,18 @@ module Sparkle
       when derived then "proof: these sources carry the certificate's proof"
       else              "proof: the queries are unsat and the sources match; not derived"
       end
-      signed = signature(output, dir, signers)
+      signed = signature(output, e, signers)
       unless binary
         output.puts "binary: not checked (give --binary PATH)"
         return proof && signed ? 0 : 1
       end
       built = step(output, "binary") do
-        expected = manifest["binary"]["sha256"].as_s
+        expected = statement["subject"][0]["digest"]["sha256"].as_s
         !File.exists?(binary) ? ["#{binary} not found"] : sha256(File.read(binary)) == expected ? [] of String : ["#{binary} is not the certified binary"]
       end
       proof && signed && built ? 0 : 1
-    rescue e : JSON::ParseException | KeyError | TypeCastError
-      output.puts "manifest: unreadable (#{e.message})"
+    rescue e : Unreadable | JSON::ParseException | KeyError | TypeCastError | IndexError
+      output.puts "statement: unreadable (#{e.message})"
       1
     end
 
@@ -187,26 +282,9 @@ module Sparkle
       end
     end
 
-    private def self.manifest_problems(dir : String, text : String, manifest : JSON::Any) : {Array(String), String}
+    private def self.source_problems(predicate : JSON::Any, package : String, library : String?) : {Array(String), String}
       problems = [] of String
-      digest = File.join(dir, "digest")
-      actual = sha256(text)
-      unless File.exists?(digest) && File.read(digest).strip == actual
-        problems << "the digest does not match manifest.json"
-      end
-      entries = [manifest["report"]] + manifest["checks"].as_a.flat_map(&.["queries"].as_a)
-      entries.each do |entry|
-        path = File.join(dir, entry["path"].as_s)
-        unless File.exists?(path) && sha256(File.read(path)) == entry["sha256"].as_s
-          problems << "#{entry["path"].as_s} does not match its hash"
-        end
-      end
-      {problems, "digest #{actual}"}
-    end
-
-    private def self.source_problems(manifest : JSON::Any, package : String, library : String?) : {Array(String), String}
-      problems = [] of String
-      sources = manifest["sources"].as_a
+      sources = predicate["sources"].as_a
       sources.each do |entry|
         path = entry["path"].as_s
         file = if path.starts_with?(LIBRARY)
@@ -228,57 +306,77 @@ module Sparkle
       {problems, "#{sources.size} files"}
     end
 
-    private def self.derive_problems(manifest : JSON::Any, found : Hash(String, Array(String)) | String) : {Array(String), String}
+    private def self.derive_problems(predicate : JSON::Any, found : Hash(String, Array(String)) | String) : {Array(String), String}
       return {[found], ""} if found.is_a?(String)
-      checks = manifest["checks"].as_a
+      checks = predicate["checks"].as_a
       problems = checks.compact_map do |check|
         name = check["name"].as_s
         hashes = found[name]?
         next "#{name} is not proved droppable in these sources" unless hashes
-        "#{name} has other queries in these sources" unless hashes == check["queries"].as_a.map(&.["sha256"].as_s)
+        "#{name} has other queries in these sources" unless hashes == check["queries"].as_a.map { |query| sha256(query.as_s) }
       end
       count = checks.sum(&.["queries"].size)
       {problems, "#{count} #{count == 1 ? "query matches" : "queries match"} sparkle #{SPARKLE}"}
     end
 
-    # Checks `digest.sig` against the allowed signers in `signers`, and
-    # prints who signed; nil when there is nothing to check. Returns
-    # whether the step passed.
-    private def self.signature(output : IO, dir : String, signers : String?) : Bool
-      signature = File.join(dir, "digest.sig")
-      unless File.exists?(signature)
+    # Checks the signatures of `e` against the allowed signers in
+    # `signers`, and prints who signed. Returns whether the step passed.
+    private def self.signature(output : IO, e : Envelope, signers : String?) : Bool
+      if e.signatures.empty?
         output.puts signers ? "signature: none, though --signers was given" : "signature: none"
         return signers.nil?
       end
       unless signers
-        output.puts "signature: not checked (give --signers FILE)"
+        output.puts "signature: #{e.signatures.size} not checked (give --signers FILE)"
         return true
       end
-      principals = IO::Memory.new
-      Process.run("ssh-keygen", ["-Y", "find-principals", "-s", signature, "-f", signers], output: principals, error: Process::Redirect::Close)
-      principal = principals.to_s.lines.first?.try(&.strip)
-      unless principal
-        output.puts "signature: not by anyone in #{signers}"
-        return false
+      scratch do |dir|
+        pae_file = File.join(dir, "pae")
+        File.write(pae_file, pae(e.payload))
+        found = false
+        e.signatures.each_with_index do |each, i|
+          sig = File.join(dir, "#{i}.sig")
+          File.write(sig, armour(each.sig))
+          principals = IO::Memory.new
+          Process.run("ssh-keygen", ["-Y", "find-principals", "-s", sig, "-f", signers], output: principals, error: Process::Redirect::Close)
+          principal = principals.to_s.lines.first?.try(&.strip) || next
+          found = true
+          status = File.open(pae_file) do |input|
+            Process.run("ssh-keygen", ["-Y", "verify", "-f", signers, "-I", principal, "-n", NAMESPACE, "-s", sig], input: input, output: Process::Redirect::Close, error: Process::Redirect::Close)
+          end
+          if status.success?
+            output.puts "signature: ok, by #{principal}"
+            return true
+          end
+        end
+        output.puts found ? "signature: does not match the statement" : "signature: not by anyone in #{signers}"
+        false
       end
-      status = File.open(File.join(dir, "digest")) do |digest|
-        Process.run("ssh-keygen", ["-Y", "verify", "-f", signers, "-I", principal, "-n", NAMESPACE, "-s", signature], input: digest, output: Process::Redirect::Close, error: Process::Redirect::Close)
-      end
-      output.puts status.success? ? "signature: ok, by #{principal}" : "signature: does not match the digest"
-      status.success?
     rescue File::NotFoundError | IO::Error
       output.puts "signature: ssh-keygen not found"
       false
     end
 
-    private def self.query_problems(dir : String, manifest : JSON::Any, solver : String) : {Array(String), String}
+    # An SSH signature in base64, armoured as ssh-keygen reads it.
+    private def self.armour(sig : String) : String
+      "-----BEGIN SSH SIGNATURE-----\n#{sig.scan(/.{1,70}/).join('\n', &.[0])}\n-----END SSH SIGNATURE-----\n"
+    end
+
+    private def self.query_problems(predicate : JSON::Any, solver : String) : {Array(String), String}
       problems = [] of String
-      paths = manifest["checks"].as_a.flat_map(&.["queries"].as_a.map(&.["path"].as_s))
-      paths.each do |path|
-        answer = solve(solver, File.join(dir, path))
-        problems << "#{path}: #{answer}, not unsat" unless answer == "unsat"
+      count = 0
+      scratch do |dir|
+        predicate["checks"].as_a.each do |check|
+          check["queries"].as_a.each_with_index do |query, i|
+            count += 1
+            path = File.join(dir, "#{count}.smt2")
+            File.write(path, query.as_s)
+            answer = solve(solver, path)
+            problems << "#{check["name"].as_s}, query #{i + 1}: #{answer}, not unsat" unless answer == "unsat"
+          end
+        end
       end
-      {problems, "#{paths.size} unsat by #{File.basename(solver)}"}
+      {problems, "#{count} unsat by #{File.basename(solver)}"}
     end
 
     # The solver's first line for the query in `file`.

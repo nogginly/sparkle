@@ -57,7 +57,7 @@ flowchart LR
 
 ## A certificate
 
-`--certificate DIR` (which implies `--prove`) writes what the build relied on, so that someone else can check it without trusting the machine that built it.
+`--certificate FILE` (which implies `--prove`) writes what the build relied on, so that someone else can check it without trusting the machine that built it.
 
 ### What it can honestly claim
 
@@ -78,43 +78,46 @@ So the certificate is a **record that can be re-checked**, not a proof of the pr
 
 ### What it holds
 
-```
-DIR/
-  manifest.json     tools, flags, hashes, and one entry per dropped check
-  report.txt        the full `prove` report
-  queries/0001.smt2 one query per obligation behind a dropped check
-  ...
-  digest            sha256 of manifest.json
+One file, `NAME.cert.json`: an [in-toto](https://github.com/in-toto/attestation) statement in a [DSSE](https://github.com/secure-systems-lab/dsse) envelope, the format of Sigstore and SLSA attestations. The envelope carries the statement as base64 bytes, with any signatures beside them:
+
+```json
+{"payload": "<base64>", "payloadType": "application/vnd.in-toto+json", "signatures": []}
 ```
 
-`manifest.json`, with keys sorted so that the same build writes the same bytes:
+The statement names the binary as its subject, and holds the rest as its predicate, with keys sorted so that the same build writes the same bytes:
 
 ```json
 {
-  "binary": {"path": "nqueens", "sha256": "…"},
-  "checks": [
-    {"file": "main.spk", "line": 6, "col": 5, "kind": "overflow", "method": "C.sum_to",
-     "queries": [{"path": "queries/0001.smt2", "sha256": "…"}]}
-  ],
-  "flags": ["--prove"],
-  "report": {"path": "report.txt", "sha256": "…"},
-  "sources": [{"path": "main.spk", "sha256": "…"}],
-  "tools": {"ponyc": "0.78.2", "sparkle": "<git commit>", "z3": "5.5.0"}
+  "_type": "https://in-toto.io/Statement/v1",
+  "predicate": {
+    "checks": [
+      {"file": "main.spk", "line": 6, "col": 5, "kinds": ["overflow"], "methods": ["C.sum_to"],
+       "queries": ["(set-logic ALL)\n…(check-sat)\n"]}
+    ],
+    "flags": ["--prove"],
+    "report": "<the full prove report>",
+    "sources": [{"path": "main.spk", "sha256": "…"}],
+    "tools": {"ponyc": "0.78.2", "sparkle": "<git commit>", "z3": "4.13.0"}
+  },
+  "predicateType": "https://github.com/nogginly/sparkle/certificate/v1",
+  "subject": [{"name": "nqueens", "digest": {"sha256": "…"}}]
 }
 ```
 
-The `digest` file is the sha256 of `manifest.json`, which in turn holds the hashes of everything else: one value names the whole build. `--sign KEY` signs that value with an SSH key, as `digest.sig`, so that it says who built it; `ssh-keygen` checks it, and GitHub publishes each user's public keys at `github.com/USER.keys`.
+The sha256 of the statement's bytes is the certificate's digest: one value names the whole build. `--sign KEY` adds a DSSE signature made with an SSH key, so that it says who built it; `ssh-keygen` checks it, and GitHub publishes each user's public keys at `github.com/USER.keys`.
+
+A signature covers the payload's bytes as they travel, not their meaning. A verifier checks it before parsing, and nothing rebuilds the bytes from parsed JSON, so no canonical encoding is needed: a tool that re-serialised the statement, with its keys in another order, would break the signature of a genuine certificate. DSSE signs a pre-authentication encoding, `DSSEv1 LEN TYPE LEN PAYLOAD`, so that a signature for one payload type cannot be taken for another.
 
 ### Checking one
 
-`sparkle verify-cert DIR [PATH] [--binary FILE] [--solver cvc5] [--signers FILE]`, with the sources at `PATH`:
+`sparkle verify-cert FILE [PATH] [--binary FILE] [--solver cvc5] [--signers FILE]`, with the sources at `PATH`:
 
-1. Recompute the digest from `manifest.json`, and each hash in it from the files.
-2. Hash the sources at `PATH` (default `.`), and compare; a `.spk` there that the manifest does not list also fails.
+1. Read the envelope, and require an in-toto statement whose predicate is a Sparkle certificate.
+2. Hash the sources at `PATH` (default `.`), and compare; a `.spk` there that the statement does not list also fails.
 3. Run every query on the solver and require `unsat`.
-4. Derive the proof again: prove the sources with this `sparkle` and require each listed check, with the same queries. Only when the manifest names this `sparkle`'s commit.
-5. With `--signers`, check the signature of the digest and name the signer.
-6. With `--binary`, hash the binary and compare.
+4. Derive the proof again: prove the sources with this `sparkle` and require each listed check, with the same queries. Only when the statement names this `sparkle`'s commit.
+5. With `--signers`, check that some signature is by a listed signer, and name them.
+6. With `--binary`, hash the binary and compare with the subject.
 
 It reports each step, and exits 1 on any mismatch. Step 3 is the one that does not trust the builder's z3; step 4 the one that does not trust the builder's `sparkle`. Without step 4, an unsat query that is not the sources' own, such as `(assert false)` with its hashes made to match, would pass, since nothing else ties the queries to the sources.
 
@@ -123,10 +126,10 @@ The steps answer different questions, so they are reported apart:
 | Steps | Question | When they pass |
 |---|---|---|
 | 1 to 4 | Do these sources carry this proof? | The checks the certificate lists can be dropped from these sources |
-| 5 | Who vouches for it? | Someone in the signers file signed this digest |
+| 5 | Who vouches for it? | Someone in the signers file signed this statement |
 | 6 | Is this the binary that was certified? | The binary is the one built with them dropped |
 
-Signing and deriving complement each other. A signature says who to hold to account, not that the proof is right; deriving shows the proof but needs `sparkle`. So a CI job can build with `--certificate`, run `verify-cert` with deriving, and sign: a consumer then checks the signature and hashes with `ssh-keygen` and `sha256sum`, and the queries with any solver, trusting CI's run of `sparkle` but not whoever built the binary.
+Signing and deriving complement each other. A signature says who to hold to account, not that the proof is right; deriving shows the proof but needs `sparkle`. So a CI job can build with `--certificate`, run `verify-cert` with deriving, and then add its signature with `sign-cert`: a consumer then checks the signature and hashes with `ssh-keygen`, `jq` and `sha256sum`, and the queries with any solver, trusting CI's run of `sparkle` but not whoever built the binary.
 
 A binary is not expected to match after a rebuild elsewhere. Two builds on one machine with the same tools give the same bytes, with or without `--release`, but a different `ponyc`, LLVM or system library changes them. So a mismatch at step 4 says only that this binary is not the certified one: use the certified binary, or build again with `--certificate` and keep the new certificate with the new binary.
 
@@ -139,7 +142,7 @@ A binary is not expected to match after a rebuild elsewhere. Two builds on one m
 ## Phases
 
 1. **`--prove`** on `build` and `run`, dropping arithmetic and conversion checks under the rules above, with the summary line and the report. Built.
-2. **`--certificate DIR`** and `sparkle verify-cert`. Built, with a manifest that names a check as `--prove` does, and lists its kinds and methods; with deriving, and SSH signing (`--sign KEY`, `--signers FILE`).
+2. **`--certificate FILE`** and `sparkle verify-cert`. Built, as a DSSE envelope whose statement names a check as `--prove` does, and lists its kinds and methods; with deriving, and SSH signing (`--sign KEY`, `--signers FILE`).
 3. **Contract clauses**: a proved `guarantees`, `maintains` after a method, or a loop's or block's `maintains`. `expects` stays, as a caller outside the program can break it; a private method's `expects` could go when every call is proved. Built. The contracts pass, which runs as the sources are read, leaves out a clause whose name is droppable; a clause in a yielding method is named where it is written, so every copy goes or none. A proof "assuming" another method's promise is not used, though that promise's check stays: the prover counts a yielding method among those that keep a type's `maintains`, and the contracts pass does not check it after one.
 4. **Aliasing**: let checks that read sizes go, when the array is unshared. Built. Capabilities settle most: an `iso` or `trn` array has no other writable reference, and a `val` one cannot change. A `ref` field is unshared when every use, in every method of its type, is the receiver of a call, an index or `<<`, or an assignment of a new array; the local a yielding method's copy binds its receiver to counts as the field, so its uses must be the same. The size the prover gives an array after a call that may change it is shared unless the array is unshared, as is the size after a call that may change the object. A shared array's size is safe too until something runs: a call, a change to an array, or an operation the prover does not model. `Board.safe?` in nqueens reads a `box` board in a loop of comparisons, so `row - r` is proved from `r < board.size`. The walk marks each obligation with whether anything has run; a loop's pass that runs something marks its earlier obligations after the fact, as the next pass follows it.
 
