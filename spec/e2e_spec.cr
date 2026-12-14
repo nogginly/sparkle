@@ -275,7 +275,7 @@ describe "end to end" do
       err.should eq "main.spk:3:13: contract failed in Grid.total: expects cells.all? { |c| c < limit }\n"
       code, _, err = run_source(source.sub("LIMIT", "10").sub("VALUE", "40"))
       code.should eq 1
-      err.should eq "main.spk:12:19: contract failed in Grid.fill: maintains xs.all? { |x| x < 10 }\n"
+      err.should eq "main.spk:12:17: contract failed in Grid.fill: maintains xs.all? { |x| x < 10 }\n"
     end
 
     it "checks a block's maintains at both ends of each run, keeping the block's value" do
