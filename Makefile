@@ -10,7 +10,7 @@ TOOLS_PONYC ?= .tools/ponyc
 PREFIX ?= $(HOME)/.local/sparkle
 SPARKLE_VERSION = $(shell sed -n 's/^version: *//p' shard.yml)
 
-.PHONY: ponyc ponyc-source ponyc-source-install ameba build test lint install uninstall clean distclean
+.PHONY: ponyc ponyc-source ponyc-source-install ameba build test lint certify install uninstall clean distclean
 
 build:
 	@mkdir -p bin
@@ -21,6 +21,9 @@ test:
 
 lint:
 	bin/ameba src spec
+
+certify: build
+	sh script/certify.sh .certify
 
 ameba:
 	@if ! shards check >/dev/null 2>&1 || [ ! -x bin/ameba ]; then \
@@ -74,7 +77,7 @@ ponyc-source-install:
 	@echo "installed ponyc $(PONYC_VERSION), built from source, in $(TOOLS_PONYC)"
 
 clean:
-	rm -rf bin/sparkle bin/ponyc_shim.o .sparkle
+	rm -rf bin/sparkle bin/ponyc_shim.o .sparkle .certify
 
 distclean: clean
 	rm -rf bin .tools

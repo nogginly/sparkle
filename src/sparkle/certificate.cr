@@ -45,8 +45,9 @@ module Sparkle
     record Signature, keyid : String, sig : String
 
     # A certificate as read: the statement's bytes, as signed, and its
-    # signatures.
-    record Envelope, payload : String, signatures : Array(Signature)
+    # signatures. `sigstore` says it came from a Sigstore bundle, as GitHub
+    # attestations are, whose signatures `gh attestation verify` checks.
+    record Envelope, payload : String, signatures : Array(Signature), sigstore : Bool = false
 
     # Raised when a certificate is not an envelope holding a Sparkle
     # statement.
@@ -132,19 +133,38 @@ module Sparkle
       end + "\n"
     end
 
-    # Reads the envelope in `file`; raises `Unreadable` when it is not one
-    # whose payload is an in-toto statement.
+    # Reads the certificate in `file`: a DSSE envelope, a Sigstore bundle
+    # holding one, or JSON Lines of bundles, as `gh attestation download`
+    # writes, of which the first whose statement is a Sparkle certificate.
+    # Raises `Unreadable` when there is no envelope of an in-toto statement.
     def self.read(file : String) : Envelope
       raise Unreadable.new("#{file} not found") unless File.file?(file)
-      json = JSON.parse(File.read(file))
+      text = File.read(file)
+      documents = begin
+        [JSON.parse(text)]
+      rescue JSON::ParseException
+        text.lines.reject(&.blank?).map { |line| JSON.parse(line) }
+      end
+      envelopes = documents.map { |document| envelope_in(document["bundle"]? || document) }
+      envelopes.find { |e| sparkle?(e.payload) } || envelopes.first? || raise Unreadable.new("#{file} is empty")
+    rescue e : JSON::ParseException | KeyError | TypeCastError | Base64::Error
+      raise Unreadable.new(e.message)
+    end
+
+    private def self.envelope_in(document : JSON::Any) : Envelope
+      json = document["dsseEnvelope"]? || document
       raise Unreadable.new("payload type is not #{PAYLOAD_TYPE}") unless json["payloadType"]?.try(&.as_s?) == PAYLOAD_TYPE
       payload = String.new(Base64.decode(json["payload"].as_s))
       signatures = (json["signatures"]?.try(&.as_a?) || [] of JSON::Any).map do |each|
         Signature.new(each["keyid"]?.try(&.as_s?) || "", each["sig"].as_s)
       end
-      Envelope.new(payload, signatures)
-    rescue e : JSON::ParseException | KeyError | TypeCastError | Base64::Error
-      raise Unreadable.new(e.message)
+      Envelope.new(payload, signatures, !document["dsseEnvelope"]?.nil?)
+    end
+
+    private def self.sparkle?(payload : String) : Bool
+      JSON.parse(payload)["predicateType"]?.try(&.as_s?) == PREDICATE_TYPE
+    rescue JSON::ParseException
+      false
     end
 
     # DSSE's pre-authentication encoding of `payload`: the bytes a
@@ -187,6 +207,7 @@ module Sparkle
     # key `key`. Returns the problem when it cannot.
     def self.sign(file : String, key : String) : String?
       e = read(file)
+      return "cannot sign: #{file} is a Sigstore bundle" if e.sigstore
       scratch do |dir|
         pae_file = File.join(dir, "pae")
         File.write(pae_file, pae(e.payload))
@@ -322,6 +343,10 @@ module Sparkle
     # Checks the signatures of `e` against the allowed signers in
     # `signers`, and prints who signed. Returns whether the step passed.
     private def self.signature(output : IO, e : Envelope, signers : String?) : Bool
+      if e.sigstore
+        output.puts signers ? "signature: in a Sigstore bundle, which --signers cannot check" : "signature: in a Sigstore bundle; check it with gh attestation verify"
+        return signers.nil?
+      end
       if e.signatures.empty?
         output.puts signers ? "signature: none, though --signers was given" : "signature: none"
         return signers.nil?

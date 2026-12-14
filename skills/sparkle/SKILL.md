@@ -32,7 +32,7 @@ Hello, world!
 | `--release` (with `build` or `run`) | Optimise the code, and check only `expects` contracts; builds take about twice as long |
 | `--prove` (with `build` or `run`) | Leave out the overflow, conversion and contract checks `sparkle prove` shows cannot fail; needs `z3`. Prints `dropped A of B arithmetic checks and C of D contract checks` |
 | `sparkle build PATH --certificate FILE` | As `--prove`, and write what it relied on to one file, `NAME.cert.json`: an in-toto statement in a DSSE envelope, with hashes and a query per dropped check; `--sign KEY` signs it with an SSH key |
-| `sparkle verify-cert FILE [PATH]` | Re-check a certificate against the sources at `PATH`, deriving the proof again; `--binary FILE` checks the binary, `--signers FILE` the signature, `--solver CMD` uses another solver |
+| `sparkle verify-cert FILE [PATH]` | Re-check a certificate, or a GitHub attestation of one (`gh attestation download`), against the sources at `PATH`, deriving the proof again; `--binary FILE` checks the binary, `--signers FILE` the signature, `--solver CMD` uses another solver |
 | `sparkle sign-cert FILE KEY` | Add a signature by an SSH key to a certificate |
 | `sparkle translate PATH` | Print the Pony syntax tree it compiles, to see how code was read |
 
