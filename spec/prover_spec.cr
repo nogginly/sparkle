@@ -1147,4 +1147,62 @@ describe "sparkle prove" do
     ]
     code.should eq 1
   end
+
+  it "keeps the value of an integer through a Pony conversion that fits, and wraps one that may not" do
+    _, lines = prove(<<-SPK)
+      primitive Digits
+        def last(x : UInt64) : UInt8
+          (x % 10).u8 + 240
+        end
+
+        def low(x : UInt64) : UInt8
+          x.u8 + 1
+        end
+
+        def picked(x : UInt64, big : Bool) : USize
+          d = big ? x % 100 : 0
+          d.usize + 1
+        end
+      end
+      SPK
+    lines.should contain "p.spk:3:5: overflow: proved"
+    lines.should contain "p.spk:7:5: overflow: counterexample, when x = 255"
+    lines.should contain "p.spk:12:5: overflow: proved"
+  end
+
+  it "knows the fields a new object's constructor set from its arguments" do
+    _, lines = prove(<<-SPK)
+      actor Worker
+        @n : USize
+        @label : USize
+
+        def self.new(n : USize, label : USize)
+          @n = n
+          @label = label
+        end
+
+        on work(i : USize)
+          expects i < @n
+          None
+        end
+
+        on relabel(label : USize)
+          @label = label
+        end
+      end
+
+      primitive Start
+        def go(n : USize)
+          expects n > 3
+          Worker.new(n, 7) <~ work(3)
+        end
+
+        def stray(n : USize)
+          Worker.new(n, 7) <~ work(n)
+        end
+      end
+      SPK
+    lines.should contain "p.spk:23:5: expects i < @n of Worker.work: proved"
+    lines.should contain "p.spk:27:5: expects i < @n of Worker.work: counterexample, when n = 0"
+  end
 end

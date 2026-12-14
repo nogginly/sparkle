@@ -82,6 +82,7 @@ module Sparkle
     @stirred = false
     @unshared = {} of String => Set(String)
     @fixed = {} of String => Set(String)
+    @made = {} of UInt64 => Hash(String, Term)
 
     # A loop being walked: its clauses, how the report names it, and the
     # state at each `break` in it.
@@ -236,6 +237,7 @@ module Sparkle
       @sizes = [] of String
       @trusted = Set(String).new
       @stirred = false
+      @made = {} of UInt64 => Hash(String, Term)
     end
 
     # Whether `maintains` must hold after `m`, as Contracts checks it.
@@ -648,7 +650,7 @@ module Sparkle
         havoc if changes_self?(target)
         return
       end
-      int = Smt.integer(e.type) || @types[name]?
+      int = Smt.integer(e.type) || @types[name]? || value_type(e.value)
       if int && v.int
         @facts << Smt.in_range(v.text, int)
         @types[name] = int
@@ -710,8 +712,8 @@ module Sparkle
         return unknown(e)
       end
       if recv && PONY_CONVERSIONS.includes?(e.name) && e.args.empty?
-        value(recv)
-        return fresh("value")
+        v = value(recv)
+        return plain?(recv) && v.int ? wrapped(v, PONY_TARGETS[e.name]) : fresh("value")
       end
       value(recv) if recv
       args = e.args.map { |arg| value(arg) }
@@ -725,6 +727,14 @@ module Sparkle
         partial(e)
         fresh("value")
       end
+    end
+
+    # `x.u8` and the like on an integer: `x` wrapped into the target type,
+    # as Pony's conversions do, so a value that fits keeps its value.
+    private def wrapped(v : Term, target : String) : Term
+      low, high = Smt::RANGES[target]? || return fresh("value")
+      base = Smt.number(low)
+      Term.new("(+ (mod (- #{v.text} #{base}) #{Smt.number(high - low + 1)}) #{base})", true)
     end
 
     # A call whose name ends in `!` may raise.
@@ -845,6 +855,36 @@ module Sparkle
       end
     end
 
+    # The fields a call of the constructor `m` sets, bound to the terms in
+    # `scope`: those `fixed` says keep their value, that `m` assigns once,
+    # as a statement of its own, from a parameter it never reassigns.
+    # `@n = n` in `def self.new(n : USize)` gives `@n` the argument's term.
+    private def made_fields(decl : TypeDecl, m : Method, scope : Hash(String, Term)) : Hash(String, Term)
+      made = {} of String => Term
+      body = m.body || return made
+      writes = Hash(String, Int32).new(0)
+      body.each do |stmt|
+        Walk.find(stmt) do |e|
+          if e.is_a?(Assign) || e.is_a?(OpAssign)
+            target = e.target
+            writes["@#{target.name}"] += 1 if target.is_a?(IVarRef)
+            writes[target.name] += 1 if target.is_a?(Ident)
+          end
+          false
+        end
+      end
+      kept = fixed(decl)
+      body.each do |stmt|
+        next unless stmt.is_a?(Assign)
+        target, source = stmt.target, stmt.value
+        next unless target.is_a?(IVarRef) && source.is_a?(Ident)
+        next unless kept.includes?(target.name) && writes["@#{target.name}"] == 1 && writes[source.name] == 0
+        term = scope[source.name]? || next
+        made["@#{target.name}"] = term
+      end
+      made
+    end
+
     # Adds to `written` the fields an assignment `e` writes: `x.@name`
     # anywhere, and `@name` when `own`, in a method of the type. False, so
     # that a walk goes on.
@@ -902,6 +942,10 @@ module Sparkle
     private def contracted(e : Call, target : {TypeDecl, Method, Bool}, args : Array(Term), named : Hash(String, Term)) : Term
       decl, m, own = target
       scope = bindings(m, args, named)
+      @made[e.object_id] = made_fields(decl, m, scope) if m.self_recv
+      if !own && (made = e.recv.try { |recv| @made[recv.object_id]? })
+        scope = made.merge(scope)
+      end
       entry = own ? scope.merge(fields(@vars)) : scope
       expects(e, decl, m, own, entry)
       havoc if !e.post && changes_self?(e) && (!own || mutates?(m))
@@ -1650,9 +1694,17 @@ module Sparkle
     private def assigned_type(e : Assign | OpAssign) : String?
       case e
       in OpAssign then Smt.integer(e.checked)
-      in Assign
-        value = e.value
-        Smt.integer(e.type) || (value.is_a?(Binary) || value.is_a?(Unary) ? Smt.integer(value.checked) : nil)
+      in Assign   then Smt.integer(e.type) || value_type(e.value)
+      end
+    end
+
+    # The integer type checked arithmetic shows `e` has: its own, or, for a
+    # ternary or parentheses, that of a part.
+    private def value_type(e : Expr) : String?
+      case e
+      when Binary, Unary then Smt.integer(e.checked)
+      when Paren         then value_type(e.expr)
+      when Ternary       then value_type(e.then_) || value_type(e.else_)
       end
     end
 
