@@ -221,6 +221,32 @@ describe "sparkle build --prove" do
     said.should contain "dropped 2 of 3 arithmetic checks"
   end
 
+  it "drops a check that rests on what all? says of a val array, and keeps it on a ref one once a call runs" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive P
+        def frozen!(xs : val Array(U32)) : U32
+          expects xs.all? { |c| c < 100 }
+          Clock.tick
+          xs[0]! + 1
+        end
+
+        def shared!(xs : Array(U32)) : U32
+          expects xs.all? { |c| c < 100 }
+          Clock.tick
+          xs[0]! + 1
+        end
+      end
+
+      primitive Clock
+        def tick
+          None
+        end
+      end
+      SPK
+    report.should contain "main.spk:11:5: overflow: proved"
+    said.should contain "dropped 1 of 2 arithmetic checks"
+  end
+
   it "keeps the checks of a method the prover did not walk to the end" do
     code, said, _, report = build_proved(<<-SPK)
       class C

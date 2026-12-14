@@ -24,10 +24,12 @@ primitive Fixed
     result
   end
 
-  def subtract(a : Array(UInt64), b : Array(UInt64))
+  def subtract(a : Array(UInt64), b : val Array(UInt64))
+    expects a.all? { |limb| limb < base }, b.all? { |limb| limb < base }
     borrow : UInt64 = 0
     i = a.size
     while i > 0
+      maintains borrow <= 1, a.all? { |limb| limb < base }
       i -= 1
       x = a[i]? || 0
       y = (b[i]? || 0) + borrow
@@ -47,10 +49,12 @@ primitive Fixed
     end
   end
 
-  def add(a : Array(UInt64), b : box Array(UInt64))
+  def add(a : Array(UInt64), b : val Array(UInt64))
+    expects a.all? { |limb| limb < base }, b.all? { |limb| limb < base }
     carry : UInt64 = 0
     i = a.size
     while i > 0
+      maintains carry <= 1, a.all? { |limb| limb < base }
       i -= 1
       sum = (a[i]? || 0) + (b[i]? || 0) + carry
       carry = sum / base
@@ -63,8 +67,10 @@ primitive Fixed
 
   def divide(a : Array(UInt64), d : UInt64)
     expects d >= 1 && d <= 18_446_744_073
+    expects a.all? { |limb| limb < base }
     remainder : UInt64 = 0
     a.size.times do |i|
+      maintains remainder < d, a.all? { |limb| limb < base }
       current = remainder * base + (a[i]? || 0)
       begin
         a[i]! = current / d
@@ -98,9 +104,9 @@ actor Worker
     expects k <= 1_000_000_000
     value = recover val do
       t = Fixed.ratio(4, 8 * k + 1, limbs)
-      Fixed.subtract(t, Fixed.ratio(2, 8 * k + 4, limbs))
-      Fixed.subtract(t, Fixed.ratio(1, 8 * k + 5, limbs))
-      Fixed.subtract(t, Fixed.ratio(1, 8 * k + 6, limbs))
+      Fixed.subtract(t, recover val do Fixed.ratio(2, 8 * k + 4, limbs) end)
+      Fixed.subtract(t, recover val do Fixed.ratio(1, 8 * k + 5, limbs) end)
+      Fixed.subtract(t, recover val do Fixed.ratio(1, 8 * k + 6, limbs) end)
       k.usize.times { |i| Fixed.divide(t, 16) }
       t
     end

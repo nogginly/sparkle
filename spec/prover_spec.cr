@@ -1205,4 +1205,92 @@ describe "sparkle prove" do
     lines.should contain "p.spk:23:5: expects i < @n of Worker.work: proved"
     lines.should contain "p.spk:27:5: expects i < @n of Worker.work: counterexample, when n = 0"
   end
+
+  it "keeps what all? in a clause says of an array's elements through reads and changes" do
+    _, lines = prove(<<-SPK)
+      class Grid
+        def read!(xs : val Array(U32), i : USize) : U32
+          expects xs.all? { |c| c < 100 }
+          xs[i]! + 1
+        end
+
+        def each_of(xs : val Array(U32)) : U32
+          expects xs.size < 10, xs.all? { |c| c < 100 }
+          last : U32 = 0
+          xs.each do |c|
+            last = c + 1
+          end
+          last
+        end
+
+        def written!(xs : ref Array(U32), i : USize) : U32
+          expects xs.all? { |c| c < 100 }
+          xs[i]! = 200
+          xs[i]! + 1
+        end
+
+        def popped!(xs : ref Array(U32)) : U32
+          expects xs.all? { |c| c < 100 }
+          xs.pop!
+          xs.pop! + 1
+        end
+
+        def built(x : U32) : U32
+          xs = [] of U32
+          xs.push(x % 50)
+          xs << 7
+          take(xs)
+        end
+
+        def stray(x : U32) : U32
+          xs = [5] of U32
+          xs.push(x)
+          take(xs)
+        end
+
+        def take(xs : ref Array(U32)) : U32
+          expects xs.all? { |c| c < 100 }
+          0
+        end
+      end
+      SPK
+    lines.should contain "p.spk:4:5: overflow: proved"
+    lines.should contain "p.spk:11:14: overflow: proved"
+    lines.should contain "p.spk:19:5: overflow: counterexample"
+    lines.should contain "p.spk:25:5: overflow: proved"
+    lines.should contain "p.spk:32:5: expects xs.all? { |c| c < 100 } of Grid.take: proved"
+    lines.should contain "p.spk:38:5: expects xs.all? { |c| c < 100 } of Grid.take: counterexample, when x = 100"
+  end
+
+  it "keeps what all? says through a loop that writes elements, and a read with a default" do
+    _, lines = prove(<<-SPK)
+      primitive Fixed
+        def halve(a : Array(UInt64), b : val Array(UInt64))
+          expects a.all? { |limb| limb < 1000 }, b.all? { |limb| limb < 1000 }
+          i = a.size
+          while i > 0
+            maintains a.all? { |limb| limb < 1000 }
+            i -= 1
+            x = (a[i]? || 0) + (b[i]? || 0)
+            begin
+              a[i]! = x / 2
+            rescue
+            end
+          end
+        end
+
+        def aliased(a : Array(UInt64), b : Array(UInt64))
+          expects b.all? { |limb| limb < 1000 }
+          begin
+            a[0]! = 5_000
+          rescue
+          end
+          x = (b[0]? || 0) + 1
+        end
+      end
+      SPK
+    lines.should contain "p.spk:6:17: maintains a.all? { |limb| limb < 1000 } after a pass of the loop at 5:5: proved"
+    lines.should contain "p.spk:8:11: overflow: proved"
+    lines.should contain "p.spk:22:9: overflow: counterexample, when b.size = 1"
+  end
 end

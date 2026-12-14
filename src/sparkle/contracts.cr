@@ -429,8 +429,13 @@ module Sparkle
         e.body = e.body.map { |stmt| view(stmt, params, inner).as(Expr) }
         e
       else
-        e.recv = viewed(e) if e.is_a?(Call) && e.recv.nil? && !locals.includes?(e.name) && !params.includes?(e.name)
+        block = e.is_a?(Call) ? e.block : nil
+        if e.is_a?(Call)
+          e.recv = viewed(e) if e.recv.nil? && !locals.includes?(e.name) && !params.includes?(e.name)
+          e.block = nil
+        end
         Walk.map_children(e) { |child| view(child, params, locals) }
+        e.block = view(block, params, locals).as(Lambda) if block && e.is_a?(Call)
         e
       end
     end

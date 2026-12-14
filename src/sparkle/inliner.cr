@@ -403,12 +403,12 @@ module Sparkle
     private def each_body(e : Expr, & : Array(Expr) -> Nil) : Nil
       case e
       when If                then yield e.then_; e.else_.try { |blk| yield blk }
-      when While             then yield e.body
+      when While             then yield e.checks; yield e.body
       when Case              then e.whens.each { |branch| yield branch.body }; e.else_.try { |blk| yield blk }
       when Begin             then yield e.body; e.rescue_body.try { |blk| yield blk }; e.ensure_body.try { |blk| yield blk }
       when Recover           then yield e.body
-      when Call              then e.block.try { |blk| yield blk.body }
-      when Lambda            then yield e.body
+      when Call              then e.block.try { |blk| yield blk.checks; yield blk.body }
+      when Lambda            then yield e.checks; yield e.body
       when Sequence, RunOnce then yield e.body
       end
     end

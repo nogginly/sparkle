@@ -140,7 +140,7 @@ module Sparkle
       return unless term.kind == :absent && (local = term.local) && (type = term.type)
       name = fresh(local)
       @decided = true
-      Case.new(e.line, e.col, Ident.new(e.line, e.col, local), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], stmts(rename(rest, local, name)))], stmts(e.then_))
+      Case.new(e.line, e.col, Ident.new(e.line, e.col, local), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type, narrows: true).as(Expr)], stmts(rename(rest, local, name)))], stmts(e.then_))
     end
 
     private def expr(e : Expr) : Expr
@@ -370,7 +370,7 @@ module Sparkle
       name = fresh("value")
       @decided = true
       compared = Binary.new(e.line, e.col, e.op, Ident.new(e.line, e.col, name), e.right)
-      pattern = TypePattern.new(e.line, e.col, name, type)
+      pattern = TypePattern.new(e.line, e.col, name, type, narrows: true)
       Case.new(e.line, e.col, e.left, [When.new(e.line, e.col, [pattern.as(Expr)], [compared.as(Expr)])], [BoolLit.new(e.line, e.col, e.op == "!=").as(Expr)])
     end
 
@@ -461,7 +461,7 @@ module Sparkle
       elsif e.op == "||" && term.kind == :present && (subject = term.subject) && type
         name = fresh(local || "value")
         @decided = true
-        return Case.new(e.line, e.col, expr(subject), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], [Ident.new(e.line, e.col, name).as(Expr)])], [expr(e.right)])
+        return Case.new(e.line, e.col, expr(subject), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type, narrows: true).as(Expr)], [Ident.new(e.line, e.col, name).as(Expr)])], [expr(e.right)])
       end
       e.left = truth(e.left)
       e.right = truth(e.right)
@@ -471,7 +471,7 @@ module Sparkle
     private def narrowed_value(at : Expr, local : String, type : TypeNode, value : Expr, otherwise : Expr) : Expr
       name = fresh(local)
       @decided = true
-      Case.new(at.line, at.col, Ident.new(at.line, at.col, local), [When.new(at.line, at.col, [TypePattern.new(at.line, at.col, name, type).as(Expr)], [expr(rename_expr(value, local, name))])], [otherwise] of Expr)
+      Case.new(at.line, at.col, Ident.new(at.line, at.col, local), [When.new(at.line, at.col, [TypePattern.new(at.line, at.col, name, type, narrows: true).as(Expr)], [expr(rename_expr(value, local, name))])], [otherwise] of Expr)
     end
 
     # `!x` on an optional is `x.nil?`.
@@ -492,7 +492,7 @@ module Sparkle
         type = optional(recv) || return children(e)
         name, body = try_body(e)
         @decided = true
-        return Case.new(e.line, e.col, expr(recv), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type).as(Expr)], stmts(body))], [NilLit.new(e.line, e.col).as(Expr)])
+        return Case.new(e.line, e.col, expr(recv), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type, narrows: true).as(Expr)], stmts(body))], [NilLit.new(e.line, e.col).as(Expr)])
       end
       if recv && e.name == "string" && e.args.empty? && e.block.nil? && (shown = shown_nil(e, recv))
         return shown

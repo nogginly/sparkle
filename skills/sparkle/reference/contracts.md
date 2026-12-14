@@ -55,6 +55,7 @@ left 70
 - The body starts at the first line that is not a clause.
 - Commas separate conditions; each is checked and reported on its own.
 - In `guarantees`, `result` is the return value and `old(expr)` is `expr` before the body ran. `old` needs a `val` value, such as a number or `Bool`: write `old(@items.size)`, not `old(@items)`.
+- A condition may call a method with a block. `expects cells.all? { |c| c < limit }` checks every element, so it costs a pass over the array each time it runs.
 - `expects`, `guarantees` and `maintains` are reserved words.
 
 ## Failure
@@ -185,6 +186,24 @@ primitive Board
   end
 end
 ```
+
+An element of an array is any value of its type, unless a clause says otherwise. `a.all? { |x| P }` in an `expects` or a `maintains` says each element satisfies `P`, and the prover keeps that for each element the method reads, through `a[i]!`, `a[i]? || d`, `pop!` or `each`:
+
+```crystal
+primitive Board
+  def safe?(board : box Array(USize), col : USize) : Bool
+    expects col <= 4_294_967_295, board.size <= 4_294_967_295
+    expects board.all? { |c| c <= 4_294_967_295 }
+    row = board.size
+    board.each_with_index do |c, r|
+      return false if c + (row - r) == col   # now dropped too: c is bounded
+    end
+    true
+  end
+end
+```
+
+A change keeps it when the prover can follow it: `push`, `<<` or `a[i] = v` of a value that satisfies `P`, a removal, or `clear`. A loop that writes elements needs the clause in its own `maintains`. A write to one shared array may change another that is the same array, so the prover forgets what it knew of every other shared array's elements; give an array that is only read the type `val` to keep them.
 
 A field that only constructors assign keeps its value through calls, so a bound stated once holds everywhere:
 
