@@ -110,6 +110,9 @@ module Sparkle
     @templates = [] of Template
     @holding = {} of String => String
     @params = Set(String).new
+    @kept = Set(String).new
+    @kept_ids = Set(String).new
+    @shared = {} of String => Array(String)
     @contents = {} of String => Change
     @definitions = [] of String
 
@@ -192,6 +195,9 @@ module Sparkle
       @label = label
       m.params.each { |param| input(param.name, param.name, param.type, unshared_cap?(param.type)) }
       @params = m.params.compact_map { |param| unshared_cap?(param.type) ? @vars[param.name]?.try(&.array) : nil }.to_set
+      @kept = kept_locals(m)
+      @kept_ids = Set(String).new
+      @shared = {} of String => Array(String)
       fields = decl.fields
       if m.self_recv
         fields.each do |field|
@@ -291,12 +297,12 @@ module Sparkle
     private def input(name : String, symbol : String, type : TypeNode?, unshared = false) : Nil
       if array?(type)
         sym = symbol("#{symbol}_size")
-        @sizes << sym unless unshared
         @decls << "(declare-const #{sym} Int)"
         @facts << Smt.in_range(sym, "USize")
         @inputs[sym] = "#{name}.size"
         term = new_array(element_type(type), sym)
-        @trusted << term.array.as(String) if unshared
+        id = term.array.as(String)
+        unshared ? (@trusted << id) : share(id, sym)
         @vars[name] = term
         return
       end
@@ -402,6 +408,7 @@ module Sparkle
       when Call      then call(e)
       when Old       then old(e)
       when ResultRef then @vars["result"]? || unknown(e)
+      when Recover   then recovered(e)
       when Sequence  then sequence(e)
       when Assign    then assign(e) || unknown(e)
       when OpAssign  then op_assign(e) || unknown(e)
@@ -436,6 +443,15 @@ module Sparkle
       @stirred ||= stirs_node?(e)
       Walk.map_children(e) { |child| value(child); child }
       unknown(e)
+    end
+
+    # A `recover` block's value; an array it gives as `iso`, `trn` or `val`
+    # is unshared from then on.
+    private def recovered(e : Recover) : Term
+      v = block(e.body, true) || return fresh("value")
+      id = v.array
+      unshare(id) if id && (e.cap || "iso").in?(UNSHARED_CAPS)
+      v
     end
 
     private def if_(e : If) : Term
@@ -708,6 +724,14 @@ module Sparkle
         @facts << Smt.in_range(v.text, int)
         @types[name] = int
       end
+      if id = v.array
+        if @kept.includes?(name) && Prover.new_array?(e.value)
+          @trusted << id
+          @kept_ids << id
+        elsif @kept_ids.includes?(id) && !@kept.includes?(name)
+          @trusted.delete(id)
+        end
+      end
       @vars[name] = v
     end
 
@@ -750,7 +774,21 @@ module Sparkle
         array_call(e, arr)
       elsif (recv.nil? || recv.is_a?(SelfRef)) && e.args.empty? && e.named.empty? && (body = getter(e.name))
         inline(body)
+      elsif recv.is_a?(TypeRef) && e.args.empty? && e.named.empty?
+        primitive_getter(e)
       end
+    end
+
+    # `P.name` read in place, for a getter of the primitive `P`.
+    private def primitive_getter(e : Call) : Term?
+      decl = callee(e).try(&.[0]) || return
+      return unless decl.kind == "primitive"
+      body = getter(e.name, decl) || return
+      saved = @decl
+      @decl = decl
+      inline(body)
+    ensure
+      @decl = saved if saved
     end
 
     private def call(e : Call) : Term
@@ -779,7 +817,7 @@ module Sparkle
       if target = callee(e)
         contracted(e, target, args, named)
       else
-        (args + named.values).each { |arg| forget(arg) }
+        (args + named.values).each { |arg| passed(arg) }
         havoc if !e.post && changes_self?(e)
         partial(e)
         fresh("value")
@@ -804,15 +842,43 @@ module Sparkle
       resize(arg.array || return)
     end
 
+    # An array passed to a call: another reference may hold it from then
+    # on, and it may come back with another size.
+    private def passed(arg : Term) : Nil
+      escaped(arg)
+      resize(arg.array || return)
+    end
+
+    # An array that another reference may hold from now on: one the walk
+    # knew to be unshared until then no longer is.
+    private def escaped(arg : Term) : Nil
+      id = arg.array || return
+      @trusted.delete(id) if @kept_ids.includes?(id)
+    end
+
     # Gives the array `id` an unknown size, listed among the sizes a
     # dropped check may not rest on unless no other reference can change
     # that array.
     private def resize(id : String) : Nil
       @stirred = true
       term = fresh("size", "USize")
-      @sizes << term.text unless @trusted.includes?(id)
+      share(id, term.text) unless @trusted.includes?(id)
       @vars[id] = term
       renew(id)
+    end
+
+    # Lists `symbol`, a fact about array `id`, among those a dropped check
+    # may not rest on once code has run.
+    private def share(id : String, symbol : String) : Nil
+      @sizes << symbol
+      (@shared[id] ||= [] of String) << symbol
+    end
+
+    # Array `id` is now unshared: what is known of it stays known.
+    private def unshare(id : String) : Nil
+      @trusted << id
+      @kept_ids.delete(id)
+      @shared.delete(id).try { |symbols| @sizes -= symbols }
     end
 
     # Starts a new state of the contents of array `id`, made by `change`
@@ -901,7 +967,7 @@ module Sparkle
 
     private def flag(id : String, shared : Bool = true) : String
       term = fresh("all", type: NamedType.new(0, 0, "Bool")).text
-      @sizes << term if shared && !@trusted.includes?(id)
+      share(id, term) if shared && !@trusted.includes?(id)
       term
     end
 
@@ -1017,6 +1083,44 @@ module Sparkle
       end
     end
 
+    # The locals of `m` whose arrays the walk can follow: each is assigned
+    # only new arrays or calls' results, and every use is as the receiver
+    # or an argument of a call, an index, the left of `<<`, the method's
+    # value, a returned value, a `recover`'s value, or consumed. A call's
+    # argument escapes when
+    # the walk says so (`passed`).
+    private def kept_locals(m : Method) : Set(String)
+      body = m.body || return Set(String).new
+      safe = Set(UInt64).new
+      body.last?.try { |last| safe << last.object_id }
+      assigned = {} of String => Bool
+      uses = [] of Ident
+      body.each do |stmt|
+        Walk.find(stmt) do |e|
+          case e
+          when Call
+            e.recv.try { |recv| safe << recv.object_id }
+            arguments(e).each { |arg| safe << arg.object_id }
+          when Index   then safe << e.recv.object_id
+          when Binary  then safe << e.left.object_id if e.op == "<<"
+          when Return  then e.value.try { |value| safe << value.object_id }
+          when Consume then safe << e.expr.object_id
+          when Recover then e.body.last?.try { |last| safe << last.object_id if (e.cap || "iso").in?(UNSHARED_CAPS) }
+          when Assign
+            target = e.target
+            if target.is_a?(Ident)
+              safe << target.object_id
+              assigned[target.name] = assigned.fetch(target.name, true) && (Prover.new_array?(e.value) || e.value.is_a?(Call))
+            end
+          when Ident then uses << e
+          end
+          false
+        end
+      end
+      unsafe = uses.reject { |use| safe.includes?(use.object_id) }.map(&.name).to_set
+      assigned.select { |name, fresh| fresh && !unsafe.includes?(name) }.keys.to_set
+    end
+
     # Every declaration of `decl`'s type, the first and each reopening.
     private def declarations(decl : TypeDecl) : Array(TypeDecl)
       @programs.flat_map(&.items).compact_map { |item| item.as?(TypeDecl) }.select { |item| item.name == decl.name }
@@ -1108,9 +1212,9 @@ module Sparkle
 
     # The body of a method on this object that cannot change it and is one
     # expression, such as `def size : USize`, which is read in its place.
-    private def getter(name : String) : Expr?
+    private def getter(name : String, decl : TypeDecl? = @decl) : Expr?
       return if @depth >= 3
-      m = @decl.try(&.methods.find { |each| each.name == name && !each.self_recv }) || return
+      m = decl.try(&.methods.find { |each| each.name == name && !each.self_recv }) || return
       return unless m.params.empty? && m.kind == "def" && m.expects.empty?
       return if mutates?(m)
       body = m.body || return
@@ -1135,10 +1239,12 @@ module Sparkle
       end
       entry = own ? scope.merge(fields(@vars)) : scope
       expects(e, decl, m, own, entry)
-      (args + named.values).each { |arg| forget(arg) }
+      terms = args + named.values
+      confined = confined?(e, decl, m, terms)
+      terms.each { |arg| confined ? forget(arg) : passed(arg) }
       havoc if !e.post && changes_self?(e) && (!own || mutates?(m))
       partial(e)
-      result = fresh("value", Smt.integer(m.ret), m.ret)
+      result = returned(e, decl, m)
       return result if e.post
       after = scope.merge({"result" => result})
       after.merge!(fields(@vars)) if own
@@ -1149,6 +1255,41 @@ module Sparkle
       end
       @assumed << "#{decl.name}.#{m.name}" if !m.guarantees.empty? || (kept && !decl.maintains.empty?)
       result
+    end
+
+    # A call's result: a new array of unknown size and contents when `m`
+    # returns an array, shared unless its type is `iso`, `trn` or `val`;
+    # else a value within the return type.
+    private def returned(e : Call, decl : TypeDecl, m : Method) : Term
+      return fresh("value", Smt.integer(m.ret), m.ret) unless array?(m.ret)
+      size = fresh("size", "USize").text
+      term = new_array(element_type(m.ret), size)
+      id = term.array.as(String)
+      if unshared_cap?(m.ret)
+        @trusted << id
+      elsif decl.kind == "primitive" && arguments(e).all? { |arg| plain?(arg) }
+        @trusted << id
+        @kept_ids << id
+      else
+        share(id, size)
+      end
+      term
+    end
+
+    # Whether a call on a primitive can keep no reference to the arrays
+    # passed to it: the others are plain values or arrays of integers, and
+    # it returns nothing that could hold one.
+    private def confined?(e : Call, decl : TypeDecl, m : Method, terms : Array(Term)) : Bool
+      return false unless decl.kind == "primitive"
+      ret = m.ret
+      return false unless ret.nil? || Smt.integer(ret) || (ret.is_a?(NamedType) && ret.name.in?("Bool", "None"))
+      arguments(e).zip(terms).all? do |arg, term|
+        plain?(arg) || !!term.array.try { |id| Smt.integer(@elements[id]?) }
+      end
+    end
+
+    private def arguments(e : Call) : Array(Expr)
+      e.args + e.named.map(&.value)
     end
 
     # A bare name that is no variable: a call on `self` when the type has a
@@ -1298,8 +1439,9 @@ module Sparkle
     # The array a variable holds, when the prover knows its size.
     private def array_value(e : Expr) : Term?
       term = case e
-             when Ident   then @vars[e.name]?
-             when IVarRef then @vars["@#{e.name}"]?
+             when Ident     then @vars[e.name]?
+             when IVarRef   then @vars["@#{e.name}"]?
+             when ResultRef then @vars["result"]?
              end
       term if term && (id = term.array) && @vars.has_key?(id)
     end
@@ -1324,6 +1466,7 @@ module Sparkle
       raise Untranslatable.new if @clause
       args = e.args.map { |arg| value(arg) }
       e.named.each { |arg| value(arg.value) }
+      args.each { |arg| escaped(arg) }
       @stirred = true
       case {e.name, args.size}
       when {"push", 1}, {"<<", 1}, {"unshift", 1}
@@ -1901,12 +2044,16 @@ module Sparkle
     private def plain_call?(e : Call) : Bool
       recv = e.recv
       return false unless e.args.empty? && e.named.empty? && e.block.nil?
+      if recv.is_a?(TypeRef)
+        decl = callee(e).try(&.[0])
+        return !decl.nil? && decl.kind == "primitive" && plain_getter?(e.name, decl)
+      end
       return !!array_value(recv) && e.name.in?("size", "empty?") if recv && !recv.is_a?(SelfRef)
       plain_getter?(e.name)
     end
 
-    private def plain_getter?(name : String) : Bool
-      body = getter(name)
+    private def plain_getter?(name : String, decl : TypeDecl? = @decl) : Bool
+      body = getter(name, decl)
       !body.nil? && plain?(body)
     end
 
@@ -1942,7 +2089,9 @@ module Sparkle
     # What a call in a loop's body may change: arrays it is given, the
     # array it is called on, and, returned, whether this object.
     private def call_changes(e : Call) : Bool
-      e.args.each { |arg| (arr = array_value(arg)) && forget(arr) }
+      terms = arguments(e).map { |arg| array_value(arg) || Term.new("", true) }
+      confined = callee(e).try { |decl, method, _| confined?(e, decl, method, terms) }
+      e.args.each { |arg| (arr = array_value(arg)) && (confined ? forget(arr) : passed(arr)) }
       recv = e.recv
       return false if recv && READS.includes?(e.name) && e.args.empty?
       if recv && (arr = array_value(recv))

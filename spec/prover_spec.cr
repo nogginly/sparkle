@@ -1293,4 +1293,35 @@ describe "sparkle prove" do
     lines.should contain "p.spk:8:11: overflow: proved"
     lines.should contain "p.spk:22:9: overflow: counterexample, when b.size = 1"
   end
+
+  it "proves guarantees result.all? and assumes it for the caller's array" do
+    _, lines = prove(<<-SPK)
+      primitive Digits
+        def make(n : USize) : Array(U32)
+          guarantees result.all? { |d| d < 10 }
+          out = [] of U32
+          n.times do |i|
+            maintains out.all? { |d| d < 10 }
+            out << (i % 10).u32
+          end
+          out
+        end
+
+        def wrong(n : USize) : Array(U32)
+          guarantees result.all? { |d| d < 10 }
+          out = [] of U32
+          out << n.u32
+          out
+        end
+
+        def first!(n : USize) : U32
+          xs = make(n)
+          xs[0]! + 1
+        end
+      end
+      SPK
+    lines.should contain "p.spk:3:16: guarantees result.all? { |d| d < 10 }: proved"
+    lines.should contain "p.spk:13:16: guarantees result.all? { |d| d < 10 }: counterexample, when n = 10"
+    lines.should contain "p.spk:21:5: overflow: proved"
+  end
 end

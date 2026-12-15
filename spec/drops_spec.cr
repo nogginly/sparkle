@@ -247,6 +247,68 @@ describe "sparkle build --prove" do
     said.should contain "dropped 1 of 2 arithmetic checks"
   end
 
+  it "keeps a returned array unshared while only the method can reach it" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive Digits
+        def make(n : USize) : Array(U32)
+          guarantees result.all? { |d| d < 10 }
+          out = [] of U32
+          n.times do |i|
+            maintains out.all? { |d| d < 10 }
+            out << (i % 10).u32
+          end
+          out
+        end
+
+        def touch(xs : Array(U32), n : USize)
+          expects xs.all? { |d| d < 10 }
+          guarantees xs.all? { |d| d < 10 }
+          None
+        end
+
+        def made!(n : USize) : U32
+          xs = make(n)
+          touch(xs, n)
+          Clock.tick
+          xs[0]! + 1
+        end
+
+        def recovered!(n : USize) : U32
+          xs = recover val do
+            make(n)
+          end
+          Clock.tick
+          xs[0]! + 1
+        end
+
+        def kept!(n : USize) : U32
+          xs = make(n)
+          Keeper.keep(xs)
+          Clock.tick
+          xs[0]! + 1
+        end
+      end
+
+      primitive Keeper
+        def keep(xs : Array(U32)) : Array(U32)
+          expects xs.all? { |d| d < 10 }
+          guarantees xs.all? { |d| d < 10 }
+          xs
+        end
+      end
+
+      primitive Clock
+        def tick
+          None
+        end
+      end
+      SPK
+    report.should contain "main.spk:22:5: overflow: proved"
+    report.should contain "main.spk:30:5: overflow: proved"
+    report.should contain "main.spk:37:5: overflow: proved"
+    said.should contain "dropped 3 of 4 arithmetic checks"
+  end
+
   it "keeps the checks of a method the prover did not walk to the end" do
     code, said, _, report = build_proved(<<-SPK)
       class C
