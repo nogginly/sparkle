@@ -192,10 +192,11 @@ flowchart LR
 
 ### Language docs
 
-`skills/sparkle/` is a skill for coding agents and the user reference at once: `SKILL.md` is a one-screen overview with an index, and `reference/` has a page per feature. `spec/docs_spec.cr` compiles every `crystal` block in it:
+`skills/sparkle/` is a skill for coding agents and the user reference at once: `SKILL.md` is a one-screen overview with an index, and `reference/` has a page per feature. `spec/docs_spec.cr` compiles every `crystal` block in it, and in the learning questions under `learn/`:
 
 - A block with `actor Main` is a whole program; one that starts with a declaration gets an empty `Main`; anything else runs as statements in `Main.new`, with `env` in scope.
 - A `text` block right after a `crystal` block is the program's exact output: the program is built and run, which costs a few seconds. Without one, it is only checked with `sparkle check`.
+- A `prove` block anywhere below a `crystal` block, before the next one, lists lines that the program's `--prove` report, or what the build said, must contain.
 - So a `crystal` block must compile. Show code that fails in prose, or as a compiler message in a `text` block that does not follow a `crystal` block.
 
 To see what a snippet becomes, use `bin/sparkle translate PATH`, which prints the lowered tree that `build` compiles. To read it as Pony, write the Pony you expect by hand and run `ponyc --pass=parse --astmodule` on it; the two trees should match. Do this when `ponyc` reports an error you do not understand.
@@ -216,6 +217,7 @@ Document                                 | Update it when
 [docs/spike-libponyc.md](docs/spike-libponyc.md) | A spike finding is confirmed or overturned
 DEVELOPMENT.md                           | The way to build, test or lint changes
 [skills/sparkle/](skills/sparkle)         | A language feature, its syntax or a limit changes, from the user's side
+[learn/](learn)                           | A change makes a question's answer wrong; or a new idea is worth a question
 [editors/vscode/](editors/vscode)        | A keyword is added, or a word's meaning depends on a new position
 [HANDOFF.md](HANDOFF.md)                 | A piece of work ends: rewrite it, do not append
 [.claude/](.claude)                      | The way work is delegated, or a review yields a lesson for `implementer.md`

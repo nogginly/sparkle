@@ -58,6 +58,7 @@ Early, and it may not work out. Today Sparkle is a translator: it lowers `.spk` 
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Building, testing and changing it |
 | [docs/step1-spec.md](docs/step1-spec.md) | Every Sparkle-to-Pony translation rule |
 | [examples/](examples) | Working programs |
+| [learn/](learn) | Questions that test your understanding, with folded answers |
 
 ## Licence
 
