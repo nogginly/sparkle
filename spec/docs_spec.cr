@@ -7,12 +7,14 @@ private DECLARATION = /\A(class|struct|actor|primitive|trait|interface|enum|alia
 # `output` is the `text` block right after it: what the program prints.
 # `proved` is the `prove` blocks below it, before the next `crystal` block:
 # lines that `--prove`'s report, or what the build said, must contain.
+# `sessions` are the `console` blocks below it, each run by `run_session`.
 private class DocExample
   getter file : String
   getter line : Int32
   getter code : String
   property output : String? = nil
   property proved : String? = nil
+  getter sessions = [] of String
 
   def initialize(@file, @line, @code)
   end
@@ -48,6 +50,9 @@ private def doc_examples(path : String) : Array(DocExample)
       if example = examples.last?
         example.proved = (example.proved || "") + body
       end
+    when "```console"
+      body, i = fenced(lines, i)
+      examples.last?.try(&.sessions.<<(body))
     else
       i += 1
     end
@@ -63,6 +68,29 @@ private def doc_program(code : String) : String
   first = code.lines.map(&.strip).find { |line| !line.empty? && !line.starts_with?('#') } || ""
   return code + "\nactor Main\n  def self.new(env : Env)\n  end\nend\n" if first.matches?(DECLARATION)
   "actor Main\n  def self.new(env : Env)\n" + code.lines(chomp: false).map { |line| "    #{line}" }.join + "  end\nend\n"
+end
+
+# Runs a `console` block in a new directory `app` holding the program as
+# `main.spk`, with this checkout's `bin` first on the `PATH`. Its `$ ` lines are
+# the commands, run in order by `bash`, and a `> ` line continues the command
+# above it, as in a here-document. Every other line must appear in what the
+# commands print, on standard output or standard error.
+private def run_session(code : String, session : String) : Nil
+  parent = File.join(Dir.tempdir, "sparkle-session-#{Process.pid}-#{Random.rand(1_000_000)}")
+  dir = File.join(parent, "app")
+  Dir.mkdir_p(dir)
+  begin
+    File.write(File.join(dir, "main.spk"), doc_program(code))
+    lines = session.lines
+    commands = lines.select { |line| line.starts_with?("$ ") || line.starts_with?("> ") }.map(&.[2..])
+    output = IO::Memory.new
+    path = "#{File.join(ROOT, "bin")}#{Process::PATH_DELIMITER}#{ENV["PATH"]?}"
+    Process.run("bash", ["-c", commands.join("\n")], env: {"PATH" => path}, chdir: dir, output: output, error: output)
+    said = output.to_s
+    lines.reject { |line| line.starts_with?("$ ") || line.starts_with?("> ") || line.blank? }.each { |line| said.should contain(line) }
+  ensure
+    FileUtils.rm_rf(parent)
+  end
 end
 
 describe "language docs" do
@@ -97,6 +125,12 @@ describe "language docs" do
           end
         ensure
           FileUtils.rm_rf(dir)
+        end
+      end
+      example.sessions.each_with_index do |session, i|
+        it "runs session #{i + 1} of #{name}" do
+          Process.find_executable("z3") || pending!("z3 not found")
+          run_session(example.code, session)
         end
       end
     end

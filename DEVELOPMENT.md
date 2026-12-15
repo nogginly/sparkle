@@ -197,6 +197,7 @@ flowchart LR
 - A block with `actor Main` is a whole program; one that starts with a declaration gets an empty `Main`; anything else runs as statements in `Main.new`, with `env` in scope.
 - A `text` block right after a `crystal` block is the program's exact output: the program is built and run, which costs a few seconds. Without one, it is only checked with `sparkle check`.
 - A `prove` block anywhere below a `crystal` block, before the next one, lists lines that the program's `--prove` report, or what the build said, must contain.
+- A `console` block below a `crystal` block is a terminal session, run in a new directory `app` holding the program as `main.spk`, with `bin/` first on the `PATH` (so run `make build` first): `$ ` lines are commands, `> ` lines continue them, and every other line must appear in their output. Keep the commands portable between Linux and macOS.
 - So a `crystal` block must compile. Show code that fails in prose, or as a compiler message in a `text` block that does not follow a `crystal` block.
 
 To see what a snippet becomes, use `bin/sparkle translate PATH`, which prints the lowered tree that `build` compiles. To read it as Pony, write the Pony you expect by hand and run `ponyc --pass=parse --astmodule` on it; the two trees should match. Do this when `ponyc` reports an error you do not understand.
