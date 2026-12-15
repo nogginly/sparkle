@@ -837,16 +837,18 @@ module Sparkle
       may_raise(bool(fresh("ok", type: NamedType.new(0, 0, "Bool")))) if e.name.ends_with?('!')
     end
 
-    # An array passed to a call may come back with another size.
+    # An array passed to a call may come back with another size, unless it
+    # is an `iso`, `trn` or `val` parameter, which no call can change.
     private def forget(arg : Term) : Nil
-      resize(arg.array || return)
+      id = arg.array || return
+      resize(id) unless @params.includes?(id)
     end
 
     # An array passed to a call: another reference may hold it from then
-    # on, and it may come back with another size.
+    # on, and it may come back changed (`forget`).
     private def passed(arg : Term) : Nil
       escaped(arg)
-      resize(arg.array || return)
+      forget(arg)
     end
 
     # An array that another reference may hold from now on: one the walk

@@ -676,6 +676,33 @@ describe "sparkle build --prove" do
     said.should contain "dropped 1 of 2 arithmetic checks"
   end
 
+  it "keeps what it knows of a val array passed to a call, and forgets it of a ref one" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive P
+        def frozen(xs : val Array(USize)) : USize
+          return 0 if xs.size == 0
+          Show.it(xs)
+          xs.size - 1
+        end
+
+        def shared(xs : Array(USize)) : USize
+          return 0 if xs.size == 0
+          Show.it(xs)
+          xs.size - 1
+        end
+      end
+
+      primitive Show
+        def it(xs : box Array(USize)) : String
+          "x"
+        end
+      end
+      SPK
+    report.should contain "main.spk:5:5: overflow: proved"
+    report.should contain "main.spk:11:5: overflow: counterexample"
+    said.should contain "dropped 1 of 2 arithmetic checks"
+  end
+
   it "types the result of a call to a primitive's method by its return type" do
     _, said, _, report = build_proved(<<-SPK)
       primitive Mix
