@@ -6,10 +6,26 @@ Every code block on these pages compiles, and every verdict an answer quotes fro
 
 ```mermaid
 flowchart LR
-  A["Aliasing and sharing"] --> P["The prover"]
+  L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"]
 ```
 
-Start with the first group: the prover's rules make sense only once you know when two names can be one array.
+Take the groups in order. Loops and invariants come first: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
+
+## Loops and invariants
+
+How `maintains` on a loop or a block is proved, and what a proof may rest on.
+
+1. [On entry, before the first pass](invariants/on-entry.md): the base case of a loop invariant.
+2. [A counterexample that can never happen](invariants/unreachable-witness.md): the step is proved from any state the clause allows.
+3. [Does `0 <= i` help?](invariants/redundant-bound.md): what the step actually uses.
+4. [True at every pass, and still not proved](invariants/true-is-not-enough.md): inductive invariants.
+5. [What a loop makes the prover forget](invariants/what-the-loop-changes.md): assigned versus untouched variables.
+6. [A loop that runs up to `n` inclusive](invariants/less-or-equal.md): the top value.
+7. [A block run twice](invariants/two-yields.md): one copy of the block per `yield`.
+8. [A block run in a loop](invariants/yield-in-a-loop.md): start, end and between runs.
+9. [A clause that is only checked when the block runs](invariants/each-and-size.md): no runs, nothing to check.
+10. [Proved, assuming another method](invariants/proved-assuming.md): trusting a promise.
+11. [A guarantee that rests on an unproved invariant](invariants/invariant-behind-a-guarantee.md): a kept check as a fact.
 
 ## Aliasing and sharing
 

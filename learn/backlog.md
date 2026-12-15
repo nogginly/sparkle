@@ -4,19 +4,9 @@ Questions asked while Sparkle was built, kept because they test understanding. E
 
 ## The prover: loops and invariants
 
-- 2026-12-07 — I owe you the earlier one, reframed. In `Counter.fill`, suppose you write `maintains @n <= 10` on its loop, which adds 3 to `@n` up to five times. Point 3 says how the prover would check it. Which of its three proofs fails, and what does that failure tell you about `fill` itself?
-- 2026-12-07 — point 6 says the prover forgets what the loop changes. Take `x = 0`, then a loop that only touches `@items`, then `x + 1`. Is `x + 1` provable after the loop? Would it be if the loop also did `x += 1`, with no `maintains`?
-- 2026-12-07 — a check like this fails when `maintains i <= n` with `i += 2`: ... `prove` says "after a pass: counterexample, when i = -1, n = 0", yet `i` starts at 0 and only grows, so it can never be -1. Why does the prover still consider `i = -1`, and which clause would you add to rule it out?
-- 2026-12-07 — in the spec I wrote that passes, `maintains 0 <= i && i <= n` with `i += 1`. Why does adding `0 <= i` make the pass provable, when `i += 1` would pass with `i <= n` alone? Is `0 <= i` needed there at all?
-- 2026-12-07 — in that last loop, why can't the prover just remember `i = 0` from before the loop to rule out `i = -1`?
-- 2026-12-08 — in `xs.each do |x| maintains xs.size > 0 ... end`, the prover proves the clause even though `xs` may be empty before the call. Why is that sound and not a loophole?
-- 2026-12-08 — In `twice` with `maintains @total <= 2`, the first run is proved and the second run's end fails, starting from `@total = 0` and adding 1 and then 2. Why can the first run's end be proved, given that the second run's start is proved too?
-- 2026-12-08 — Suppose `twice` became `def many; 5.times { yield 1 }; end`, a loop yielding 1 each time, with the same block and clause `@total <= 2`. Which line do you expect to fail: the start of a run, the end of a run, or "between runs"? Why?
 - 2026-12-09 — `3.times do |i| ... break if @total > 5 ... end` falls back to the invariant. Suppose we did unroll it. After run 1, what would the prover need to carry into run 2 that it doesn't need without `break`?
-- 2026-12-10 — In `sum_to`, suppose the loop condition were `i <= n`. Would `prove` still prove `i += 1`? What value of `n` breaks it?
 - 2026-12-05 — step 7 would prove at compile time what step 3 checks at runtime. Which of your contracts so far could a solver prove? Look at `maintains @buffer.size + @promised <= @capacity` from the bounded buffer. What would a solver need to know about `push` and `shift?` to prove it?
 - 2026-12-06 — in the nqueens loop, `c + (row - r)` is checked twice: once for the subtraction, once for the addition. Can `row - r` ever underflow there, and what would a prover need to know to drop that check?
-- 2026-12-06 — in the table, `add` is "proved, assuming `fill`". If you later add a loop invariant to `fill` and it's proved, which lines in the report change, and which stay the same?
 
 ## The prover: aliasing and drops
 
