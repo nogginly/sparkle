@@ -238,6 +238,46 @@ describe "end to end" do
       out.should eq "3\n"
     end
 
+    it "checks a clause with a block against each element, in expects and in a loop's maintains" do
+      source = <<-'SPK'
+        primitive Grid
+          def total(cells : val Array(USize), limit : USize) : USize
+            expects cells.all? { |c| c < limit }
+            sum : USize = 0
+            cells.each { |c| sum = sum + c }
+            sum
+          end
+
+          def fill(n : USize, value : USize) : USize
+            xs = [] of USize
+            while xs.size < n
+              maintains xs.all? { |x| x < 10 }
+              xs << value
+            end
+            xs.size
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            cells = recover val do
+              [1, 2, 3] of USize
+            end
+            env.out <~ print("#{Grid.total(cells, LIMIT)} #{Grid.fill(2, VALUE)}")
+          end
+        end
+        SPK
+      code, out, _ = run_source(source.sub("LIMIT", "10").sub("VALUE", "4"))
+      code.should eq 0
+      out.should eq "6 2\n"
+      code, _, err = run_source(source.sub("LIMIT", "3").sub("VALUE", "4"))
+      code.should eq 1
+      err.should eq "main.spk:3:13: contract failed in Grid.total: expects cells.all? { |c| c < limit }\n"
+      code, _, err = run_source(source.sub("LIMIT", "10").sub("VALUE", "40"))
+      code.should eq 1
+      err.should eq "main.spk:12:17: contract failed in Grid.fill: maintains xs.all? { |x| x < 10 }\n"
+    end
+
     it "checks a block's maintains at both ends of each run, keeping the block's value" do
       source = <<-'SPK'
         actor Main

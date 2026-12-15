@@ -20,6 +20,7 @@ actor Worker
   end
 
   on expand(cells : val Array(USize), master : Master)
+    expects cells.all? { |cell| cell < @side * @side }
     found = recover iso do
       [] of USize
     end

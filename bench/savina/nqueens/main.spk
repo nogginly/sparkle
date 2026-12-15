@@ -38,6 +38,8 @@ end
 
 primitive Board
   def safe?(board : box Array(USize), col : USize) : Bool
+    expects col <= 4_294_967_295, board.size <= 4_294_967_295
+    expects board.all? { |c| c <= 4_294_967_295 }
     row = board.size
     board.each_with_index do |c, r|
       return false if c == col
