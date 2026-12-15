@@ -3,39 +3,54 @@ require "./spec_helper"
 private DOCS_PONYC  = Sparkle::Driver.find_ponyc(exe_path: File.join(ROOT, "bin", "sparkle"), cwd: ROOT)
 private DECLARATION = /\A(class|struct|actor|primitive|trait|interface|enum|alias|use)\b/
 
-# A `crystal` code block in the language docs, and the `text` block right after
-# it, if any, which holds what the program prints.
-private record DocExample, file : String, line : Int32, code : String, output : String?
+# A `crystal` code block in the language docs or the learning questions.
+# `output` is the `text` block right after it: what the program prints.
+# `proved` is the `prove` blocks below it, before the next `crystal` block:
+# lines that `--prove`'s report, or what the build said, must contain.
+private class DocExample
+  getter file : String
+  getter line : Int32
+  getter code : String
+  property output : String? = nil
+  property proved : String? = nil
+
+  def initialize(@file, @line, @code)
+  end
+end
+
+# The body of the fenced block that opens at `lines[i]`, and the index after it.
+private def fenced(lines : Array(String), i : Int32) : {String, Int32}
+  j = i + 1
+  while j < lines.size && lines[j] != "```"
+    j += 1
+  end
+  {lines[(i + 1)...j].join("\n") + "\n", j + 1}
+end
 
 private def doc_examples(path : String) : Array(DocExample)
   examples = [] of DocExample
   lines = File.read_lines(path)
   i = 0
   while i < lines.size
-    unless lines[i] == "```crystal"
-      i += 1
-      next
-    end
-    start = i + 1
-    while i < lines.size && lines[i] != "```"
-      i += 1
-    end
-    code = lines[start...i].join("\n") + "\n"
-    i += 1
-    j = i
-    while j < lines.size && lines[j].strip.empty?
-      j += 1
-    end
-    output = nil
-    if lines[j]? == "```text"
-      k = j + 1
-      while k < lines.size && lines[k] != "```"
-        k += 1
+    case lines[i]
+    when "```crystal"
+      start = i + 1
+      code, i = fenced(lines, i)
+      example = DocExample.new(path, start, code)
+      examples << example
+      j = i
+      while j < lines.size && lines[j].strip.empty?
+        j += 1
       end
-      output = lines[(j + 1)...k].join("\n") + "\n"
-      i = k + 1
+      example.output, i = fenced(lines, j) if lines[j]? == "```text"
+    when "```prove"
+      body, i = fenced(lines, i)
+      if example = examples.last?
+        example.proved = (example.proved || "") + body
+      end
+    else
+      i += 1
     end
-    examples << DocExample.new(path, start, code, output)
   end
   examples
 end
@@ -51,7 +66,7 @@ private def doc_program(code : String) : String
 end
 
 describe "language docs" do
-  files = Dir.glob(File.join(ROOT, "skills", "sparkle", "**", "*.md")).sort!
+  files = (Dir.glob(File.join(ROOT, "skills", "sparkle", "**", "*.md")) + Dir.glob(File.join(ROOT, "learn", "**", "*.md"))).sort!
   files.each do |file|
     doc_examples(file).each do |example|
       name = "#{Path[file].relative_to(ROOT)}:#{example.line}"
@@ -59,17 +74,23 @@ describe "language docs" do
         pending "checks #{name} (ponyc not found)"
         next
       end
-      it "#{example.output ? "runs" : "checks"} #{name}" do
+      it "#{example.output ? "runs" : example.proved ? "proves" : "checks"} #{name}" do
         dir = File.join(Dir.tempdir, "sparkle-doc-#{Process.pid}-#{example.line}")
         Dir.mkdir_p(dir)
         begin
           File.write(File.join(dir, "main.spk"), doc_program(example.code))
           err = IO::Memory.new
-          if expected = example.output
-            code, binary = Sparkle::Driver.build(dir, File.join(dir, "bin"), err)
+          if example.output || example.proved
+            code, built = Sparkle::Driver.build(dir, File.join(dir, "bin"), err, prove: !example.proved.nil?)
             code.should eq(0), err.to_s
+            binary = built || raise("no binary")
+            if proved = example.proved
+              said = File.read("#{binary}.prove.txt") + err.to_s
+              proved.lines.reject(&.blank?).each { |line| said.should contain(line.chomp) }
+            end
+            expected = example.output || next
             stdout = IO::Memory.new
-            Process.run(binary || raise("no binary"), output: stdout, error: err).success?.should be_true, err.to_s
+            Process.run(binary, output: stdout, error: err).success?.should be_true, err.to_s
             stdout.to_s.should eq expected
           else
             Sparkle::Driver.check(dir, err).should eq(0), err.to_s

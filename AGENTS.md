@@ -11,6 +11,7 @@ Guidance for coding agents, and for anyone new to the repository. Sparkle is an 
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Build, test, lint, and the workflow for a change |
 | [docs/step1-spec.md](docs/step1-spec.md) | Every translation rule and known gap |
 | [skills/sparkle/SKILL.md](skills/sparkle/SKILL.md) | The language as a user writes it |
+| [learn/README.md](learn/README.md) | Questions on aliasing and the prover, with checked answers |
 | [HANDOFF.md](HANDOFF.md) | Where the work stands and what's next |
 
 ## Before you call a change done
