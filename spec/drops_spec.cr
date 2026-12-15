@@ -60,11 +60,11 @@ describe "sparkle build --prove" do
       class C
         @items : Array(USize) = [] of USize
 
-        def count : USize
+        def count(clock : Clock) : USize
           i : USize = 0
           while i < @items.size
             i += 1
-            Clock.tick
+            clock.tick
           end
           i
         end
@@ -74,8 +74,8 @@ describe "sparkle build --prove" do
         end
       end
 
-      primitive Clock
-        def tick
+      class Clock
+        def ref tick
           None
         end
       end
@@ -124,18 +124,18 @@ describe "sparkle build --prove" do
           @items = items
         end
 
-        def count : USize
+        def count(clock : Clock) : USize
           i : USize = 0
           while i < @items.size
             i += 1
-            Clock.tick
+            clock.tick
           end
           i
         end
       end
 
-      primitive Clock
-        def tick
+      class Clock
+        def ref tick
           None
         end
       end
@@ -148,11 +148,11 @@ describe "sparkle build --prove" do
       class C
         @items : Array(USize) = [] of USize
 
-        def count : USize
+        def count(clock : Clock) : USize
           i : USize = 0
           while i < @items.size
             i += 1
-            Clock.tick
+            clock.tick
           end
           i
         end
@@ -171,8 +171,8 @@ describe "sparkle build --prove" do
         end
       end
 
-      primitive Clock
-        def tick
+      class Clock
+        def ref tick
           None
         end
       end
@@ -183,36 +183,36 @@ describe "sparkle build --prove" do
   it "drops a check on a val or iso array, and keeps it on a ref one" do
     _, said, _, report = build_proved(<<-SPK)
       primitive P
-        def frozen(xs : val Array(USize)) : USize
+        def frozen(xs : val Array(USize), clock : Clock) : USize
           i : USize = 0
           while i < xs.size
             i += 1
-            Clock.tick
+            clock.tick
           end
           i
         end
 
-        def owned(xs : iso Array(USize)) : USize
+        def owned(xs : iso Array(USize), clock : Clock) : USize
           i : USize = 0
           while i < xs.size
             i += 1
-            Clock.tick
+            clock.tick
           end
           i
         end
 
-        def shared(xs : Array(USize)) : USize
+        def shared(xs : Array(USize), clock : Clock) : USize
           i : USize = 0
           while i < xs.size
             i += 1
-            Clock.tick
+            clock.tick
           end
           i
         end
       end
 
-      primitive Clock
-        def tick
+      class Clock
+        def ref tick
           None
         end
       end
@@ -224,16 +224,76 @@ describe "sparkle build --prove" do
   it "drops a check that rests on what all? says of a val array, and keeps it on a ref one once a call runs" do
     _, said, _, report = build_proved(<<-SPK)
       primitive P
-        def frozen!(xs : val Array(U32)) : U32
+        def frozen!(xs : val Array(U32), clock : Clock) : U32
           expects xs.all? { |c| c < 100 }
+          clock.tick
+          xs[0]! + 1
+        end
+
+        def shared!(xs : Array(U32), clock : Clock) : U32
+          expects xs.all? { |c| c < 100 }
+          clock.tick
+          xs[0]! + 1
+        end
+      end
+
+      class Clock
+        def ref tick
+          None
+        end
+      end
+      SPK
+    report.should contain "main.spk:11:5: overflow: counterexample"
+    said.should contain "dropped 1 of 2 arithmetic checks"
+  end
+
+  it "keeps a returned array unshared while only the method can reach it" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive Digits
+        def make(n : USize) : Array(U32)
+          guarantees result.all? { |d| d < 10 }
+          out = [] of U32
+          n.times do |i|
+            maintains out.all? { |d| d < 10 }
+            out << (i % 10).u32
+          end
+          out
+        end
+
+        def touch(xs : Array(U32), n : USize)
+          expects xs.all? { |d| d < 10 }
+          guarantees xs.all? { |d| d < 10 }
+          None
+        end
+
+        def made!(n : USize) : U32
+          xs = make(n)
+          touch(xs, n)
           Clock.tick
           xs[0]! + 1
         end
 
-        def shared!(xs : Array(U32)) : U32
-          expects xs.all? { |c| c < 100 }
+        def recovered!(n : USize) : U32
+          xs = recover val do
+            make(n)
+          end
           Clock.tick
           xs[0]! + 1
+        end
+
+        def kept!(n : USize) : U32
+          xs = make(n)
+          Keeper.keep(xs)
+          Clock.tick
+          xs[0]! + 1
+        end
+      end
+
+      primitive Keeper
+        def keep(xs : Array(U32)) : Array(U32)
+          expects xs.all? { |d| d < 10 }
+          guarantees xs.all? { |d| d < 10 }
+          xs
         end
       end
 
@@ -243,8 +303,10 @@ describe "sparkle build --prove" do
         end
       end
       SPK
-    report.should contain "main.spk:11:5: overflow: proved"
-    said.should contain "dropped 1 of 2 arithmetic checks"
+    report.should contain "main.spk:22:5: overflow: proved"
+    report.should contain "main.spk:30:5: overflow: proved"
+    report.should contain "main.spk:37:5: overflow: proved"
+    said.should contain "dropped 3 of 4 arithmetic checks"
   end
 
   it "keeps the checks of a method the prover did not walk to the end" do
@@ -541,10 +603,65 @@ describe "sparkle build --prove" do
   it "keeps a check on a shared array's size when a call runs before it" do
     _, said, _, report = build_proved(<<-SPK)
       primitive P
-        def last(xs : box Array(USize)) : USize
+        def last(xs : box Array(USize), clock : Clock) : USize
+          return 0 if xs.size == 0
+          clock.tick
+          xs.size - 1
+        end
+      end
+
+      class Clock
+        def ref tick
+          None
+        end
+      end
+      SPK
+    report.should contain "main.spk:5:5: overflow: counterexample"
+    said.should contain "dropped 0 of 1 arithmetic checks"
+  end
+
+  it "keeps a check in a loop whose later statement runs a call" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive P
+        def count(xs : box Array(USize), clock : Clock) : USize
+          i : USize = 0
+          while i < xs.size
+            i += 1
+            clock.tick
+          end
+          i
+        end
+      end
+
+      class Clock
+        def ref tick
+          None
+        end
+      end
+      SPK
+    report.should contain "main.spk:5:7: overflow: proved"
+    said.should contain "dropped 0 of 1 arithmetic checks"
+  end
+
+  it "drops a check across a primitive's getter, and keeps it across a primitive call given an array that may alias" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive P
+        def last(xs : Array(USize), ys : Array(USize)) : USize
+          return 0 if xs.size == 0
+          Trim.cut(ys)
+          xs.size - 1
+        end
+
+        def quiet(xs : box Array(USize)) : USize
           return 0 if xs.size == 0
           Clock.tick
           xs.size - 1
+        end
+      end
+
+      primitive Trim
+        def cut(ys : Array(USize))
+          ys.clear
         end
       end
 
@@ -555,30 +672,8 @@ describe "sparkle build --prove" do
       end
       SPK
     report.should contain "main.spk:5:5: overflow: proved"
-    said.should contain "dropped 0 of 1 arithmetic checks"
-  end
-
-  it "keeps a check in a loop whose later statement runs a call" do
-    _, said, _, report = build_proved(<<-SPK)
-      primitive P
-        def count(xs : box Array(USize)) : USize
-          i : USize = 0
-          while i < xs.size
-            i += 1
-            Clock.tick
-          end
-          i
-        end
-      end
-
-      primitive Clock
-        def tick
-          None
-        end
-      end
-      SPK
-    report.should contain "main.spk:5:7: overflow: proved"
-    said.should contain "dropped 0 of 1 arithmetic checks"
+    report.should contain "main.spk:11:5: overflow: proved"
+    said.should contain "dropped 1 of 2 arithmetic checks"
   end
 
   it "types the result of a call to a primitive's method by its return type" do

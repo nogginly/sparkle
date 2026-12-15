@@ -205,6 +205,29 @@ end
 
 A change keeps it when the prover can follow it: `push`, `<<` or `a[i] = v` of a value that satisfies `P`, a removal, or `clear`. A loop that writes elements needs the clause in its own `maintains`. A write to one shared array may change another that is the same array, so the prover forgets what it knew of every other shared array's elements; give an array that is only read the type `val` to keep them.
 
+A method that returns an array can promise what is in it, and its callers rely on that:
+
+```crystal
+primitive Digits
+  def make(n : USize) : Array(U32)
+    guarantees result.all? { |d| d < 10 }
+    out = [] of U32
+    n.times do |i|
+      maintains out.all? { |d| d < 10 }
+      out << (i % 10).u32
+    end
+    out
+  end
+
+  def first!(n : USize) : U32
+    xs = make(n)
+    xs[0]! + 1   # dropped: every element is below 10
+  end
+end
+```
+
+A local array stays unshared while only this method can reach it: a new array, or one a primitive's method made from plain values, until it is stored, assigned to another name, or passed to a call that may keep it. Passing it to a primitive's method that returns nothing, an integer or a `Bool`, with plain values or arrays of integers as its other arguments, does not share it. A `recover` block's array is unshared from then on.
+
 A field that only constructors assign keeps its value through calls, so a bound stated once holds everywhere:
 
 ```crystal

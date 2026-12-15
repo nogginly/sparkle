@@ -14,18 +14,21 @@ primitive Fixed
 
   # n / d, to `limbs` limbs.
   def ratio(n : UInt64, d : UInt64, limbs : USize) : Array(UInt64)
-    expects d >= 1 && d <= 18_446_744_073
-    result = [] of UInt64
+    expects n < base, d >= 1 && d <= 18_446_744_073
+    guarantees result.all? { |limb| limb < base }
+    quotient = [] of UInt64
     remainder = n
     limbs.times do |i|
-      result << remainder / d
+      maintains remainder < d * base, quotient.all? { |limb| limb < base }
+      quotient << remainder / d
       remainder = (remainder % d) * base
     end
-    result
+    quotient
   end
 
   def subtract(a : Array(UInt64), b : val Array(UInt64))
     expects a.all? { |limb| limb < base }, b.all? { |limb| limb < base }
+    guarantees a.all? { |limb| limb < base }
     borrow : UInt64 = 0
     i = a.size
     while i > 0
@@ -51,6 +54,7 @@ primitive Fixed
 
   def add(a : Array(UInt64), b : val Array(UInt64))
     expects a.all? { |limb| limb < base }, b.all? { |limb| limb < base }
+    guarantees a.all? { |limb| limb < base }
     carry : UInt64 = 0
     i = a.size
     while i > 0
@@ -68,6 +72,7 @@ primitive Fixed
   def divide(a : Array(UInt64), d : UInt64)
     expects d >= 1 && d <= 18_446_744_073
     expects a.all? { |limb| limb < base }
+    guarantees a.all? { |limb| limb < base }
     remainder : UInt64 = 0
     a.size.times do |i|
       maintains remainder < d, a.all? { |limb| limb < base }
@@ -107,7 +112,10 @@ actor Worker
       Fixed.subtract(t, recover val do Fixed.ratio(2, 8 * k + 4, limbs) end)
       Fixed.subtract(t, recover val do Fixed.ratio(1, 8 * k + 5, limbs) end)
       Fixed.subtract(t, recover val do Fixed.ratio(1, 8 * k + 6, limbs) end)
-      k.usize.times { |i| Fixed.divide(t, 16) }
+      k.usize.times do |i|
+        maintains t.all? { |limb| limb < Fixed.base }
+        Fixed.divide(t, 16)
+      end
       t
     end
     master <~ result(value, self)
