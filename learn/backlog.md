@@ -19,20 +19,6 @@ Questions asked while Sparkle was built, kept because they test understanding. E
 - 2026-12-12 — The float-conversion spec now drops `n + 1` even though the prover can't model `x.to_u8`. What makes that sound? What would break if the conversion's own runtime check were dropped too?
 - 2026-12-12 — In nqueens, `row - r` is proved because `r < board.size` and `row = board.size`. Suppose the loop body also logged each step with a call like `Log.note(c)`. Why would the check then have to stay, even though `Log.note` never touches `board`?
 
-## Certificates and attestation
-
-- 2026-12-10 — The certificate binds the binary by its hash. If you rebuilt from the same sources on another machine, would you expect the same hash? What does your answer mean for how `verify-cert` should treat the binary?
-- 2026-12-10 — A certificate lists a check as dropped at `main.spk:6:5`. You then add a comment line above line 6 and rebuild without `--certificate`. Which of `verify-cert`'s checks would fail, and is anything actually unsafe?
-- 2026-12-11 — a reviewer runs `verify-cert` with `--solver cvc5` and every step passes. Which of the three parts of the proof (the translation, the solver, the build) have they now checked independently of your machine, and which do they still trust?
-- 2026-12-11 — with deriving in place, one part of the proof is still taken on trust whatever the verifier does. Which part, and what would close it?
-- 2026-12-12 — a certificate is signed by a trusted CI workflow, but that workflow ran an old `sparkle` with a prover bug. Which check would catch it, and who would have to run that check?
-- 2026-12-12 — in the forgery spec, why do the manifest and solver steps both pass even though the query is fake, and what does the `derived` step know that they don't?
-- 2026-12-13 — a DSSE signature covers the payload's exact bytes, not its meaning. Why does that let us skip the canonical encoding that made ASN.1 attractive? And what would go wrong if a tool re-serialised the JSON payload, say with its keys reordered, before checking the signature?
-- 2026-12-13 — the subject lists only the binary, by hash. Suppose someone downloads the binary and the certificate from different places. Which step tells them the two belong together, and what can't the signature tell them even when it passes?
-- 2026-12-13 — `gh attestation verify` and `sparkle verify-cert` each check something the other can't. What does each one establish, and why does a consumer need both before trusting that nqueens' dropped checks were safe to drop?
-- 2026-12-14 — the Rekor transparency log entry is public and append-only. What does it let a consumer catch that a valid signature alone would not, say if the workflow's signing identity were misused one day?
-- 2026-12-14 — the tampered binary failed because its hash matched no attestation, not because the signature was bad. If someone instead edited the statement inside the bundle, say to claim a third dropped check, which check would catch it: `gh attestation verify`, `verify-cert`'s derive step, or both?
-
 ## Actors and messages
 
 - 2026-11-27 — Check yourself: `counter~add(3)` in Pony and `counter <~ add(3)` in Sparkle both leave `add` unrun. What does each one leave in your hands afterwards?

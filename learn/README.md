@@ -6,7 +6,7 @@ Every code block on these pages compiles, and every verdict an answer quotes fro
 
 ```mermaid
 flowchart LR
-  L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"]
+  L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
 ```
 
 Take the groups in order. Loops and invariants come first: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
@@ -43,9 +43,24 @@ What `sparkle prove` can show, and what it needs from you.
 1. [Bounding the elements, not just the argument](prover/element-bounds.md): a precondition must bound the values used.
 2. [A primitive that hands the array back](prover/primitive-that-returns-the-array.md): returning is a way of keeping.
 
+## Certificates
+
+What a certificate proves, what `verify-cert` checks, and what stays on trust. The first five pages run `sparkle` in a terminal session that the specs replay.
+
+1. [The same sources, built again](certificates/rebuild.md): the proof and the binary are separate questions.
+2. [A comment added after certifying](certificates/comment-line.md): a certificate is about exact bytes.
+3. [A query that is unsat, but not the right one](certificates/forged-query.md): what `derived` adds.
+4. [A certificate from a buggy `sparkle`](certificates/old-sparkle.md): when `derived` can't run.
+5. [A signature over bytes, not meaning](certificates/exact-bytes.md): DSSE and re-serialising.
+6. [A reviewer with another solver](certificates/another-solver.md): which parts of the chain they checked.
+7. [The binary and the certificate, from two places](certificates/subject-and-signature.md): who, what and which binary.
+8. [`gh attestation verify` and `verify-cert`](certificates/two-verifiers.md): why you need both.
+9. [What a public log adds to a signature](certificates/transparency-log.md): Rekor.
+10. [An edited statement inside a bundle](certificates/edited-bundle.md): unchanged versus right.
+
 ## Writing a question
 
 - One question per page, in a group's folder, listed here in the order a learner should meet it.
 - Shape: a short program, the **Question**, a "write your answer down" nudge, then a folded **Hint** and a folded **Answer**, then **Read more** links into `skills/sparkle/` and `docs/`.
 - Ask for an explanation or a prediction ("why must it…?", "is it dropped?"), not for a choice.
-- Keep the program the smallest that shows the point. A `crystal` block is compiled; a `text` block right after it is the program's exact output, and the program is run. A `prove` block anywhere below it lists lines that `--prove`'s report, or the build's summary, must contain.
+- Keep the program the smallest that shows the point. A `crystal` block is compiled; a `text` block right after it is the program's exact output, and the program is run. A `prove` block anywhere below it lists lines that `--prove`'s report, or the build's summary, must contain. A `console` block below it is a terminal session run in a new directory `app` holding the program as `main.spk`: `$ ` lines are commands, `> ` lines continue them, and every other line must appear in what they print. Keep its commands portable between Linux and macOS: `perl` and `python3`, not `sed -i`.
