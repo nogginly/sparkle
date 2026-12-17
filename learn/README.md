@@ -35,6 +35,9 @@ When can another reference change an array you hold?
 2. [A call that never names the array](aliasing/call-that-never-names-the-array.md): why two parameters may be one array.
 3. [Sizes survive an element write; contents don't](aliasing/sizes-survive-element-writes.md): what a write can and can't change.
 4. [A `val` array sent to another actor](aliasing/val-sent-to-actor.md): many readers versus one writer.
+5. [A call in the loop that never names the array](aliasing/a-call-in-the-loop.md): `box` limits your reference, not anyone else's.
+6. [A field kept to itself](aliasing/field-kept-to-itself.md): why a getter shares an array it never changes.
+7. [A field assigned once](aliasing/assigned-once.md): a constructor versus a method called once.
 
 ## The prover
 
@@ -42,6 +45,7 @@ What `sparkle prove` can show, and what it needs from you.
 
 1. [Bounding the elements, not just the argument](prover/element-bounds.md): a precondition must bound the values used.
 2. [A primitive that hands the array back](prover/primitive-that-returns-the-array.md): returning is a way of keeping.
+3. [A conversion the prover cannot model](prover/unmodelled-conversion.md): kept checks are the facts dropped ones stand on.
 
 ## Certificates
 
