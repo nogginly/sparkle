@@ -40,16 +40,7 @@ module Sparkle
           message = m[5] == BOX_CHANGE && excerpt ? box_change(lines[i + 1]) : text(m[5], names)
           out << "#{indent}#{m[2]}:#{m[3]}:#{m[4]}: #{message}"
           out << lines[i + 1] << lines[i + 2] if excerpt
-          if m[5] == "can't recover to this capability" && ahead?(lines, i + 1, ISO_VALUE)
-            out << "#{indent}    the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`"
-          end
-          if excerpt && m[5].starts_with?("function return type: ") && box_field?(lines, i + 3)
-            viewpoint_hint(lines[i + 1]).try { |hint| out << "#{indent}    #{hint}" }
-          end
-          if excerpt && (missing = NO_BODY.match(m[5]))
-            signature(lines[i + 1], missing[1], pony_dirs).try { |sig| out << "#{indent}    the type it includes requires it: write `#{sig}`" }
-          end
-          out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.to_usize.times`" if m[2].ends_with?("collections/range.pony")
+          out.concat(notes(lines, i, m, excerpt, names, pony_dirs))
         end
         i += excerpt ? 3 : 1
       end
@@ -57,9 +48,35 @@ module Sparkle
       output.ends_with?('\n') ? text + "\n" : text
     end
 
-    NO_BODY  = /\Ano body found for method '([A-Za-z_][A-Za-z0-9_']*)'\z/
-    INCLUDED = /\binclude\s+([A-Z][A-Za-z0-9_]*)/
-    PONY_SIG = /\A(fun|be)\s+(?:(ref|box|val|iso|trn|tag)\s+)?([A-Za-z_][A-Za-z0-9_']*)(?:\[[^\]]*\])?\s*\((.*)\)\s*(?::\s*(.+?))?\s*(\?)?\s*\z/
+    # The notes that follow a message at `lines[i]`, matched as `m`, each
+    # saying how to fix what it reports.
+    private def self.notes(lines : Array(String), i : Int32, m : Regex::MatchData, excerpt : Bool, names : Hash(String, String), pony_dirs : Array(String)) : Array(String)
+      out = [] of String
+      indent = m[1]
+      if m[5] == "can't recover to this capability" && ahead?(lines, i + 1, ISO_VALUE)
+        out << "#{indent}    the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`"
+      end
+      if excerpt && m[5].starts_with?("function return type: ") && box_field?(lines, i + 3)
+        viewpoint_hint(lines[i + 1]).try { |hint| out << "#{indent}    #{hint}" }
+      end
+      if excerpt && (missing = NO_BODY.match(m[5]))
+        signature(lines[i + 1], missing[1], pony_dirs).try { |sig| out << "#{indent}    the type it includes requires it: write `#{sig}`" }
+      end
+      if excerpt && (part = NO_PART.match(m[5])) && (params = BLOCK_PARAMS.match(lines[i + 1]))
+        count = params[1].split(',').size
+        given = text(part[1], names)
+        article = given.starts_with?(/[AEIOU]/) ? "an" : "a"
+        out << "#{indent}    the block names #{count} parameters, which take a tuple apart, and is given #{article} `#{given}`: name one parameter, or yield a tuple"
+      end
+      out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.to_usize.times`" if m[2].ends_with?("collections/range.pony")
+      out
+    end
+
+    NO_PART      = /\Acouldn't find '_1' in '([^']+)'\z/
+    BLOCK_PARAMS = /(?:\bdo|\{)\s*\|([^|]*,[^|]*)\|/
+    NO_BODY      = /\Ano body found for method '([A-Za-z_][A-Za-z0-9_']*)'\z/
+    INCLUDED     = /\binclude\s+([A-Z][A-Za-z0-9_]*)/
+    PONY_SIG     = /\A(fun|be)\s+(?:(ref|box|val|iso|trn|tag)\s+)?([A-Za-z_][A-Za-z0-9_']*)(?:\[[^\]]*\])?\s*\((.*)\)\s*(?::\s*(.+?))?\s*(\?)?\s*\z/
 
     # The Sparkle form of method `name`, as the Pony trait or interface that
     # the quoted `include` line names declares it in a package under

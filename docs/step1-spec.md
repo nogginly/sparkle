@@ -514,7 +514,7 @@ end
 
 The prelude reopens Pony's `HashMap(K, V, H)`, the class behind `Map`, with inline-only methods: `each` (one `{K, V}` pair per run), `fetch(k, default)`, `has_key?`, `delete` (the removed value, or `nil`), `keys` and `values` (arrays), `empty?`, `select` and `reject` (hashes), and `include Enumerable({K, V})`. `size` is Pony's own.
 
-A block that names two or more parameters, given one value by `yield`, takes it apart: the parameters are the value's `_1`, `_2` and so on, as Crystal does for a tuple. So `h.each { |k, v| … }` and `h.map { |k, v| … }` work, as does any yielding method that yields a tuple.
+A block that names two or more parameters, given one value by `yield`, takes it apart: the parameters are the value's `_1`, `_2` and so on, as Crystal does for a tuple. So `h.each { |k, v| … }` and `h.map { |k, v| … }` work, as does any yielding method that yields a tuple. Given a value that is not a tuple, such as an `Int32`, ponyc reports `couldn't find '_1' in 'Int32'` at the call; a note follows: "the block names 2 parameters, which take a tuple apart, and is given an `Int32`: name one parameter, or yield a tuple".
 
 ### Inline-only methods on Pony's types (step 4)
 

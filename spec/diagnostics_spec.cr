@@ -16,6 +16,17 @@ ensure
 end
 
 describe Diagnostics do
+  if DIAGNOSTICS_PONYC
+    it "says how to fix a block with two parameters given a value that is not a tuple" do
+      code, text = check_source("primitive One\n  def each_one(xs : Array(Int32))\n    xs.each do |x|\n      yield x\n    end\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    One.each_one([1]) do |a, b|\n      env.out <~ print(\"\#{a}\")\n    end\n  end\nend\n")
+      code.should eq 1
+      text.should contain "main.spk:11:5: couldn't find '_1' in 'Int32'"
+      text.should contain "the block names 2 parameters, which take a tuple apart, and is given an `Int32`: name one parameter, or yield a tuple"
+    end
+  else
+    pending "says how to fix a block with two parameters given a value that is not a tuple (ponyc not found)"
+  end
+
   it "moves a location in inlined code to the yielding method's line" do
     origins = {
       {"main.spk", 9, 100004} => Inliner::Origin.new("main.spk", 3, 5, "main.spk", 9, 11),
