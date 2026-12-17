@@ -123,6 +123,7 @@ module Sparkle
     private def stmts(list : Array(Expr)) : Array(Expr)
       result = [] of Expr
       list.each_with_index do |e, i|
+        hoist(e).each { |assign| result << expr(assign) }
         narrowed = guard_clause(e, list[(i + 1)..])
         if narrowed.is_a?(Expr)
           result << narrowed
@@ -135,6 +136,61 @@ module Sparkle
         result << expr(e)
       end
       result
+    end
+
+    # The `v = expr` terms that lead an `if`'s `&&` chain, taken out of it
+    # and replaced by `v`: `if (v = a) && v > 0` becomes `v = a` then
+    # `if v && v > 0`, which runs in the same order. Pony cannot read `v`
+    # in the rest of the chain, where it may not be assigned. The assignment
+    # takes the `if`'s position, which the narrowed subject reads from.
+    private def hoist(e : Expr) : Array(Expr)
+      return [] of Expr unless e.is_a?(If) && conjunction?(e.cond)
+      misplaced_assignment(e.cond)
+      parts = [] of Expr
+      flatten(e.cond, parts)
+      lead = [] of Assign
+      parts.each do |part|
+        assign = assignment(part) || break
+        lead << assign
+      end
+      return [] of Expr if lead.empty? || lead.size == parts.size
+      rest = lead.map { |assign| assign.target.as(Expr) } + parts[lead.size..]
+      e.cond = rest.reduce { |left, right| Binary.new(e.line, e.col, "&&", left, right) }
+      lead.map do |assign|
+        name = assign.target.as(Ident).name
+        Assign.new(e.line, e.col, Ident.new(e.line, e.col, name), assign.value, assign.type).as(Expr)
+      end
+    end
+
+    # Whether `cond` is an `&&` chain that starts with `v = expr`.
+    private def leading_assignment?(cond : Expr) : Bool
+      return false unless conjunction?(cond)
+      parts = [] of Expr
+      flatten(cond, parts)
+      !assignment(parts[0]).nil?
+    end
+
+    # Raises when a `v = expr` term follows another term of an `&&` chain
+    # and a later term reads `v`: matching `expr` first would run it before
+    # the terms ahead of it.
+    private def misplaced_assignment(cond : Expr) : Nil
+      parts = [] of Expr
+      flatten(cond, parts)
+      first = parts.index { |part| assignment(part).nil? } || return
+      parts.each_with_index do |part, i|
+        next if i <= first
+        assign = assignment(part) || next
+        name = assign.target.as(Ident).name
+        next unless parts[(i + 1)..].any? { |later| Walk.find(later) { |x| x.is_a?(Ident) && x.name == name } }
+        raise ParseError.new("to narrow `#{name}`, put `#{name} = …` first in the `&&` chain, or test the terms before it in an `if` around this one", assign.line, assign.col)
+      end
+    end
+
+    private def assignment(e : Expr) : Assign?
+      while e.is_a?(Paren)
+        e = e.expr
+      end
+      e if e.is_a?(Assign) && e.target.is_a?(Ident) && !e.multiple
     end
 
     # `return unless x`, or `if x.nil?` with a body that jumps away, then
@@ -346,6 +402,11 @@ module Sparkle
     # is false.
     private def while_(e : While) : Expr
       unless e.inverted
+        if leading_assignment?(e.cond)
+          inner = If.new(e.line, e.col, e.cond, e.body, [Break.new(e.line, e.col).as(Expr)])
+          return expr(While.new(e.line, e.col, BoolLit.new(e.line, e.col, true), [inner] of Expr, false, e.maintains, e.checks))
+        end
+        misplaced_assignment(e.cond)
         terms = terms(e.cond)
         if terms && terms.any? { |term| term.kind == :present && term.local } && leading_assigns?(terms)
           looped = branch(e, terms, e.body, [Break.new(e.line, e.col).as(Expr)])
