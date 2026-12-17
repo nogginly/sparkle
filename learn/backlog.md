@@ -12,13 +12,6 @@ Questions asked while Sparkle was built, kept because they test understanding. E
 
 - 2026-12-05 — in `class Node`, `getter children : Array(Node)` returns `this->Array(Node)`. If a caller holds a `Node box`, what can it do with the array it gets back, and why is that the safe answer?
 
-## Integers and conversions
-
-- 2026-12-06 — `T.min_value() / -1` overflows, though nothing is being added. Why?
-- 2026-12-06 — `x.to_u64` on an `Int32` of `-1` fails, but converting back gives `-1`, so the round-trip test alone wouldn't catch it. Which part of the check does?
-- 2026-12-08 — `uct` line 30 is `children.usize.times do |i|`, and the audit lists `.usize`. If `children` were negative, what would the loop do? Would `to_usize` be the better choice there?
-- 2026-12-14 — `x.u8` wraps, so the prover models it as `x` modulo 256. Why did I limit the rule to operands the prover can show are integers? What could go wrong if a float slipped through, for example a fact the prover recorded that `f > 2`, followed by `f.usize`?
-
 ## Contracts
 
 - 2026-12-04 — in the bounded buffer, `maintains @buffer.size + @promised <= @capacity` caught a race. Could a field-level invariant have expressed that rule? Look at how many fields it mentions.
