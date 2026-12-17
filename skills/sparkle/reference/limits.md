@@ -7,7 +7,6 @@ What Sparkle does not do, and what to write instead.
 | Not supported | Instead |
 |---|---|
 | `break` in a block whose `yield` value is used, as in `map { \|x\| break … }` | Use `each` with a local, or `find`/`any?`; see [blocks](blocks.md) |
-| Narrowing in `unless x && c` | `if x && c`, with the branches swapped |
 | Macros: `record`, `getter!`, `property!`, and any macro of your own. (`getter`, `setter`, `property` and the `?` forms are built in.) | Write the methods |
 | Symbol literals | Use strings or an `enum` |
 | `puts "x"`: a call with arguments and no parentheses | `env.out <~ print("x")` |

@@ -126,6 +126,13 @@ describe Narrowing do
       text.should eq "5 < 7\nsmall\ntook 9\nleft 0\n"
     end
 
+    it "narrows unless with an && chain, in the condition and in its else branch" do
+      body = "queue = [5, 7] of Int64\nx = queue.first?\nunless x && x > 6\n  env.out <~ print(\"small\")\nend\nunless (v = queue.shift?) && v > 4\n  env.out <~ print(\"not big\")\nelse\n  env.out <~ print(\"big \#{v + 1}\")\nend\n"
+      code, text = run_main(body)
+      code.should eq(0), text
+      text.should eq "small\nbig 6\n"
+    end
+
     it "rejects a v = expr term after another term when a later term reads v" do
       code, text = check_main("queue = [5] of Int64\nready = false\nif ready && (v = queue.shift?) && v > 0\n  env.out <~ print(\"x\")\nend\n")
       code.should eq 1

@@ -264,7 +264,7 @@ module Sparkle
     # subjects are not nil.
     private def if_(e : If) : Expr
       if e.negate
-        return plain_if(e) if conjunction?(e.cond)
+        return negated_chain(e) if conjunction?(e.cond)
         term = single_term(e.cond, true) || return pending_if(e)
         if term.kind == :present
           return branch(e, [term], e.then_, e.else_)
@@ -281,6 +281,24 @@ module Sparkle
       narrowing = terms.select { |each| each.kind == :present && each.local }
       return plain_if(e, terms) if narrowing.empty? || !leading_assigns?(terms)
       branch(e, terms, e.then_, e.else_)
+    end
+
+    # `unless a && b`: the `else` branch, where the chain holds, narrowed as
+    # `if` narrows its `then`; the condition narrowed as a value, so that
+    # `b` reads `a` narrowed.
+    private def negated_chain(e : If) : Expr
+      if else_ = e.else_
+        terms = terms(e.cond) || return pending_if(e)
+        if terms.any? { |term| term.kind == :present && term.local } && leading_assigns?(terms)
+          return branch(e, terms, else_, e.then_)
+        end
+      end
+      e.cond = expr(e.cond)
+      waiting(e.cond) do
+        e.then_ = stmts(e.then_)
+        e.else_ = e.else_.try { |list| stmts(list) }
+      end
+      e
     end
 
     # An `if` whose condition waits: its branches wait too, for the locals

@@ -238,12 +238,11 @@ at 2
 ```
 
 - `getter following : Node?` declares the field and a `def following : this->Node?` for you; see [classes](classes.md).
-- Narrowing works for `if`, `unless`, `while`, `&&`, `||`, `x || default`, `x.try { }` and the rest of a block after a guard clause such as `return unless x`.
+- Narrowing works for `if`, `unless` (in its `else` branch, for an `&&` chain), `while`, `&&`, `||`, `x || default`, `x.try { }` and the rest of a block after a guard clause such as `return unless x`.
 - `x || default` takes any optional on the left, a call or field included, and evaluates it once. The default may be a jump, to leave when the value is missing: `job = queue.shift? || return`, `y = h[k]? || next`.
 - A condition is a `Bool` or an optional. Any other type is an error, and so is a `Bool?`: write `x == true`.
 - Only locals and parameters narrow. For a field, copy it: `if v = @v`.
 - In an `&&` chain, an assignment comes first and in parentheses, as in Crystal: `if (v = queue.shift?) && v > 0`, and `while (line = lines.shift?) && line != ""`. Put it after another term, `if ready && (v = queue.shift?) && v > 0`, and it is an error: `queue.shift?` would run before `ready` is tested. Nest the `if`s instead.
-- `unless x && c` does not narrow `x` in `c`: write `if x && c` and swap the branches.
 - `nil` prints as `nil` in `"#{x}"`.
 
 `==` and `!=` work on any optional. A `nil` optional is not equal to a value, as in Crystal, so `x == "hi"` is `false` and `x != "hi"` is `true`; `x == nil` tests for `nil`. A literal on the left is fine, and a `Bool?` compares with `== true` or `== false`:
