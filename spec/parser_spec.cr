@@ -174,6 +174,14 @@ describe Parser do
     c.block.try(&.params.map(&.name)).should eq ["i"]
   end
 
+  it "parses a brace block with no parameters, after a call or a bare name" do
+    {"n.times { work }", "Hold.job() { go }", "run { go }"}.each do |src|
+      block = expr(src).as(Call).block || raise "no block in #{src}"
+      block.params.should be_empty
+      block.body.size.should eq 1
+    end
+  end
+
   it "parses brace blocks and &.name" do
     expr("a.map { |x| x }").as(Call).block.should_not be_nil
     expr("a.map(&.size)").as(Call).args[0].should be_a(AmpMethod)

@@ -792,7 +792,7 @@ module Sparkle
         elsif t.op?("(") && !t.space_before? && e.is_a?(Ident)
           call = parse_call_rest(nil, Token.new(Kind::Ident, e.name, e.line, e.col))
           e = call
-        elsif (t.kw?("do") || (t.op?("{") && peek.op?("|"))) && callish?(e)
+        elsif (t.kw?("do") || t.op?("{")) && callish?(e)
           blk = parse_block
           c = e.is_a?(Ident) ? Call.new(e.line, e.col, nil, e.name, [] of Expr, [] of NamedArg, nil, false, e.line, e.col) : e.as(Call)
           c.block = blk
@@ -876,7 +876,7 @@ module Sparkle
         expect_op(")")
       end
       block = nil
-      if tok.kw?("do") || (tok.op?("{") && peek.op?("|"))
+      if tok.kw?("do") || tok.op?("{")
         block = parse_block
       end
       line = recv ? recv.line : n.line

@@ -422,7 +422,7 @@ Step 1 has no `yield`. A block is either loop sugar or a lambda.
 
 `break` and `next` work inside loop sugar because it is a real Pony loop.
 
-**Not yet:** a block in braces with no parameters, `n.times { work }`. A `{` after a call starts a block only when `|` follows it; otherwise it is a parse error, "unexpected '{'". Write `do … end`, which needs no parameters.
+A block in braces needs no parameters, as in Crystal: `n.times { work }`. A `{` right after a call always starts a block. It cannot start a tuple or hash argument, since a call's arguments are in parentheses.
 
 ### `yield` (step 2)
 
