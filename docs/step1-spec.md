@@ -481,7 +481,7 @@ end
     ```
 
     becomes, for each element, `result.push(repeat if x < 10 then break "small" end; "big" until true else _SpkContract.absurd[String]() end)`.
-  - `break v` and `return v`, where the call's value is used, keep `v` in a local of type `(R | None)`, where `R` is the method's declared return type. After the statement that can end the call early, the copy's value is `if done then <kept> else <the rest> end`. The kept value is narrowed to `R` by a `match`, unless `R` already holds `Nil` or a bare `break` or `return` could also have ended the call, which gives `nil`.
+  - `break v` and `return v`, where the call's value is used, keep `v` in a local of type `(R | None)`, where `R` is the method's declared return type. After the statement that can end the call early, the copy's value is `if done then <kept> else <the rest> end`. The kept value is narrowed to `R` by a `match`, unless `R` already holds `Nil` or a bare `break` or `return` could also have ended the call, which gives `nil`. Crystal would widen the call's type to hold `v`; here `v` must be an `R`. The kept assignment of a `break v` takes the `break`'s position, and an error there or at `v` is followed by a note: "`break` gives `upto` its value, which must be its return type, `Array(Int32)`, or nothing".
 
     ```crystal
     def find_item : Int64?

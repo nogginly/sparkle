@@ -15,8 +15,9 @@ module Sparkle
     # and the prefixes of inlined and narrowed names (`y1_x`, `spk_n1_x`) dropped. A location in code
     # copied by the `Inliner` is moved to the yielding method's own line, from
     # `origins`, quoting it from `sources`, with a note giving the call. Other
-    # locations, excerpts and caret lines pass through untouched.
-    def self.rewrite(output : String, names : Hash(String, String) = {} of String => String, origins : Hash({String, Int32, Int32}, Inliner::Origin) = {} of {String, Int32, Int32} => Inliner::Origin, sources : Hash(String, String) = {} of String => String, pony_dirs : Array(String) = [] of String) : String
+    # locations, excerpts and caret lines pass through untouched. A message
+    # at a position in `notes` is followed by its note.
+    def self.rewrite(output : String, names : Hash(String, String) = {} of String => String, origins : Hash({String, Int32, Int32}, Inliner::Origin) = {} of {String, Int32, Int32} => Inliner::Origin, sources : Hash(String, String) = {} of String => String, pony_dirs : Array(String) = [] of String, notes : Hash({String, Int32, Int32}, String) = {} of {String, Int32, Int32} => String) : String
       lines = output.lines(chomp: true)
       out = [] of String
       i = 0
@@ -41,6 +42,7 @@ module Sparkle
           out << "#{indent}#{m[2]}:#{m[3]}:#{m[4]}: #{message}"
           out << lines[i + 1] << lines[i + 2] if excerpt
           out.concat(notes(lines, i, m, excerpt, names, pony_dirs))
+          notes[{m[2], m[3].to_i, m[4].to_i}]?.try { |note| out << "#{indent}    #{note}" } if indent.empty?
         end
         i += excerpt ? 3 : 1
       end
