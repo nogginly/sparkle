@@ -111,6 +111,28 @@ describe "sparkle prove" do
     code.should eq 1
   end
 
+  it "reads an integer type's min_value and max_value as its bounds, in clauses too" do
+    code, lines = prove(<<-SPK)
+      primitive Ratio
+        def per(total : Int32, parts : Int32) : Int32
+          expects parts != 0 && (parts != -1 || total != Int32.min_value)
+          total / parts
+        end
+
+        def top : UInt8
+          UInt8.max_value - 255
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:5: division by zero: proved",
+      "p.spk:4:5: overflow: proved",
+      "p.spk:8:5: overflow: proved",
+      "3 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+    code.should eq 0
+  end
+
   it "checks a narrowing conversion against the target's range" do
     code, lines = prove(<<-SPK)
       class Narrow

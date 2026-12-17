@@ -6,10 +6,10 @@ Every code block on these pages compiles, and every verdict an answer quotes fro
 
 ```mermaid
 flowchart LR
-  M["Actors and messages"] --> B["Blocks, control flow and narrowing"] --> L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
+  M["Actors and messages"] --> B["Blocks, control flow and narrowing"] --> I["Integers and conversions"] --> L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
 ```
 
-Take the groups in order. Actors and messages, and blocks, control flow and narrowing, are about the language and need nothing from the others. Loops and invariants come next: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
+Take the groups in order. The first three, on actors, blocks and integers, are about the language and need nothing from the others. Loops and invariants come next: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
 
 ## Actors and messages
 
@@ -27,6 +27,15 @@ How a block is copied into its caller, and how a condition narrows an optional.
 2. [A call that a `break` can end](blocks/break-ends-the-call.md): the type of a call's value.
 3. [An assignment that must come first](blocks/assignment-first.md): narrowing and the order of evaluation.
 4. [Two block parameters, one value](blocks/two-parameters-one-value.md): taking a tuple apart.
+
+## Integers and conversions
+
+Where integer arithmetic and conversions can fail, and which checks catch it.
+
+1. [A division that overflows](integers/division-overflow.md): the one signed division that doesn't fit.
+2. [A conversion that comes back unchanged](integers/sign-and-round-trip.md): why `to_u64` checks the sign as well as the round trip.
+3. [A loop count from a negative number](integers/usize-of-a-negative.md): `.usize` against `to_usize`.
+4. [A float that looks like an integer](integers/float-through-usize.md): why the prover's wrapping rule is for integers only.
 
 ## Loops and invariants
 
