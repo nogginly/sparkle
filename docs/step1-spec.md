@@ -209,7 +209,7 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 - **Only locals and parameters narrow.** `if @v` tests the field and leaves it optional, as in Crystal, since a call in the branch could change it: write `if v = @v`. A call or a field read in a condition is tested for `nil`, not narrowed.
 - **Assigning a narrowed local** ends its narrowing: reads after the assignment read the local itself, still optional. A loop, block or lambda inside the region that assigns it is not narrowed at all, since it may run again after the assignment. Crystal re-types the local; here an error from `ponyc` points at the read. Write a new name instead. A `while` whose own condition narrows the local is different: the condition matches it afresh each turn, so `while current && current.value < v` … `current = current.following` narrows `current` in the body up to the assignment, including in its value.
 - **Order.** A `v = expr` term in an `&&` chain must come before the other terms, so that matching the subjects first keeps left-to-right order. Pony cannot read `v` in the rest of the chain, where it may not be assigned, so the leading terms of an `if` become statements before it: `if (v = a) && v > 0` is `v = a`, then `if v && v > 0`. A `while` whose chain starts with one becomes `while true` around that `if`, whose `else` is `break`; its `maintains` is checked at each test of `true`, as for a narrowed `while`. A `v = expr` term after another term, when a later term reads `v`, is an error: "to narrow `v`, put `v = …` first in the `&&` chain, or test the terms before it in an `if` around this one". One that no later term reads is tested, not narrowed.
-- **`unless` with an `&&` chain** is not narrowed, even for a local: `unless x && x > 6` fails at `x > 6`. Write `if` and swap the branches.
+- **`unless` with an `&&` chain** narrows as `if` does, in its `else` branch, where the chain holds. With no `else`, the condition is narrowed as a value, `x && c` (see the table), so `unless x && x > 6` reads `x` narrowed in `x > 6`.
 - **`x && c` as a value** is a `Bool`, `false` when `x` is `nil`, where Crystal gives `nil`.
 - **Jumps as values.** `return`, `next` and `break` with no value end at a closing bracket or a comma, so `(h[k]? || return)` is a jump inside parentheses. `x.try { … } || d` narrows the `try`'s value as any optional.
 - **Rounds.** A narrowing waits for its subject's type. Until it is known, the subject is lowered inside a sequence at a position of its own, column 900000 up, whose type the round reports; the condition is left as written meanwhile. A subject that is itself narrowed, or copied out of a yielding method, waits one more round. A local assigned from a call to a yielding method waits until the call is copied: until then a round types the call by the method's declared return type, but a `break` in its block can also make it `nil`. A subject never typed is left as written, and `ponyc` reports it.
@@ -422,7 +422,7 @@ Step 1 has no `yield`. A block is either loop sugar or a lambda.
 
 `break` and `next` work inside loop sugar because it is a real Pony loop.
 
-**Not yet:** a block in braces with no parameters, `n.times { work }`. A `{` after a call starts a block only when `|` follows it; otherwise it is a parse error, "unexpected '{'". Write `do … end`, which needs no parameters.
+A block in braces needs no parameters, as in Crystal: `n.times { work }`. A `{` right after a call always starts a block. It cannot start a tuple or hash argument, since a call's arguments are in parentheses.
 
 ### `yield` (step 2)
 
@@ -481,7 +481,7 @@ end
     ```
 
     becomes, for each element, `result.push(repeat if x < 10 then break "small" end; "big" until true else _SpkContract.absurd[String]() end)`.
-  - `break v` and `return v`, where the call's value is used, keep `v` in a local of type `(R | None)`, where `R` is the method's declared return type. After the statement that can end the call early, the copy's value is `if done then <kept> else <the rest> end`. The kept value is narrowed to `R` by a `match`, unless `R` already holds `Nil` or a bare `break` or `return` could also have ended the call, which gives `nil`.
+  - `break v` and `return v`, where the call's value is used, keep `v` in a local of type `(R | None)`, where `R` is the method's declared return type. After the statement that can end the call early, the copy's value is `if done then <kept> else <the rest> end`. The kept value is narrowed to `R` by a `match`, unless `R` already holds `Nil` or a bare `break` or `return` could also have ended the call, which gives `nil`. Crystal would widen the call's type to hold `v`; here `v` must be an `R`. The kept assignment of a `break v` takes the `break`'s position, and an error there or at `v` is followed by a note: "`break` gives `upto` its value, which must be its return type, `Array(Int32)`, or nothing".
 
     ```crystal
     def find_item : Int64?

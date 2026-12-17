@@ -23,6 +23,16 @@ describe Diagnostics do
       text.should contain "main.spk:11:5: couldn't find '_1' in 'Int32'"
       text.should contain "the block names 2 parameters, which take a tuple apart, and is given an `Int32`: name one parameter, or yield a tuple"
     end
+
+    it "says what a break value must be, at the break or at a literal value" do
+      keep = "primitive Keep\n  def upto(xs : Array(Int32)) : Array(Int32)\n    ys = Array(Int32).new\n    xs.each do |x|\n      yield x\n      ys << x\n    end\n    ys\n  end\nend\n\n"
+      {"0" => "main.spk:15:13: could not infer literal type", "x" => "main.spk:15:7: right side must be a subtype of left side"}.each do |value, error|
+        code, text = check_source(keep + "actor Main\n  def self.new(env : Env)\n    ys = Keep.upto([1, -2]) do |x|\n      break #{value} if x < 0\n    end\n    env.out <~ print(\"\#{ys.size}\")\n  end\nend\n")
+        code.should eq 1
+        text.should contain error
+        text.should contain "`break` gives `upto` its value, which must be its return type, `Array(Int32)`, or nothing"
+      end
+    end
   else
     pending "says how to fix a block with two parameters given a value that is not a tuple (ponyc not found)"
   end

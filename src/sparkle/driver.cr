@@ -197,7 +197,7 @@ module Sparkle
         ok, errors = session.verify do |packages|
           lower_project(packages, project, calls) { |i| current = i }
         end
-        err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: inliner.origins, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
+        err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: inliner.origins, notes: inliner.notes, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
         return 1 unless ok
         if wrapping
           listed.each { |op| output << op.file << ':' << op.line << ':' << op.col << ": wraps: " << op.op << '\n' }
@@ -245,7 +245,7 @@ module Sparkle
           lower_project(packages, project, rounds.calls) { |i| current = i }
         end
         unless ok
-          err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: rounds.inliner.origins, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
+          err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: rounds.inliner.origins, notes: rounds.inliner.notes, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
           return
         end
         receivers = Set({String, Int32, Int32}).new
@@ -282,7 +282,7 @@ module Sparkle
         ok, errors = Ponyc.compile_tree(out_dir, project.package, project.home, release) do |packages|
           lower_units(packages, project.units, project.files, project.sources, project.programs, calls, project.primed, project.predicates, drops: drops) { |i| current = i }
         end
-        err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: inliner.origins, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
+        err.print Diagnostics.rewrite(errors, names: Rules.enum_names(project.programs), origins: inliner.origins, notes: inliner.notes, sources: project.files.zip(project.sources).to_h, pony_dirs: [File.join(project.home, "packages")])
         {ok ? 0 : 1, File.join(out_dir, project.package)}
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)

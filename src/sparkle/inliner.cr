@@ -34,6 +34,9 @@ module Sparkle
     end
 
     getter origins = {} of {String, Int32, Int32} => Origin
+    # Notes for errors at a position in the caller, such as a `break` value
+    # that is not of the method's return type.
+    getter notes = {} of {String, Int32, Int32} => String
 
     # Calls, by name position, decided not to reach a yielding method.
     getter plain = Set({String, Int32, Int32}).new
@@ -683,13 +686,21 @@ module Sparkle
 
       # The statements for the value of a `break v` or `return v`: kept for
       # the call's value when it is used, otherwise evaluated for its effects.
-      private def keep(value : Expr) : Array(Expr)
-        at = {@site.call.line, @site.call.col}
+      private def keep(value : Expr, at : {Int32, Int32} = {@site.call.line, @site.call.col}) : Array(Expr)
         if holder = @out
           [Assign.new(*at, Ident.new(*at, holder), value, nil)] of Expr
         else
           effects(value)
         end
+      end
+
+      # Notes, at `break v` and at `v`, that `v` must be of the method's
+      # return type: the call's type is not widened to hold it.
+      private def note_break(e : Break) : Nil
+        value = e.value || return
+        type = @out_type || return
+        note = "`break` gives `#{@site.call.name}` its value, which must be its return type, `#{PonyType.to_sparkle(type)}`, or nothing"
+        {e, value}.each { |node| @inliner.notes[{@site.file, node.line, node.col}] = note }
       end
 
       # `value` as a statement, or nothing when evaluating it has no effect.
@@ -791,7 +802,8 @@ module Sparkle
           case e
           when Break
             flag = @flag || raise "a breaking block has a flag"
-            out = e.value.try { |value| keep(value) } || [] of Expr
+            out = e.value.try { |value| keep(value, {e.line, e.col}) } || [] of Expr
+            note_break(e)
             out << Assign.new(e.line, e.col, Ident.new(e.line, e.col, flag), BoolLit.new(e.line, e.col, true), nil)
             out << Next.new(e.line, e.col, nil, true)
           when Next

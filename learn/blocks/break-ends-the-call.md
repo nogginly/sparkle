@@ -48,7 +48,16 @@ stopped early
 
 `ys` is an `Array(Int32)?`. `break` leaves the whole call: the rest of `upto` is skipped, including the `ys` it ends with. The call ends with no array to give, so a bare `break` gives `nil`. `if ys` narrows it back to the array.
 
-`break 0` gives the call the value `0`. Crystal would make the call's type the union of both ways out, `Array(Int32) | Int32`. Sparkle keeps the value a `break` gives in a local of the method's declared return type or `nil`, here `Array(Int32)?`, because the translator has no types of its own to build the union from. `break 0` is therefore an error at the `0`: a `break` in this block can give an `Array(Int32)`, or nothing.
+`break 0` gives the call the value `0`. Crystal would make the call's type the union of both ways out, `Array(Int32) | Int32`. Sparkle keeps the value a `break` gives in a local of the method's declared return type or `nil`, here `Array(Int32)?`, because the translator has no types of its own to build the union from. `break 0` is therefore an error. The note after it says what a `break` here may give:
+
+```console
+$ perl -pi -e 's/break if x < 0/break 0 if x < 0/; s/^    if ys$/    if true/' main.spk
+$ sparkle check .
+main.spk:15:13: could not infer literal type, no valid types found
+`break` gives `upto` its value, which must be its return type, `Array(Int32)`, or nothing
+```
+
+The command also replaces `if ys` with `if true`. With a valued `break`, the call can no longer give `nil`, so `ys` is a plain `Array(Int32)` and `if ys` would be an error of its own.
 
 </details>
 

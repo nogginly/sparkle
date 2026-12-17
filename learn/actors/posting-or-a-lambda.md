@@ -34,9 +34,7 @@ actor Main
   def self.new(env : Env)
     counter = Counter.new(env.out)
     counter <~ add(3)
-    later = Hold.job do
-      counter <~ add(4)
-    end
+    later = Hold.job { counter <~ add(4) }
     later()
     later()
     counter <~ report
