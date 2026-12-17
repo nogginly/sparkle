@@ -8,17 +8,6 @@ Questions asked while Sparkle was built, kept because they test understanding. E
 - 2026-12-05 — step 7 would prove at compile time what step 3 checks at runtime. Which of your contracts so far could a solver prove? Look at `maintains @buffer.size + @promised <= @capacity` from the bounded buffer. What would a solver need to know about `push` and `shift?` to prove it?
 - 2026-12-06 — in the nqueens loop, `c + (row - r)` is checked twice: once for the subtraction, once for the addition. Can `row - r` ever underflow there, and what would a prover need to know to drop that check?
 
-## The prover: aliasing and drops
-
-- 2026-12-06 — in finding 2, suppose the caller had tracked `account`'s `@balance` through `deposit(100)`. What could still make `amount <= @balance` false at the `withdraw` call, even though nothing in `Main.new` touches `account` in between? Think about what else might hold a reference to `account`.
-- 2026-12-10 — bounded_buffer has 17 proved checks but drops none. Which line of its code makes array sizes matter there, and what fact about Pony capabilities would let us drop them safely?
-- 2026-12-12 — In the phase 4 plan, a `ref` array field whose every use is a call or index on it can have its size trusted. Why would a getter that just returns `@items` break that guarantee, even though the getter itself never changes the array?
-- 2026-12-12 — The size check on a `ref` parameter is still kept, even when the method never passes it anywhere. Which reference outside the method could be changing that array, and why can't the prover see it from inside the method?
-- 2026-12-12 — Why would adding `expects` to nqueens let the prover drop checks that the phase 4 aliasing work couldn't, even though nqueens's arrays may already count as unshared?
-- 2026-12-12 — Why can't the "only constructors assign it" rule treat `@per_side` in apsp as fixed? It's assigned exactly once, in the `start` message handler.
-- 2026-12-12 — The float-conversion spec now drops `n + 1` even though the prover can't model `x.to_u8`. What makes that sound? What would break if the conversion's own runtime check were dropped too?
-- 2026-12-12 — In nqueens, `row - r` is proved because `r < board.size` and `row = board.size`. Suppose the loop body also logged each step with a call like `Log.note(c)`. Why would the check then have to stay, even though `Log.note` never touches `board`?
-
 ## Actors and messages
 
 - 2026-11-27 — Check yourself: `counter~add(3)` in Pony and `counter <~ add(3)` in Sparkle both leave `add` unrun. What does each one leave in your hands afterwards?
