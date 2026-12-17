@@ -421,6 +421,8 @@ Step 1 has no `yield`. A block is either loop sugar or a lambda.
 
 `break` and `next` work inside loop sugar because it is a real Pony loop.
 
+**Not yet:** a block in braces with no parameters, `n.times { work }`. A `{` after a call starts a block only when `|` follows it; otherwise it is a parse error, "unexpected '{'". Write `do … end`, which needs no parameters.
+
 ### `yield` (step 2)
 
 A method whose body contains `yield` is a **yielding method**. It is not compiled by itself. Each call to it with a block is replaced by a copy of its body, in which `yield a, b` runs the block with its parameters bound to `a` and `b`. The block runs in the caller, so it can assign the caller's locals, which a lambda cannot.

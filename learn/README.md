@@ -6,10 +6,18 @@ Every code block on these pages compiles, and every verdict an answer quotes fro
 
 ```mermaid
 flowchart LR
-  L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
+  M["Actors and messages"] --> L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
 ```
 
-Take the groups in order. Loops and invariants come first: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
+Take the groups in order. Actors and messages need nothing from the others. Loops and invariants come next: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
+
+## Actors and messages
+
+What posting a message promises, and what order messages arrive in.
+
+1. [Posting a message, or holding a lambda](actors/posting-or-a-lambda.md): what `<~` leaves you.
+2. [Two senders, one order](actors/causal-order.md): causal order.
+3. [A count that reaches zero twice](actors/counted-twice.md): a race that depends on the thread count.
 
 ## Loops and invariants
 

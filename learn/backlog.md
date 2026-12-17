@@ -8,12 +8,6 @@ Questions asked while Sparkle was built, kept because they test understanding. E
 - 2026-12-05 — step 7 would prove at compile time what step 3 checks at runtime. Which of your contracts so far could a solver prove? Look at `maintains @buffer.size + @promised <= @capacity` from the bounded buffer. What would a solver need to know about `push` and `shift?` to prove it?
 - 2026-12-06 — in the nqueens loop, `c + (row - r)` is checked twice: once for the subtraction, once for the addition. Can `row - r` ever underflow there, and what would a prover need to know to drop that check?
 
-## Actors and messages
-
-- 2026-11-27 — Check yourself: `counter~add(3)` in Pony and `counter <~ add(3)` in Sparkle both leave `add` unrun. What does each one leave in your hands afterwards?
-- 2026-12-04 — why did it pass locally and fail in CI? Think about how many cores the CI runner has, and what that does to delivery order.
-- 2026-12-05 — the client closes its connection, and only then does the server print "connection closed". Both prints go to the same output actor, yet the order is fixed on every run. Why, when the bug in nqueens came from two actors' messages arriving in either order? Think about what happens in real time before each actor sends its print.
-
 ## Blocks, control flow and narrowing
 
 - 2026-11-28 — Here's a check you can run on the design: why does `next v` need the block's type declared, while plain `next` in a loop never did? The answer is in what Pony needs to know about a value that a loop might never produce.
