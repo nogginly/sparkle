@@ -118,5 +118,13 @@ describe Narrowing do
       code.should eq(0), text
       text.should eq "1 6 1 -1 9 1\n3 2\n"
     end
+
+    it "waits for a yielding call to be copied before typing the local it is assigned to" do
+      keep = "primitive Keep\n  def upto(xs : Array(Int32), stop : Int32) : Array(Int32)\n    ys = Array(Int32).new\n    xs.each do |x|\n      yield x\n      ys << x\n    end\n    ys\n  end\nend\n\n"
+      body = "[0, -9].each do |stop|\n  ys = Keep.upto([1, 2, -3], stop) do |x|\n    break if x < stop\n  end\n  if ys\n    env.out <~ print(\"kept \#{ys.size}\")\n  else\n    env.out <~ print(\"stopped early\")\n  end\n  n = (ys || [] of Int32).size\n  env.out <~ print(\"\#{n}\")\nend\n"
+      code, text = run_main(body, keep)
+      code.should eq(0), text
+      text.should eq "stopped early\n0\nkept 3\n3\n"
+    end
   end
 end

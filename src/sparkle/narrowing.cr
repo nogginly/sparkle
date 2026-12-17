@@ -30,6 +30,13 @@ module Sparkle
     @locals = Set(String).new
     @waiting = Set(String).new
     @assigned = Hash(String, Int32).new(0)
+    @provisional = Set(String).new
+    @unsure = Set(UInt64).new
+
+    # The names of the yielding methods whose calls are not yet copied. A
+    # local assigned from such a call waits: until it is copied, a round
+    # types it by the method's return type, though `break` can make it nil.
+    property stubbed = Set(String).new
 
     def initialize(@files : Array(String), @programs : Array(Program))
     end
@@ -50,9 +57,10 @@ module Sparkle
     def apply(types : Hash({String, Int32, Int32}, String), & : Int32 -> Nil) : Bool
       @subjects.each do |pos, id|
         type = types[pos]? || next
-        @known[id] = type unless unsettled?(type)
+        @known[id] = type unless unsettled?(type) || @unsure.includes?(id)
       end
       @subjects.clear
+      @unsure.clear
       @probes.clear
       @decided = false
       @programs.each_with_index do |program, i|
@@ -92,6 +100,7 @@ module Sparkle
     private def locals(m : Method) : Nil
       @locals = m.params.map(&.name).to_set
       @assigned = Hash(String, Int32).new(0)
+      @provisional = Set(String).new
       (m.body || [] of Expr).each do |stmt|
         Walk.find(stmt) do |e|
           case e
@@ -100,6 +109,7 @@ module Sparkle
             if target.is_a?(Ident)
               @locals << target.name
               @assigned[target.name] += 1
+              @provisional << target.name if stubbed_call?(e.value)
             end
           when Lambda      then e.params.each { |param| @locals << param.name }
           when Call        then e.block.try { |blk| blk.params.each { |param| @locals << param.name } }
@@ -800,7 +810,15 @@ module Sparkle
       pos = {e.line, @column}
       @probes[e.object_id] = pos
       @subjects[{@file, *pos}] = e.object_id
+      @unsure << e.object_id if e.is_a?(Ident) && @provisional.includes?(e.name)
       nil
+    end
+
+    private def stubbed_call?(e : Expr) : Bool
+      while e.is_a?(Paren)
+        e = e.expr
+      end
+      e.is_a?(Call) && !e.block.nil? && @stubbed.includes?(e.name)
     end
 
     private def bool?(printed : String) : Bool
