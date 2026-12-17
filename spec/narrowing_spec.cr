@@ -118,5 +118,26 @@ describe Narrowing do
       code.should eq(0), text
       text.should eq "1 6 1 -1 9 1\n3 2\n"
     end
+
+    it "narrows a leading v = expr term of an && chain in if, elsif and while, in order" do
+      body = "queue = [5, 7, 1, 9] of Int64\nready = false\nif (v = queue.shift?) && (w = queue.shift?) && v < w\n  env.out <~ print(\"\#{v} < \#{w}\")\nend\nif ready\n  env.out <~ print(\"ready\")\nelsif (v = queue.shift?) && v > 6\n  env.out <~ print(\"big \#{v}\")\nelse\n  env.out <~ print(\"small\")\nend\nwhile (v = queue.shift?) && v > 6\n  env.out <~ print(\"took \#{v}\")\nend\nenv.out <~ print(\"left \#{queue.size}\")\n"
+      code, text = run_main(body)
+      code.should eq(0), text
+      text.should eq "5 < 7\nsmall\ntook 9\nleft 0\n"
+    end
+
+    it "rejects a v = expr term after another term when a later term reads v" do
+      code, text = check_main("queue = [5] of Int64\nready = false\nif ready && (v = queue.shift?) && v > 0\n  env.out <~ print(\"x\")\nend\n")
+      code.should eq 1
+      text.should contain "main.spk:5:18: to narrow `v`, put `v = …` first in the `&&` chain"
+    end
+
+    it "waits for a yielding call to be copied before typing the local it is assigned to" do
+      keep = "primitive Keep\n  def upto(xs : Array(Int32), stop : Int32) : Array(Int32)\n    ys = Array(Int32).new\n    xs.each do |x|\n      yield x\n      ys << x\n    end\n    ys\n  end\nend\n\n"
+      body = "[0, -9].each do |stop|\n  ys = Keep.upto([1, 2, -3], stop) do |x|\n    break if x < stop\n  end\n  if ys\n    env.out <~ print(\"kept \#{ys.size}\")\n  else\n    env.out <~ print(\"stopped early\")\n  end\n  n = (ys || [] of Int32).size\n  env.out <~ print(\"\#{n}\")\nend\n"
+      code, text = run_main(body, keep)
+      code.should eq(0), text
+      text.should eq "stopped early\n0\nkept 3\n3\n"
+    end
   end
 end

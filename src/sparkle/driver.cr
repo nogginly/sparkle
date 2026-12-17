@@ -325,8 +325,9 @@ module Sparkle
       clean = false
       inliner = Inliner.new(files, programs)
       narrowing = Narrowing.new(files, programs)
-      narrowing.apply({} of {String, Int32, Int32} => String) { |i| yield i }
       finished = !inliner.yielding?
+      narrowing.stubbed = inliner.names unless finished
+      narrowing.apply({} of {String, Int32, Int32} => String) { |i| yield i }
       MAX_ROUNDS.times do
         sites = finished ? [] of Inliner::Site : inliner.sites
         receivers = sites.select(&.call.recv).map { |site| {site.file, site.call.name_line, site.call.name_col} }.to_set
@@ -347,6 +348,7 @@ module Sparkle
           type = site.call.recv ? types[{site.file, site.call.name_line, site.call.name_col}]? : nil
           decided = true if inliner.decide(site, type)
         end
+        narrowing.stubbed = finished ? Set(String).new : inliner.names
         narrowed = narrowing.apply(report.expressions) { |i| yield i }
         if !sites.empty? && !decided && !grown && !narrowed
           inliner.give_up(sites)

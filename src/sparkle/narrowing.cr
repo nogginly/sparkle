@@ -30,6 +30,13 @@ module Sparkle
     @locals = Set(String).new
     @waiting = Set(String).new
     @assigned = Hash(String, Int32).new(0)
+    @provisional = Set(String).new
+    @unsure = Set(UInt64).new
+
+    # The names of the yielding methods whose calls are not yet copied. A
+    # local assigned from such a call waits: until it is copied, a round
+    # types it by the method's return type, though `break` can make it nil.
+    property stubbed = Set(String).new
 
     def initialize(@files : Array(String), @programs : Array(Program))
     end
@@ -50,9 +57,10 @@ module Sparkle
     def apply(types : Hash({String, Int32, Int32}, String), & : Int32 -> Nil) : Bool
       @subjects.each do |pos, id|
         type = types[pos]? || next
-        @known[id] = type unless unsettled?(type)
+        @known[id] = type unless unsettled?(type) || @unsure.includes?(id)
       end
       @subjects.clear
+      @unsure.clear
       @probes.clear
       @decided = false
       @programs.each_with_index do |program, i|
@@ -92,6 +100,7 @@ module Sparkle
     private def locals(m : Method) : Nil
       @locals = m.params.map(&.name).to_set
       @assigned = Hash(String, Int32).new(0)
+      @provisional = Set(String).new
       (m.body || [] of Expr).each do |stmt|
         Walk.find(stmt) do |e|
           case e
@@ -100,6 +109,7 @@ module Sparkle
             if target.is_a?(Ident)
               @locals << target.name
               @assigned[target.name] += 1
+              @provisional << target.name if stubbed_call?(e.value)
             end
           when Lambda      then e.params.each { |param| @locals << param.name }
           when Call        then e.block.try { |blk| blk.params.each { |param| @locals << param.name } }
@@ -113,6 +123,7 @@ module Sparkle
     private def stmts(list : Array(Expr)) : Array(Expr)
       result = [] of Expr
       list.each_with_index do |e, i|
+        hoist(e).each { |assign| result << expr(assign) }
         narrowed = guard_clause(e, list[(i + 1)..])
         if narrowed.is_a?(Expr)
           result << narrowed
@@ -125,6 +136,61 @@ module Sparkle
         result << expr(e)
       end
       result
+    end
+
+    # The `v = expr` terms that lead an `if`'s `&&` chain, taken out of it
+    # and replaced by `v`: `if (v = a) && v > 0` becomes `v = a` then
+    # `if v && v > 0`, which runs in the same order. Pony cannot read `v`
+    # in the rest of the chain, where it may not be assigned. The assignment
+    # takes the `if`'s position, which the narrowed subject reads from.
+    private def hoist(e : Expr) : Array(Expr)
+      return [] of Expr unless e.is_a?(If) && conjunction?(e.cond)
+      misplaced_assignment(e.cond)
+      parts = [] of Expr
+      flatten(e.cond, parts)
+      lead = [] of Assign
+      parts.each do |part|
+        assign = assignment(part) || break
+        lead << assign
+      end
+      return [] of Expr if lead.empty? || lead.size == parts.size
+      rest = lead.map { |assign| assign.target.as(Expr) } + parts[lead.size..]
+      e.cond = rest.reduce { |left, right| Binary.new(e.line, e.col, "&&", left, right) }
+      lead.map do |assign|
+        name = assign.target.as(Ident).name
+        Assign.new(e.line, e.col, Ident.new(e.line, e.col, name), assign.value, assign.type).as(Expr)
+      end
+    end
+
+    # Whether `cond` is an `&&` chain that starts with `v = expr`.
+    private def leading_assignment?(cond : Expr) : Bool
+      return false unless conjunction?(cond)
+      parts = [] of Expr
+      flatten(cond, parts)
+      !assignment(parts[0]).nil?
+    end
+
+    # Raises when a `v = expr` term follows another term of an `&&` chain
+    # and a later term reads `v`: matching `expr` first would run it before
+    # the terms ahead of it.
+    private def misplaced_assignment(cond : Expr) : Nil
+      parts = [] of Expr
+      flatten(cond, parts)
+      first = parts.index { |part| assignment(part).nil? } || return
+      parts.each_with_index do |part, i|
+        next if i <= first
+        assign = assignment(part) || next
+        name = assign.target.as(Ident).name
+        next unless parts[(i + 1)..].any? { |later| Walk.find(later) { |x| x.is_a?(Ident) && x.name == name } }
+        raise ParseError.new("to narrow `#{name}`, put `#{name} = …` first in the `&&` chain, or test the terms before it in an `if` around this one", assign.line, assign.col)
+      end
+    end
+
+    private def assignment(e : Expr) : Assign?
+      while e.is_a?(Paren)
+        e = e.expr
+      end
+      e if e.is_a?(Assign) && e.target.is_a?(Ident) && !e.multiple
     end
 
     # `return unless x`, or `if x.nil?` with a body that jumps away, then
@@ -336,6 +402,11 @@ module Sparkle
     # is false.
     private def while_(e : While) : Expr
       unless e.inverted
+        if leading_assignment?(e.cond)
+          inner = If.new(e.line, e.col, e.cond, e.body, [Break.new(e.line, e.col).as(Expr)])
+          return expr(While.new(e.line, e.col, BoolLit.new(e.line, e.col, true), [inner] of Expr, false, e.maintains, e.checks))
+        end
+        misplaced_assignment(e.cond)
         terms = terms(e.cond)
         if terms && terms.any? { |term| term.kind == :present && term.local } && leading_assigns?(terms)
           looped = branch(e, terms, e.body, [Break.new(e.line, e.col).as(Expr)])
@@ -800,7 +871,15 @@ module Sparkle
       pos = {e.line, @column}
       @probes[e.object_id] = pos
       @subjects[{@file, *pos}] = e.object_id
+      @unsure << e.object_id if e.is_a?(Ident) && @provisional.includes?(e.name)
       nil
+    end
+
+    private def stubbed_call?(e : Expr) : Bool
+      while e.is_a?(Paren)
+        e = e.expr
+      end
+      e.is_a?(Call) && !e.block.nil? && @stubbed.includes?(e.name)
     end
 
     private def bool?(printed : String) : Bool

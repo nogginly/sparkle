@@ -6,10 +6,10 @@ Every code block on these pages compiles, and every verdict an answer quotes fro
 
 ```mermaid
 flowchart LR
-  M["Actors and messages"] --> L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
+  M["Actors and messages"] --> B["Blocks, control flow and narrowing"] --> L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
 ```
 
-Take the groups in order. Actors and messages need nothing from the others. Loops and invariants come next: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
+Take the groups in order. Actors and messages, and blocks, control flow and narrowing, are about the language and need nothing from the others. Loops and invariants come next: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
 
 ## Actors and messages
 
@@ -18,6 +18,15 @@ What posting a message promises, and what order messages arrive in.
 1. [Posting a message, or holding a lambda](actors/posting-or-a-lambda.md): what `<~` leaves you.
 2. [Two senders, one order](actors/causal-order.md): causal order.
 3. [A count that reaches zero twice](actors/counted-twice.md): a race that depends on the thread count.
+
+## Blocks, control flow and narrowing
+
+How a block is copied into its caller, and how a condition narrows an optional.
+
+1. [A `next` that gives a value](blocks/next-with-a-value.md): why the block's type must be declared.
+2. [A call that a `break` can end](blocks/break-ends-the-call.md): the type of a call's value.
+3. [An assignment that must come first](blocks/assignment-first.md): narrowing and the order of evaluation.
+4. [Two block parameters, one value](blocks/two-parameters-one-value.md): taking a tuple apart.
 
 ## Loops and invariants
 

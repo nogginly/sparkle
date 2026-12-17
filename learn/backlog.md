@@ -8,13 +8,6 @@ Questions asked while Sparkle was built, kept because they test understanding. E
 - 2026-12-05 — step 7 would prove at compile time what step 3 checks at runtime. Which of your contracts so far could a solver prove? Look at `maintains @buffer.size + @promised <= @capacity` from the bounded buffer. What would a solver need to know about `push` and `shift?` to prove it?
 - 2026-12-06 — in the nqueens loop, `c + (row - r)` is checked twice: once for the subtraction, once for the addition. Can `row - r` ever underflow there, and what would a prover need to know to drop that check?
 
-## Blocks, control flow and narrowing
-
-- 2026-11-28 — Here's a check you can run on the design: why does `next v` need the block's type declared, while plain `next` in a loop never did? The answer is in what Pony needs to know about a value that a loop might never produce.
-- 2026-11-28 — what is the type of `ys`? It isn't `Array(Int32)`. When the `break` fires, `ys` is `0`, so its type is `Array(Int32) | Int32`.
-- 2026-11-28 — A question to check the design: in `if a && b && a > b`, why must `v = expr` terms come first in the chain to be narrowed, when a plain local like `a` can sit anywhere? The answer is in when the `match` evaluates its subjects compared with when Crystal would.
-- 2026-11-29 — A question to test the tuple rule: `pairs.each { |a, b| … }` now takes each `{a, b}` apart. What should happen if a yielding method passes a plain `Int32` to a block written `|a, b|`? Think about which error the user will see, and whether it points them at the fix.
-
 ## Capabilities and classes
 
 - 2026-12-05 — in `class Node`, `getter children : Array(Node)` returns `this->Array(Node)`. If a caller holds a `Node box`, what can it do with the array it gets back, and why is that the safe answer?
