@@ -44,7 +44,8 @@ describe Contracts do
         SPK
       decl = Parser.parse(source).items[0].as(TypeDecl)
       decl.maintains.map { |clause| {clause.kind, clause.text, clause.line, clause.col} }.should eq [{"maintains", "@balance >= 0", 2, 13}]
-      m = decl.methods[0]
+      decl.methods.map(&.name).should eq ["new", "withdraw"]
+      m = decl.methods[1]
       m.expects.map { |clause| {clause.text, clause.line, clause.col} }.should eq [{"amount > 0", 7, 13}, {"amount <= @balance", 7, 25}]
       m.guarantees.map { |clause| {clause.text, clause.line, clause.col} }.should eq [{"@balance == old(@balance) - amount", 8, 16}, {"result == amount", 9, 7}]
       m.guarantees[0].cond.as(Binary).left.should be_a IVarRef
@@ -186,6 +187,25 @@ describe Contracts do
         PONY
     end
 
+    it "checks maintains after the default constructor of a type that has none" do
+      contract_rule <<-SPK, <<-PONY
+        class C
+          maintains @n >= 1
+
+          @n : Int32 = 0
+        end
+        SPK
+        class C
+          var _n: I32 = 0
+
+          new create() =>
+            _spk_maintains("C.new")
+
+          fun box _spk_maintains(spk_after: String) =>
+            if not (_n >= 1) then _SpkContract.fail("main.spk:2:13: contract failed after " + spk_after.string() + ": maintains @n >= 1") end
+        PONY
+    end
+
     it "checks a loop's maintains before each test of its condition" do
       contract_rule <<-SPK, <<-PONY
         class C
@@ -281,6 +301,9 @@ describe Contracts do
         SPK
         actor A
           var _n: I32 = 0
+
+          new create() =>
+            _spk_maintains("A.new")
 
           be bump(by: I32) =>
             var spk_view: A box = this

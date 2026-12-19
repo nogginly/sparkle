@@ -429,7 +429,7 @@ describe "sparkle build --prove" do
       end
       SPK
     code.should eq 0
-    said.should contain "2 of 2 contract checks"
+    said.should contain "3 of 3 contract checks"
     binary.should_not contain "maintains @n <= 10"
   end
 
@@ -451,7 +451,7 @@ describe "sparkle build --prove" do
       SPK
     code.should eq 0
     report.should contain "maintains @n >= 0 after C.up: proved, assuming C.wild"
-    said.should contain "0 of 2 contract checks"
+    said.should contain "1 of 3 contract checks"
   end
 
   it "drops a loop's proved maintains" do

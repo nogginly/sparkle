@@ -214,7 +214,16 @@ module Sparkle
           error("unexpected #{t} in #{kw.text} body")
         end
       end
+      add_maintained_constructor(decl)
       decl
+    end
+
+    # A type with `maintains` and no constructor gets an empty `def self.new`,
+    # so its rule is checked, and proved, after the default constructor too.
+    private def add_maintained_constructor(decl : TypeDecl) : Nil
+      first = decl.maintains.first? || return
+      return unless Contracts::WITH_STATE.includes?(decl.kind) && decl.methods.none?(&.self_recv) && decl.fields.all?(&.init)
+      decl.methods.unshift(Method.new(first.line, first.col, "def", nil, true, "new", [] of Param, nil, [] of Expr, first.line, first.col))
     end
 
     private def parse_type_params : Array(TypeParam)
