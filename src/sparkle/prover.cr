@@ -702,8 +702,12 @@ module Sparkle
 
     private def assign(e : Assign) : Term?
       raise Untranslatable.new if @clause
-      v = value(e.value)
       target = e.target
+      if target.is_a?(Call) && (recv = target.recv)
+        call(Call.new(e.line, e.col, recv, "#{target.name}=", [e.value], [] of NamedArg, nil, true, target.name_line, target.name_col))
+        return
+      end
+      v = value(e.value)
       name = case target
              when Ident   then target.name
              when IVarRef then "@#{target.name}"

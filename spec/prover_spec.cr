@@ -96,6 +96,28 @@ describe "sparkle prove" do
     code.should eq 1
   end
 
+  it "proves a setter's expects where an assignment calls it" do
+    code, lines = prove(<<-SPK)
+      class Gauge
+        @limit : Int32 = 1
+
+        def ref limit=(value : Int32)
+          expects value > 0
+          @limit = value
+        end
+
+        def ref reset(to : Int32)
+          self.limit = to
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:10:5: expects value > 0 of Gauge.limit=: counterexample, when to = 0",
+      "0 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+    code.should eq 1
+  end
+
   it "checks division by zero and the overflow of the minimum divided by -1" do
     code, lines = prove(<<-SPK)
       class Div
