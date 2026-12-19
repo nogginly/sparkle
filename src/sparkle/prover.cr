@@ -795,6 +795,9 @@ module Sparkle
       if read = read_call(e)
         return read
       end
+      if bound = type_bound(e)
+        return bound
+      end
       recv = e.recv
       raise Untranslatable.new if @clause
       if body = e.block
@@ -822,6 +825,16 @@ module Sparkle
         partial(e)
         fresh("value")
       end
+    end
+
+    # `Int32.min_value` and `Int32.max_value`: the integer type's bounds.
+    private def type_bound(e : Call) : Term?
+      return unless e.args.empty? && {"min_value", "max_value"}.includes?(e.name)
+      recv = e.recv
+      type = recv.is_a?(TypeRef) ? recv.type : nil
+      return unless type.is_a?(NamedType) && type.args.empty?
+      low, high = Smt::RANGES[PonyType::TO_PONY[type.name]? || type.name]? || return
+      Term.new(Smt.number(e.name == "min_value" ? low : high), true)
     end
 
     # `x.u8` and the like on an integer: `x` wrapped into the target type,
