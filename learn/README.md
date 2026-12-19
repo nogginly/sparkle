@@ -6,10 +6,10 @@ Every code block on these pages compiles, and every verdict an answer quotes fro
 
 ```mermaid
 flowchart LR
-  M["Actors and messages"] --> B["Blocks, control flow and narrowing"] --> I["Integers and conversions"] --> L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
+  M["Actors and messages"] --> B["Blocks, control flow and narrowing"] --> I["Integers and conversions"] --> K["Contracts"] --> L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
 ```
 
-Take the groups in order. The first three, on actors, blocks and integers, are about the language and need nothing from the others. Loops and invariants come next: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
+Take the groups in order. The first four, on actors, blocks, integers and contracts, are about the language and need nothing from the others. Loops and invariants come next: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
 
 ## Actors and messages
 
@@ -36,6 +36,14 @@ Where integer arithmetic and conversions can fail, and which checks catch it.
 2. [A conversion that comes back unchanged](integers/sign-and-round-trip.md): why `to_u64` checks the sign as well as the round trip.
 3. [A loop count from a negative number](integers/usize-of-a-negative.md): `.usize` against `to_usize`.
 4. [A float that looks like an integer](integers/float-through-usize.md): why the prover's wrapping rule is for integers only.
+
+## Contracts
+
+What a contract can state, and who answers for it when it fails.
+
+1. [One rule across three fields](contracts/three-fields-one-rule.md): a type's rule against a field's.
+2. [A `property` under `maintains`](contracts/property-and-maintains.md): a setter is a public method.
+3. [A range on a type](contracts/range-on-a-type.md): constrained types and the prover.
 
 ## Loops and invariants
 
