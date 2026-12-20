@@ -217,6 +217,8 @@ a `def` without `ref` sees its fields as `box`, read-only: to return one, give t
 |---|---|
 | `ref Foo is not a subtype of val^ Foo` | A `ref` object is going where a `val` is needed. Build it in `recover val`, or give the class `val`. |
 | `this writes a field, so the method must be declared ...` | Add `ref` to the `def`. |
+| ``this call changes its receiver, which is `box` here`` | The object is held read-only, through a `box` parameter or a getter on one. Take it as `ref`. |
+| ``this call changes its receiver, which is `val` here`` | A `val` never changes. Change a copy, `copy = xs.clone`. |
 | `iso is not a subcap of val^` | Consume it: `consume x`. |
 | `can't recover to this capability`, `expression type is tag …` | The `recover` block returns something from outside it. Build the value inside. |
 | `can't recover to this capability`, `expression type is iso …` | The block ends with an `iso` local. End it with `consume` and its name. |

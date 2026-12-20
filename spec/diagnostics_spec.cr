@@ -186,6 +186,21 @@ describe Diagnostics do
       text.should contain "DIR/main.spk:8:3: this method changes the object, so it must be declared `def ref add_one`"
     end
 
+    it "says a call cannot change a box or val receiver, and what to do instead" do
+      source = "primitive Fill\n  def box_one(xs : box Array(Int32))\n    xs.push(1)\n  end\n\n  def val_one(xs : val Array(Int32))\n    xs.push(1)\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n"
+      code, text = check_source(source)
+      code.should eq 1
+      text.should contain "    this call changes its receiver, which is `box` here: read-only, as is anything read through a `box`, such as a getter's result. To change it, hold the object as `ref`"
+      text.should contain "    this call changes its receiver, which is `val` here, and a `val` never changes: change a copy, as in `copy = xs.clone`"
+    end
+
+    it "gives no receiver note where the method must be def ref" do
+      code, text = check_source("class Bag\n  @items : Array(Int32) = [] of Int32\n\n  def add(x : Int32)\n    @items.push(x)\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+      code.should eq 1
+      text.should contain "this method changes the object, so it must be declared `def ref add`"
+      text.should_not contain "this call changes its receiver"
+    end
+
     it "says a box method that writes a field must be declared def ref" do
       code, text = check_source("class Counter\n  @n : Int64 = 0\n\n  def add_one\n    @n += 1\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
       code.should eq 1

@@ -71,7 +71,23 @@ module Sparkle
         out << "#{indent}    the block names #{count} parameters, which take a tuple apart, and is given #{article} `#{given}`: name one parameter, or yield a tuple"
       end
       out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.to_usize.times`" if m[2].ends_with?("collections/range.pony")
+      receiver_note(lines, i, m[5]).try { |note| out << "#{indent}    #{note}" }
       out
+    end
+
+    RECEIVER  = "receiver type is not a subtype of target type"
+    READ_ONLY = /: (box|val)\^? is not a subcap of ref\^?\z/
+
+    # For a call that changes a `box` or `val` receiver, other than one in a
+    # method that must be `def ref`: why it cannot, and what to do instead.
+    private def self.receiver_note(lines : Array(String), i : Int32, message : String) : String?
+      return if message != RECEIVER || ahead?(lines, i + 1, BOX_CHANGE)
+      cap = lines[(i + 1)..].take_while { |line| !line.starts_with?("Error:") }.compact_map { |line| READ_ONLY.match(line).try(&.[1]) }.first? || return
+      if cap == "box"
+        "this call changes its receiver, which is `box` here: read-only, as is anything read through a `box`, such as a getter's result. To change it, hold the object as `ref`"
+      else
+        "this call changes its receiver, which is `val` here, and a `val` never changes: change a copy, as in `copy = xs.clone`"
+      end
     end
 
     NO_PART      = /\Acouldn't find '_1' in '([^']+)'\z/
