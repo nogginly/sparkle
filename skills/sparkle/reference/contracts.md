@@ -174,7 +174,7 @@ end
 
 A getter returning `@items`, `xs = @items`, or `@items = items` from a parameter shares the array, and the check stays.
 
-A shared array's size is also relied on until something runs that could change it: a call, or a change to an array. Comparisons and arithmetic do not count, and nor do `size`, `[]` or `each` on an array.
+A shared array's size is also relied on until something runs that could change it: a call, or a change to an array. Comparisons and arithmetic do not count, and nor do `size`, `[]` or `each` on an array, or a call to a primitive's method given only integers, `Log.note(c)`, which can reach no array.
 
 ```crystal
 primitive Board

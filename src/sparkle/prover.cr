@@ -820,7 +820,7 @@ module Sparkle
       value(recv) if recv
       args = e.args.map { |arg| value(arg) }
       named = e.named.to_h { |arg| {arg.name, value(arg.value)} }
-      @stirred = true unless e.post
+      @stirred = true if stirs?(e, args + named.values)
       if target = callee(e)
         contracted(e, target, args, named)
       else
@@ -829,6 +829,15 @@ module Sparkle
         partial(e)
         fresh("value")
       end
+    end
+
+    # Whether the call `e` may run code that changes an array that exists:
+    # not when it posts a message, which runs later, nor when it calls a
+    # primitive's method given only integers, which holds no state and is
+    # handed no reference.
+    private def stirs?(e : Call, args : Array(Term)) : Bool
+      return false if e.post
+      !(e.recv.is_a?(TypeRef) && args.all?(&.int) && callee(e).try(&.[0].kind) == "primitive")
     end
 
     # `Int32.min_value` and `Int32.max_value`: the integer type's bounds.

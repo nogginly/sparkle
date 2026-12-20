@@ -433,6 +433,25 @@ describe "sparkle build --prove" do
     binary.should_not contain "maintains @n <= 10"
   end
 
+  it "leaves out a type's maintains, and the arithmetic in it, when no method checks it" do
+    code, said, binary, _ = build_proved(<<-SPK, "c = C.new; c.reset")
+      class C
+        maintains @a + @b <= 10
+
+        @a : UInt8 = 0
+        @b : UInt8 = 0
+
+        def ref reset
+          @a = 0
+          @b = 0
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "dropped 0 of 0 arithmetic checks and 2 of 2 contract checks"
+    binary.should_not contain "maintains @a + @b <= 10"
+  end
+
   it "keeps every maintains that rests on a method that may break it" do
     code, said, _, report = build_proved(<<-SPK, "c = C.new; c.up; c.wild(3)")
       class C
@@ -674,6 +693,26 @@ describe "sparkle build --prove" do
     report.should contain "main.spk:5:5: overflow: proved"
     report.should contain "main.spk:11:5: overflow: proved"
     said.should contain "dropped 1 of 2 arithmetic checks"
+  end
+
+  it "drops a check across a primitive call given only integers" do
+    _, said, _, report = build_proved(<<-SPK)
+      primitive P
+        def last(xs : box Array(USize)) : USize
+          return 0 if xs.size == 0
+          Log.note(xs.size)
+          xs.size - 1
+        end
+      end
+
+      primitive Log
+        def note(n : USize) : USize
+          n + 0
+        end
+      end
+      SPK
+    report.should contain "main.spk:5:5: overflow: proved"
+    said.should contain "dropped 2 of 2 arithmetic checks"
   end
 
   it "keeps what it knows of a val array passed to a call, and forgets it of a ref one" do

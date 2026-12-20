@@ -52,13 +52,15 @@ module Sparkle
         raise ParseError.new("`maintains` is not supported in a #{@decl.kind} yet", first.line, first.col)
       end
       maintains = [] of Clause unless @all
-      used = !maintains.empty?
+      used = false
+      any_checked = false
       methods = [] of Method
       @decl.methods.each do |method|
         validate(method)
         used = true if @all && loop_checks(method)
         guarantees = @all ? method.guarantees.reject { |clause| proved?([clause], Drops.guarantees(label(method))) } : [] of Clause
         checked = !maintains.empty? && maintained?(method) && !proved?(maintains, Drops.after(label(method)))
+        any_checked ||= checked
         if method.expects.empty? && guarantees.empty? && !checked
           methods << method
           next
@@ -70,7 +72,7 @@ module Sparkle
           methods.concat(wrapped(method, guarantees, checked))
         end
       end
-      methods << maintains_method(maintains) unless maintains.empty?
+      methods << maintains_method(maintains) if any_checked
       @decl.methods = methods
       used
     end
