@@ -715,6 +715,37 @@ describe "sparkle build --prove" do
     said.should contain "dropped 2 of 2 arithmetic checks"
   end
 
+  it "keeps a field unshared across a primitive call that can keep no reference, from the constructor on" do
+    code, said, _, _ = build_proved(<<-'SPK', "Acc.new(2).put(3)")
+      class Acc
+        maintains @sum.all? { |x| x < 10 }
+
+        @sum : Array(UInt64) = [] of UInt64
+
+        def self.new(n : USize)
+          n.times do |i|
+            maintains @sum.all? { |x| x < 10 }
+            @sum << 0
+          end
+        end
+
+        def ref put(x : UInt64) : String
+          expects x < 10
+          @sum << x
+          Show.text(@sum)
+        end
+      end
+
+      primitive Show
+        def text(a : box Array(UInt64)) : String
+          "#{a.size}"
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "dropped 0 of 0 arithmetic checks and 3 of 3 contract checks"
+  end
+
   it "keeps what it knows of a val array passed to a call, and forgets it of a ref one" do
     _, said, _, report = build_proved(<<-SPK)
       primitive P
@@ -726,13 +757,17 @@ describe "sparkle build --prove" do
 
         def shared(xs : Array(USize)) : USize
           return 0 if xs.size == 0
-          Show.it(xs)
+          Show.poke(xs)
           xs.size - 1
         end
       end
 
       primitive Show
         def it(xs : box Array(USize)) : String
+          "x"
+        end
+
+        def poke(xs : Array(USize)) : String
           "x"
         end
       end

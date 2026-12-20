@@ -105,6 +105,7 @@ module Sparkle
     @trusted = Set(String).new
     @stirred = false
     @unshared = {} of String => Set(String)
+    @confining : Set({String, String})? = nil
     @fixed = {} of String => Set(String)
     @made = {} of UInt64 => Hash(String, Term)
     @templates = [] of Template
@@ -200,9 +201,12 @@ module Sparkle
       @shared = {} of String => Array(String)
       fields = decl.fields
       if m.self_recv
+        own = unshared(decl)
         fields.each do |field|
           init = field.init
-          @vars["@#{field.name}"] = init ? value(init) : fresh("@#{field.name}", Smt.integer(field.type), field.type)
+          v = init ? value(init) : fresh("@#{field.name}", Smt.integer(field.type), field.type)
+          v.array.try { |id| @trusted << id } if own.includes?(field.name)
+          @vars["@#{field.name}"] = v
         end
       else
         own = unshared(decl)
@@ -1066,13 +1070,32 @@ module Sparkle
       return false if type.is_a?(NamedType) && type.cap && type.cap != "ref"
       init = field.init
       return false if init && !Prover.new_array?(init)
-      uses = FieldUses.new(field.name)
+      uses = FieldUses.new(field.name, confining)
       decls.each do |decl|
         decl.methods.each do |method|
           (method.body || next).each { |stmt| Walk.find(stmt) { |e| uses.see(e) } }
         end
       end
       uses.safe? && !read_outside?(field.name)
+    end
+
+    # The primitives' methods, as `{type, method}`, that can keep no
+    # reference to an array passed to them: they return nothing, an
+    # integer, a `Bool` or a `String`, and take only such values, floats
+    # and arrays of integers.
+    private def confining : Set({String, String})
+      @confining ||= @named.values.select(&.kind.==("primitive")).flat_map do |decl|
+        decl.methods.select { |method| holds_no_array?(method.ret) && method.params.all? { |param| plain_type?(param.type) } }.map { |method| {decl.name, method.name} }
+      end.to_set
+    end
+
+    private def holds_no_array?(type : TypeNode?) : Bool
+      type.nil? || !Smt.integer(type).nil? || (type.is_a?(NamedType) && type.args.empty? && type.name.in?("Bool", "None", "String"))
+    end
+
+    private def plain_type?(type : TypeNode?) : Bool
+      return false if type.nil?
+      holds_no_array?(type) || (type.is_a?(NamedType) && type.name.in?("Float32", "Float64")) || (array?(type) && !Smt.integer(element_type(type)).nil?)
     end
 
     # The uses of one field met in a walk, and which of them are safe.
@@ -1082,13 +1105,13 @@ module Sparkle
       @locals = [] of Ident
       @aliases = Set(String).new
 
-      def initialize(@name : String)
+      def initialize(@name : String, @confining : Set({String, String}))
       end
 
       # Notes `e`; false, so that a walk goes on.
       def see(e : Expr) : Bool
         case e
-        when Call    then e.recv.try { |recv| @safe << recv.object_id }
+        when Call    then call(e)
         when Index   then @safe << e.recv.object_id
         when Binary  then @safe << e.left.object_id if e.op == "<<"
         when Assign  then assigned(e.target, e.value)
@@ -1096,6 +1119,16 @@ module Sparkle
         when Ident   then @locals << e
         end
         false
+      end
+
+      # The receiver is safe, and so is an argument to a primitive's method
+      # that can keep no reference to it.
+      private def call(e : Call) : Nil
+        recv = e.recv || return
+        @safe << recv.object_id
+        type = recv.is_a?(TypeRef) ? recv.type : nil
+        return unless type.is_a?(NamedType) && @confining.includes?({type.name, e.name})
+        e.args.each { |arg| @safe << arg.object_id }
       end
 
       def safe? : Bool
@@ -1269,7 +1302,7 @@ module Sparkle
       expects(e, decl, m, own, entry)
       terms = args + named.values
       confined = confined?(e, decl, m, terms)
-      terms.each { |arg| confined ? forget(arg) : passed(arg) }
+      terms.each { |arg| confined ? forget(arg) : passed(arg) } unless confined && reads_only?(m)
       havoc if !e.post && changes_self?(e) && (!own || mutates?(m))
       partial(e)
       result = returned(e, decl, m)
@@ -1306,14 +1339,21 @@ module Sparkle
 
     # Whether a call on a primitive can keep no reference to the arrays
     # passed to it: the others are plain values or arrays of integers, and
-    # it returns nothing that could hold one.
+    # it returns nothing that could hold one: nothing, an integer, a `Bool`
+    # or a `String`.
     private def confined?(e : Call, decl : TypeDecl, m : Method, terms : Array(Term)) : Bool
       return false unless decl.kind == "primitive"
       ret = m.ret
-      return false unless ret.nil? || Smt.integer(ret) || (ret.is_a?(NamedType) && ret.name.in?("Bool", "None"))
+      return false unless ret.nil? || Smt.integer(ret) || (ret.is_a?(NamedType) && ret.name.in?("Bool", "None", "String"))
       arguments(e).zip(terms).all? do |arg, term|
         plain?(arg) || !!term.array.try { |id| Smt.integer(@elements[id]?) }
       end
+    end
+
+    # Whether `m` takes each array as `box` or `val`, so that a call to it
+    # cannot write any array it is given.
+    private def reads_only?(m : Method) : Bool
+      m.params.all? { |param| !array?(param.type) || param.type.as(NamedType).cap.in?("box", "val") }
     end
 
     private def arguments(e : Call) : Array(Expr)
@@ -2118,8 +2158,11 @@ module Sparkle
     # array it is called on, and, returned, whether this object.
     private def call_changes(e : Call) : Bool
       terms = arguments(e).map { |arg| array_value(arg) || Term.new("", true) }
-      confined = callee(e).try { |decl, method, _| confined?(e, decl, method, terms) }
-      e.args.each { |arg| (arr = array_value(arg)) && (confined ? forget(arr) : passed(arr)) }
+      target = callee(e)
+      confined = target.try { |decl, method, _| confined?(e, decl, method, terms) }
+      unless confined && target && reads_only?(target[1])
+        e.args.each { |arg| (arr = array_value(arg)) && (confined ? forget(arr) : passed(arr)) }
+      end
       recv = e.recv
       return false if recv && READS.includes?(e.name) && e.args.empty?
       if recv && (arr = array_value(recv))
@@ -2130,7 +2173,6 @@ module Sparkle
         @vars.keys.select { |name| name.starts_with?('#') && !@params.includes?(name) }.each { |name| resize(name) }
       end
       return false if e.post || !changes_self?(e)
-      target = callee(e)
       !(target && target[2] && !mutates?(target[1]))
     end
 
