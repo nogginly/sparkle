@@ -433,6 +433,25 @@ describe "sparkle build --prove" do
     binary.should_not contain "maintains @n <= 10"
   end
 
+  it "leaves out a type's maintains, and the arithmetic in it, when no method checks it" do
+    code, said, binary, _ = build_proved(<<-SPK, "c = C.new; c.reset")
+      class C
+        maintains @a + @b <= 10
+
+        @a : UInt8 = 0
+        @b : UInt8 = 0
+
+        def ref reset
+          @a = 0
+          @b = 0
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "dropped 0 of 0 arithmetic checks and 2 of 2 contract checks"
+    binary.should_not contain "maintains @a + @b <= 10"
+  end
+
   it "keeps every maintains that rests on a method that may break it" do
     code, said, _, report = build_proved(<<-SPK, "c = C.new; c.up; c.wild(3)")
       class C
