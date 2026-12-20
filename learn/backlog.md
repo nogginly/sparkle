@@ -7,7 +7,3 @@ Questions asked while Sparkle was built, kept because they test understanding. E
 - 2026-12-09 — `3.times do |i| ... break if @total > 5 ... end` falls back to the invariant. Suppose we did unroll it. After run 1, what would the prover need to carry into run 2 that it doesn't need without `break`?
 - 2026-12-05 — step 7 would prove at compile time what step 3 checks at runtime. Which of your contracts so far could a solver prove? Look at `maintains @buffer.size + @promised <= @capacity` from the bounded buffer. What would a solver need to know about `push` and `shift?` to prove it?
 - 2026-12-06 — in the nqueens loop, `c + (row - r)` is checked twice: once for the subtraction, once for the addition. Can `row - r` ever underflow there, and what would a prover need to know to drop that check?
-
-## Capabilities and classes
-
-- 2026-12-05 — in `class Node`, `getter children : Array(Node)` returns `this->Array(Node)`. If a caller holds a `Node box`, what can it do with the array it gets back, and why is that the safe answer?

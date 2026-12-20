@@ -6,10 +6,10 @@ Every code block on these pages compiles, and every verdict an answer quotes fro
 
 ```mermaid
 flowchart LR
-  M["Actors and messages"] --> B["Blocks, control flow and narrowing"] --> I["Integers and conversions"] --> K["Contracts"] --> L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
+  M["Actors and messages"] --> B["Blocks, control flow and narrowing"] --> I["Integers and conversions"] --> K["Contracts"] --> Y["Capabilities and classes"] --> L["Loops and invariants"] --> A["Aliasing and sharing"] --> P["The prover"] --> C["Certificates"]
 ```
 
-Take the groups in order. The first four, on actors, blocks, integers and contracts, are about the language and need nothing from the others. Loops and invariants come next: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
+Take the groups in order. The first five, on actors, blocks, integers, contracts and capabilities, are about the language and need nothing from the others. Loops and invariants come next: they teach how a proof is built. Aliasing comes next: the prover's rules about arrays make sense only once you know when two names can be one array.
 
 ## Actors and messages
 
@@ -44,6 +44,12 @@ What a contract can state, and who answers for it when it fails.
 1. [One rule across three fields](contracts/three-fields-one-rule.md): a type's rule against a field's.
 2. [A `property` under `maintains`](contracts/property-and-maintains.md): a setter is a public method.
 3. [A range on a type](contracts/range-on-a-type.md): constrained types and the prover.
+
+## Capabilities and classes
+
+What a reference lets you do with what you read through it.
+
+1. [Children read through a `box`](capabilities/children-through-box.md): `this->` and why read-only carries down.
 
 ## Loops and invariants
 
