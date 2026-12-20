@@ -88,6 +88,7 @@ An `iso` argument or result cannot be read in a clause: seen as `box`, it is a `
 | `def ref`, public | yes | yes | yes |
 | `def ref _helper` | yes | yes | no: a helper may leave the rule broken for its caller to restore |
 | `def self.new` | its arguments only | yes, without `result` or `old` | yes |
+| none written | | | yes, after the default constructor |
 | `on` | yes, when the message is processed | no: no caller sees its end | yes |
 | `def name!` | yes | on normal return only | yes, if `ref` |
 

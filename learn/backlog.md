@@ -11,9 +11,3 @@ Questions asked while Sparkle was built, kept because they test understanding. E
 ## Capabilities and classes
 
 - 2026-12-05 — in `class Node`, `getter children : Array(Node)` returns `this->Array(Node)`. If a caller holds a `Node box`, what can it do with the array it gets back, and why is that the safe answer?
-
-## Contracts
-
-- 2026-12-04 — in the bounded buffer, `maintains @buffer.size + @promised <= @capacity` caught a race. Could a field-level invariant have expressed that rule? Look at how many fields it mentions.
-- 2026-12-05 — `getter` only reads a field. When should a class expose a field with `property` (read and write) instead, given that `maintains` checks the class's invariant after every public method? Think about which methods a `property` setter would count as.
-- 2026-12-05 — a range on a type, such as Ada's `range 1024 .. 49151`, is the constrained type we deferred earlier. With a prover, does a constrained type become more useful, or less? Think about who has to show that a `Port` stays in range, the programmer at runtime or the prover in advance.
