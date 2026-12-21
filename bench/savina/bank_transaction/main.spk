@@ -9,6 +9,7 @@ actor Account
   @balance : Int64
 
   def self.new(balance : Int64)
+    expects balance >= 0
     @balance = balance
   end
 

@@ -227,7 +227,7 @@ primitive Digits
 end
 ```
 
-A local array stays unshared while only this method can reach it: a new array, or one a primitive's method made from plain values, until it is stored, assigned to another name, or passed to a call that may keep it. Passing it to a primitive's method that returns nothing, an integer or a `Bool`, with plain values or arrays of integers as its other arguments, does not share it. A `recover` block's array is unshared from then on.
+A local array stays unshared while only this method can reach it: a new array, or one a primitive's method made from plain values, until it is stored, assigned to another name, or passed to a call that may keep it. Passing it to a primitive's method that returns nothing, an integer, a `Bool` or a `String`, with plain values or arrays of integers as its other arguments, does not share it, and a field passed to such a method stays kept to itself. If the method takes the array as `box` or `val`, what was known of it stays known. A `recover` block's array is unshared from then on.
 
 A field that only constructors assign keeps its value through calls, so a bound stated once holds everywhere:
 

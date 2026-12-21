@@ -123,6 +123,8 @@ actor Worker
 end
 
 actor Master
+  maintains @sum.all? { |limb| limb < Fixed.base }
+
   @env : Env
   @digits : USize
   @limbs : USize
@@ -136,11 +138,18 @@ actor Master
     @env = env
     @digits = digits
     @limbs = digits / 9 + 3
-    @limbs.times { |i| @sum << 0 }
-    workers.times { |i| dispatch(Worker.new) }
+    @limbs.times do |i|
+      maintains @sum.all? { |limb| limb < Fixed.base }
+      @sum << 0
+    end
+    workers.times do |i|
+      maintains @sum.all? { |limb| limb < Fixed.base }
+      dispatch(Worker.new)
+    end
   end
 
   on result(term : val Array(UInt64), worker : Worker)
+    expects term.all? { |limb| limb < Fixed.base }
     @outstanding -= 1
     @terms += 1
     if Fixed.zero?(term)
