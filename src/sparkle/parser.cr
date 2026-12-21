@@ -382,6 +382,9 @@ module Sparkle
     # One clause line: its word, then conditions separated by commas.
     private def parse_clause : Array(Clause)
       kw = advance
+      if tok.op?("(") && !tok.space_before?
+        error("a clause is not a call: write `#{kw.text} cond, cond`, without parentheses or a message; each condition is reported with its own text")
+      end
       clauses = [] of Clause
       loop do
         skip_nl
