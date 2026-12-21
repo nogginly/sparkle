@@ -12,7 +12,7 @@ Sparkle reads like Crystal, but it has no type inference across methods and no m
 | `getter name : T`, `setter`, `property`, and the `?` forms | Supported inside a type's body; the type is required unless the field is declared above. `getter!` and `property!` are not: write the method. `record` and other macros are not supported |
 | `def x = expr`, Ruby's endless method | Not accepted: the body goes on its own lines, then `end` |
 | `yield` and `&block` | `yield` works in your own methods, which are inlined at each call; `&block` does not exist. On Pony's types, `each`, `each_with_index` and `times` are loops, and other blocks are lambdas |
-| `puts x`, `foo 1, 2` | Parentheses are required when there are arguments. Print with `env.out.print(s)` |
+| `puts x`, `foo 1, 2` | Parentheses are required when there are arguments. Print with `env.out <~ print(s)`: `print` is a message to the output actor |
 | `:sym` | Not supported: no symbols. Use strings or an `enum` |
 | `Hash` keeps insertion order | Hash is unordered: iteration follows Pony's `Map`, so sort first when output depends on order |
 | `h[k]` raises `KeyError` for a missing key | `h[k]!` fails, `h[k]?` gives `nil`, and a bare `h[k]` is an error; see [collections](collections.md) |
@@ -135,7 +135,7 @@ The count of `times` is a `USize`. Any other block is a lambda, see [blocks](blo
 
 ## Strings and printing
 
-`"#{x}"` works as in Crystal and calls `string` on the value. `env.out.print` takes a `String`, not any value, and adds the newline.
+`"#{x}"` works as in Crystal and calls `string` on the value. `print` takes a `String`, not any value, and adds the newline.
 
 ## Types that differ
 
