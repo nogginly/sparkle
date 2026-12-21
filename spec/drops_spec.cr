@@ -491,6 +491,28 @@ describe "sparkle build --prove" do
     binary.should_not contain "maintains i <= n"
   end
 
+  it "drops a proved checkpoint" do
+    code, said, binary, _ = build_proved(<<-SPK, "C.new(3).size")
+      class C
+        @items : Array(Bool) = [] of Bool
+
+        def self.new(count : USize)
+          count.times do |i|
+            @items << false
+            maintains @items.size == i + 1
+          end
+        end
+
+        def size : USize
+          @items.size
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "1 of 1 contract checks"
+    binary.should_not contain "maintains @items.size == i + 1"
+  end
+
   it "keeps a field unshared from where a constructor's body assigns it a new array" do
     code, said, _, report = build_proved(<<-SPK, "C.new(3)")
       class C

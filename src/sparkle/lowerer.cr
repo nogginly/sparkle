@@ -585,7 +585,10 @@ module Sparkle
 
     # A `seq` of `stmts`, `None` when empty; the last is the value when `value` is set.
     private def seq(at : ::Sparkle::Node, stmts : Array(Expr), value : Bool, names : Array(String) = [] of String, scope : Bool = true) : Node
+      ends = value && stmts.last?.is_a?(Checkpoint)
+      stmts = stmts.flat_map { |stmt| stmt.is_a?(Checkpoint) ? stmt.checks : [stmt] }
       children = scoped(names) { stmts.map_with_index { |stmt, i| statement(stmt, value && i == stmts.size - 1) } }
+      children << reference("None", at(at)) if ends
       children << reference("None", at(at)) if children.empty?
       @tree.node(Tk::SEQ, at(at), children, scope: scope)
     end

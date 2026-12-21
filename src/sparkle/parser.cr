@@ -27,6 +27,8 @@ module Sparkle
     end
 
     @clause : String? = nil
+    @depth = 0
+    @checkpoint_depth = -1
 
     # `lines` is the source, for the text of contract clauses.
     def initialize(@tokens : Array(Token), @lines : Array(String) = [] of String)
@@ -393,7 +395,7 @@ module Sparkle
         clauses << Clause.new(start.line, start.col, kw.text, cond, clause_text(start))
         break unless accept_op(",")
       end
-      error("unexpected #{tok}") unless tok.kind.newline? || tok.op?(";") || tok.kind.eof?
+      error("unexpected #{tok}") unless tok.kind.newline? || tok.op?(";") || at_terminator?
       skip_separators
       clauses
     end
@@ -608,22 +610,27 @@ module Sparkle
 
     private def parse_stmts : Array(Expr)
       stmts = [] of Expr
+      @depth += 1
       loop do
         skip_separators
         break if at_terminator?
-        stmts.concat(parse_stmt)
-        unless tok.kind.newline? || tok.op?(";") || at_terminator?
+        parsed = parse_stmt
+        stmts.concat(parsed)
+        unless tok.kind.newline? || tok.op?(";") || at_terminator? || parsed.last?.is_a?(Checkpoint)
           error("unexpected #{tok}")
         end
       end
       stmts
+    ensure
+      @depth -= 1
     end
 
     # A statement; a multiple assignment gives several.
     private def parse_stmt : Array(Expr)
       t = tok
       error("`#{t.text}` must open a `def` or `be`, before its body") if t.kw?("expects") || t.kw?("guarantees")
-      error("`maintains` must open a type, before its fields and methods, or a loop's body, before its statements") if t.kw?("maintains")
+      return [checkpoint] of Expr if t.kw?("maintains") && @depth == @checkpoint_depth
+      error("`maintains` must open a type, before its fields and methods, or stand at the top level of a loop's or block's body") if t.kw?("maintains")
       error("`#{t.text}` is a keyword and cannot be a name") if t.kind.kw? && (peek.op?("=") || peek.op?(":") || peek.op?(",") || (OP_ASSIGN.has_key?(peek.text) && peek.kind.op?))
       e = if t.kind.ident? && peek.op?(":")
             advance
@@ -921,14 +928,70 @@ module Sparkle
         end
         expect_op("|")
       end
-      clauses = loop_clauses
-      body = parse_stmts
+      clauses, body = loop_body
       if brace
         expect_op("}")
       else
         expect_kw("end")
       end
       Lambda.new(t.line, t.col, params, body, brace, clauses)
+    end
+
+    # A loop's or block's body: the `maintains` lines that open it, and its
+    # statements, among which one checkpoint may stand at the top level.
+    private def loop_body : {Array(Clause), Array(Expr)}
+      clauses = loop_clauses
+      outer = @checkpoint_depth
+      @checkpoint_depth = @depth + 1
+      body = begin
+        parse_stmts
+      ensure
+        @checkpoint_depth = outer
+      end
+      check_checkpoint(clauses, body)
+      {clauses, body}
+    end
+
+    # Consecutive `maintains` lines after statements, as one checkpoint.
+    private def checkpoint : Checkpoint
+      t = tok
+      clauses = [] of Clause
+      while tok.kw?("maintains")
+        clauses.concat(parse_clause)
+      end
+      Checkpoint.new(t.line, t.col, clauses)
+    end
+
+    # A body has one group of clauses, and no `next` before a checkpoint.
+    private def check_checkpoint(clauses : Array(Clause), body : Array(Expr)) : Nil
+      points = body.select(Checkpoint)
+      first = points.first? || return
+      if !clauses.empty? || points.size > 1
+        at = points.size > 1 ? points[1] : first
+        raise ParseError.new("a body has one group of `maintains` lines: at its top, or after statements, not both", at.line, at.col)
+      end
+      body[0...body.index!(first)].each do |stmt|
+        if jump = own_next(stmt)
+          raise ParseError.new("`next` before a `maintains` skips its check: move the `maintains` above the `next`, or test the condition in an `if`", jump.line, jump.col)
+        end
+      end
+    end
+
+    # A `next` in `e` that ends the body `e` stands in, not a nested loop's
+    # or block's.
+    private def own_next(e : Expr) : Next?
+      return e if e.is_a?(Next)
+      return if e.is_a?(While) || e.is_a?(Lambda)
+      found = nil
+      if e.is_a?(Call)
+        ([e.recv].compact + e.args + e.named.map(&.value)).each { |child| found ||= own_next(child) }
+        return found
+      end
+      Walk.map_children(e) do |child|
+        found ||= own_next(child)
+        child
+      end
+      found
     end
 
     # The `maintains` lines that open a loop's body.
@@ -949,7 +1012,7 @@ module Sparkle
       block.maintains.each do |clause|
         Walk.find(clause.cond) do |e|
           if e.is_a?(Ident) && names.includes?(e.name)
-            raise ParseError.new("a block's `maintains` cannot name its parameter `#{e.name}`: it is checked before and after each run", e.line, e.col)
+            raise ParseError.new("a block's `maintains` cannot name its parameter `#{e.name}`: it is checked before and after each run; to name it, write the `maintains` after the run's statements", e.line, e.col)
           end
           false
         end
@@ -1140,8 +1203,7 @@ module Sparkle
       when "while", "until"
         advance
         cond = parse_expr
-        clauses = loop_clauses
-        body = parse_stmts
+        clauses, body = loop_body
         expect_kw("end")
         While.new(t.line, t.col, cond, body, t.text == "until", clauses)
       when "case"

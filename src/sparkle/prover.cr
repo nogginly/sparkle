@@ -130,9 +130,13 @@ module Sparkle
       getter step : String
       getter? once : Bool
       getter breaks = [] of Arm
+      getter nexts = [] of Arm
       getter ghosts = [] of Ghost
+      getter? rotated : Bool
 
-      def initialize(@clauses, @where, @step = "a pass", @once = false)
+      # With `rotated`, the walk starts at a checkpoint, and `next` ends
+      # the rest of the body: its states are kept in `nexts`.
+      def initialize(@clauses, @where, @step = "a pass", @once = false, @rotated = false)
       end
     end
 
@@ -404,22 +408,34 @@ module Sparkle
     # The term for `e`, recording the obligations of the checks inside it.
     private def value(e : Expr) : Term
       case e
-      when IntLit    then Term.new(Smt.number(integer(e.text)), true)
-      when BoolLit   then Term.new(e.value.to_s, false)
-      when Ident     then @vars[e.name]? || bare_call(e)
-      when IVarRef   then @vars["@#{e.name}"]? || unknown(e)
-      when Paren     then value(e.expr)
-      when Binary    then binary(e)
-      when Unary     then unary(e)
-      when Call      then call(e)
-      when Old       then old(e)
-      when ResultRef then @vars["result"]? || unknown(e)
-      when Recover   then recovered(e)
-      when Sequence  then sequence(e)
-      when Assign    then assign(e) || unknown(e)
-      when OpAssign  then op_assign(e) || unknown(e)
-      else                other(e)
+      when IntLit, BoolLit then literal(e)
+      when Ident           then @vars[e.name]? || bare_call(e)
+      when IVarRef         then @vars["@#{e.name}"]? || unknown(e)
+      when Paren           then value(e.expr)
+      when Binary          then binary(e)
+      when Unary           then unary(e)
+      when Call            then call(e)
+      when Old             then old(e)
+      when ResultRef       then @vars["result"]? || unknown(e)
+      when Recover         then recovered(e)
+      when Sequence        then sequence(e)
+      when Assign          then assign(e) || unknown(e)
+      when OpAssign        then op_assign(e) || unknown(e)
+      when Checkpoint      then checkpoint_(e)
+      else                      other(e)
       end
+    end
+
+    private def literal(e : IntLit | BoolLit) : Term
+      e.is_a?(IntLit) ? Term.new(Smt.number(integer(e.text)), true) : Term.new(e.value.to_s, false)
+    end
+
+    # A checkpoint that the walk does not start a loop from: its clauses
+    # proved where it stands.
+    private def checkpoint_(e : Checkpoint) : Term
+      raise Untranslatable.new if @clause
+      e.clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} at the checkpoint") }
+      fresh("value")
     end
 
     # A branch, loop, jump or block stops the walk; anything else is an
@@ -1641,6 +1657,9 @@ module Sparkle
     # hold and the condition is false, joined with each `break`.
     private def loop_(at : Expr, cond : Expr?, inverted : Bool, body : Array(Expr), clauses : Array(Clause)) : Term
       raise Untranslatable.new if @clause
+      if k = body.index(&.is_a?(Checkpoint))
+        return rotated_loop(at, cond, inverted, body, k)
+      end
       col, inlined = column(at)
       frame = LoopFrame.new(clauses, "the loop at #{at.line}:#{col}#{inlined}")
       clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} on entry to #{frame.where}") }
@@ -1670,6 +1689,95 @@ module Sparkle
       end
       merge_all(arms)
       fresh("value")
+    end
+
+    # A loop whose body holds a checkpoint (spec, *`maintains` after
+    # statements*), walked from it: its clauses proved where the first pass
+    # reaches them; then, from any state at the checkpoint, with what the
+    # body changes forgotten and the clauses assumed, the rest of the body,
+    # the condition, and the body up to the checkpoint, proving the clauses
+    # there; then the state after the loop, joined from each way out.
+    private def rotated_loop(at : Expr, cond : Expr?, inverted : Bool, body : Array(Expr), k : Int32) : Term
+      col, inlined = column(at)
+      point = body[k].as(Checkpoint)
+      head, tail = body[0...k], body[(k + 1)..]
+      where = "the loop at #{at.line}:#{col}#{inlined}"
+      first = LoopFrame.new([] of Clause, where)
+      entry = loop_test(cond, inverted)
+      before, assumed = @vars.dup, @assumed.dup
+      start = @facts.size
+      @loops << first
+      begin
+        arm(entry) do
+          block(head, false)
+          reach(point, "on first reaching it in #{where}")
+          nil
+        end
+      ensure
+        @loops.pop
+      end
+      frame = LoopFrame.new([] of Clause, where, rotated: true)
+      base = @facts.size
+      stirring do
+        forget_pass(body, frame)
+        base = @facts.size
+        point.clauses.each { |clause| assume(clause) }
+        @loops << frame
+        begin
+          arm("true") do
+            rest(tail, frame)
+            test = loop_test(cond, inverted)
+            frame.breaks << Arm.new(@vars.dup, @facts + ["(not #{test})"], nil, @assumed.dup)
+            @facts << test
+            block(head, false)
+            reach(point, "on reaching it again in #{where}")
+            frame.ghosts.each { |ghost| between(ghost) }
+            nil
+          end
+        ensure
+          @loops.pop
+        end
+      end
+      leave([{"(not #{entry})", Arm.new(before, [] of String, nil, assumed).as(Arm?)}], entry, first, start, frame, base, [] of String)
+    end
+
+    # The state after a loop or block walked from its checkpoint: `arms`,
+    # then, when `ran`, each way out of the first pass, then of any other.
+    private def leave(arms : Array({String, Arm?}), ran : String, first : LoopFrame, start : Int32, frame : LoopFrame, base : Int32, names : Array(String)) : Term
+      exit = fresh("exit", "USize").text
+      outs = first.breaks.map { |point| {point, start} } + frame.breaks.map { |point| {point, base} }
+      outs.each_with_index do |(point, from), i|
+        arms << {"(and #{ran} (= #{exit} #{i}))", Arm.new(outside(point.vars, names), point.facts[from..], nil, point.assumed).as(Arm?)}
+      end
+      @facts.pop(@facts.size - base)
+      merge_all(arms)
+      fresh("value")
+    end
+
+    # Whether a loop runs its body again: its condition, or `true`.
+    private def loop_test(cond : Expr?, inverted : Bool) : String
+      test = cond ? bool(value(cond)) : "true"
+      inverted ? "(not #{test})" : test
+    end
+
+    private def reach(point : Checkpoint, how : String) : Nil
+      point.clauses.each { |clause| prove_clause(clause, "maintains #{clause.text} #{how}") }
+    end
+
+    # The rest of a body after its checkpoint, joined with each `next` in it.
+    private def rest(tail : Array(Expr), frame : LoopFrame) : Nil
+      frame.nexts.clear
+      base = @facts.size
+      normal = arm("true") do
+        block(tail, false)
+        nil
+      end
+      exit = fresh("exit", "USize").text
+      arms = [{"(= #{exit} 0)", normal}]
+      frame.nexts.each_with_index do |point, i|
+        arms << {"(= #{exit} #{i + 1})", Arm.new(point.vars, point.facts[base..], nil, point.assumed).as(Arm?)}
+      end
+      merge_all(arms)
     end
 
     # Walks a pass that runs again after itself: when the pass changes what
@@ -1814,6 +1922,9 @@ module Sparkle
         value(recv)
         return unroll(block, values, "the block at #{e.line}:#{col}#{inlined}")
       end
+      if k = block.body.index(&.is_a?(Checkpoint))
+        return rotated_block(e, recv, block, k, "the block at #{e.line}:#{col}#{inlined}")
+      end
       frame = LoopFrame.new(block.maintains, "the block at #{e.line}:#{col}#{inlined}", "a run")
       runs, params = runs_of(e, recv, block)
       before, assumed = @vars.dup, @assumed.dup
@@ -1864,6 +1975,91 @@ module Sparkle
       names.each { |name| @types.delete(name) }
       merge_all(arms)
       fresh("value")
+    end
+
+    # A block given to `each`, `each_with_index` or `times` whose body
+    # holds a checkpoint, walked from it as `rotated_loop` walks a loop.
+    # For `times` and `each` on a range the next run's parameter is one
+    # more, and the last run's is one below the end. On an array, whether
+    # another run follows is unknown; `each_with_index`'s index starts at 0
+    # and goes up by one, and an element is an unknown value.
+    private def rotated_block(e : Call, recv : Expr, block : Lambda, k : Int32, where : String) : Term
+      point = block.body[k].as(Checkpoint)
+      head, tail = block.body[0...k], block.body[(k + 1)..]
+      runs, params = runs_of(e, recv, block)
+      counted = e.name == "times" || (e.name == "each" && (recv.is_a?(Paren) ? recv.expr : recv).is_a?(RangeLit))
+      indexed = params.map_with_index { |_, i| e.name == "each_with_index" && i == 1 }
+      before, assumed = @vars.dup, @assumed.dup
+      source = e.name.in?("each", "each_with_index") ? array_value(recv).try(&.array) : nil
+      names = params.map(&.name)
+      first = LoopFrame.new([] of Clause, where, "a run")
+      start = @facts.size
+      @loops << first
+      begin
+        arm(runs) do
+          bind(params, before, source, counted ? params.map(&.low) : indexed.map { |i| i ? "0" : nil })
+          block(head, false)
+          reach(point, "on first reaching it in #{where}")
+          nil
+        end
+      ensure
+        @loops.pop
+      end
+      frame = LoopFrame.new([] of Clause, where, "a run", rotated: true)
+      base = @facts.size
+      stirring do
+        forget_pass(block.body, frame)
+        base = @facts.size
+        bind(params, before, source, nil)
+        point.clauses.each { |clause| assume(clause) }
+        @loops << frame
+        begin
+          arm("true") do
+            rest(tail, frame)
+            current = names.map { |name| @vars[name].text }
+            more = if counted && (high = params.first?.try(&.high))
+                     "(< (+ #{current[0]} 1) #{high})"
+                   else
+                     bool(fresh("more", type: NamedType.new(0, 0, "Bool")))
+                   end
+            frame.breaks << Arm.new(@vars.dup, @facts + ["(not #{more})"], nil, @assumed.dup)
+            @facts << more
+            step = current.map_with_index { |v, i| counted || indexed[i] ? "(+ #{v} 1)" : nil }
+            bind(params, before, source, step)
+            block(head, false)
+            reach(point, "on reaching it again in #{where}")
+            frame.ghosts.each { |ghost| between(ghost) }
+            nil
+          end
+        ensure
+          @loops.pop
+        end
+      end
+      found = leave([{"(not #{runs})", Arm.new(before, [] of String, nil, assumed).as(Arm?)}], runs, first, start, frame, base, names)
+      names.each { |name| @types.delete(name) }
+      found
+    end
+
+    # Binds a run's parameters: to `values` when given, else to unknown
+    # values within their bounds; the element of an array the runs do not
+    # change satisfies what is known of its elements.
+    private def bind(params : Array(RunParam), before : Hash(String, Term), source : String?, values : Array(String?)?) : Nil
+      params.each_with_index do |param, i|
+        if v = values.try(&.[i]?)
+          term = Term.new(v, true)
+        else
+          term = fresh(param.name, param.int)
+          @inputs[term.text] = param.name
+        end
+        param.low.try { |low| @facts << "(<= #{low} #{term.text})" }
+        param.high.try { |high| @facts << "(< #{term.text} #{high})" }
+        @vars[param.name] = term
+        param.int.try { |int| @types[param.name] = int }
+      end
+      first = params.first?
+      if source && first && values.try(&.first?).nil? && @vars["%#{source}"]? == before["%#{source}"]?
+        element_facts(source, @vars[first.name])
+      end
     end
 
     UNROLL = 8
@@ -2013,7 +2209,9 @@ module Sparkle
     private def next_(e : Next) : Term
       frame = @loops.last? || raise Uncovered.new(e, "a jump")
       e.value.try { |v| value(v) }
-      if frame.once?
+      if frame.rotated?
+        frame.nexts << Arm.new(@vars.dup, @facts.dup, nil, @assumed.dup)
+      elsif frame.once?
         end_run(frame.clauses, frame.where, " (next at #{e.line}:#{e.col})") unless e.leaves
         frame.breaks << Arm.new(@vars.dup, @facts.dup, nil, @assumed.dup)
       else

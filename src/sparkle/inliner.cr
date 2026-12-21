@@ -894,6 +894,7 @@ module Sparkle
         in Yield            then yield_value(e)
         in Return           then raise ParseError.new("`return` inside an expression in a yielding method is not supported yet", e.line, e.col)
         in Sequence         then Sequence.new(*at(e), stmts(e.body), e.maintains, e.label)
+        in Checkpoint       then Checkpoint.new(*at(e), clauses(e.clauses), stmts(e.checks))
         in RunOnce          then RunOnce.new(*at(e), stmts(e.body))
         in Break, Next
           raise ParseError.new("`#{e.class.name.split("::").last.downcase}` outside a loop in a yielding method is not supported yet", e.line, e.col) if @loops == 0

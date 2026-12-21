@@ -51,6 +51,7 @@ left 70
 | `maintains cond, …` | first lines of a `class`, `struct` or `actor` | after each constructor, public `ref` method and message handler | the type broke its own rule |
 | `maintains cond, …` | first lines of a `while`, `until` or `loop do` body | each time the loop tests its condition | the loop broke its own rule |
 | `maintains cond, …` | first lines of a block's body | at the start and end of each run of the block | the block broke its own rule |
+| `maintains cond, …` | after statements of a loop's or block's body | where it stands, each time a pass or run reaches it | the loop or block broke its own rule |
 
 - The body starts at the first line that is not a clause.
 - Commas separate conditions; each is checked and reported on its own.
@@ -148,7 +149,54 @@ end
 
 - It is checked at the start of each run, and at its end, including after `next`. `break`, `return` and `raise` leave without the end check. A block that never runs is never checked.
 - The block's value is kept: `map`'s block still gives each element.
-- A clause cannot name the block's parameters (`x` above): they are the same at both checks of a run, so an error says so.
+- A clause at the top cannot name the block's parameters (`x` above): they are the same at both checks of a run, so an error says so. To name one, write the clause after the run's statements ([After statements](#after-statements)).
+
+## After statements
+
+A `maintains` after statements of a loop's or block's body is a checkpoint: it holds wherever a pass or run reaches it, as SPARK's `Loop_Invariant` does. Unlike one at the top, it may name the block's parameters.
+
+```crystal
+class Table
+  maintains @taken.size == @count
+
+  @taken : Array(Bool) = [] of Bool
+  @count : USize
+
+  def self.new(count : USize)
+    @count = count
+    count.times do |i|
+      @taken << false
+      maintains @taken.size == i + 1
+    end
+  end
+
+  def size : USize
+    @taken.size
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    env.out <~ print(Table.new(3).size.string)
+  end
+end
+```
+
+```text
+3
+```
+
+```prove
+main.spk:2:13: maintains @taken.size == @count after Table.new: proved
+main.spk:11:17: maintains @taken.size == i + 1 on first reaching it in the block at 9:5: proved
+main.spk:11:17: maintains @taken.size == i + 1 on reaching it again in the block at 9:5: proved
+dropped 0 of 0 arithmetic checks and 2 of 2 contract checks
+```
+
+- It stands at the top level of the body, after one or more statements: not inside an `if`. Consecutive `maintains` lines are one checkpoint, and a body has either a top group or a checkpoint, not both.
+- A `next` before it is an error, since that pass would skip the check. `next` after it, and `break` anywhere, are fine.
+- A block that ends with a checkpoint has the value `None`. For `map`, end with the value: `xs.map { |x| y = x * 2; maintains y >= x; y }`.
+- `sparkle prove` starts the loop at the checkpoint. It proves the clause where the first pass reaches it. Then, assuming the clause there, it walks the rest of the body and the next pass up to the checkpoint, and proves it again. After the loop, the last pass reached the checkpoint. For `times`, the last run's `i` is `count - 1`, so the clause above gives `@taken.size == count`. A clause at the top cannot name `i`, so it cannot say this.
 
 ## Builds
 

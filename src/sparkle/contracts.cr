@@ -261,6 +261,24 @@ module Sparkle
           end
         end
       end
+      checkpoints(m).each do |point|
+        clauses = point.clauses.reject { |clause| proved?([clause], Drops::MAINTAINS) }
+        next if clauses.empty?
+        found = true
+        point.checks = clauses.map { |clause| loop_check(m, clause) }
+      end
+      found
+    end
+
+    # The checkpoints in `m`'s body (spec, *`maintains` after statements*).
+    private def checkpoints(m : Method) : Array(Checkpoint)
+      found = [] of Checkpoint
+      (m.body || return found).each do |stmt|
+        Walk.find(stmt) do |e|
+          found << e if e.is_a?(Checkpoint)
+          false
+        end
+      end
       found
     end
 
@@ -365,7 +383,7 @@ module Sparkle
     end
 
     private def loop_clauses(m : Method) : Array(Clause)
-      loops(m).flat_map { |e| maintains_of(e) }
+      loops(m).flat_map { |e| maintains_of(e) } + checkpoints(m).flat_map(&.clauses)
     end
 
     private def maintains_of(e : Expr) : Array(Clause)
@@ -501,6 +519,7 @@ module Sparkle
     private def self.map_statements(e : Expr, f : Expr -> Expr) : Nil
       block = ->(list : Array(Expr)) { list.map! { |stmt| f.call(stmt) } }
       case e
+      when Checkpoint then e.checks = block.call(e.checks)
       when Lambda, While, Sequence, RunOnce, Recover
         e.cond = f.call(e.cond) if e.is_a?(While)
         e.checks = block.call(e.checks) if e.is_a?(While) || e.is_a?(Lambda)

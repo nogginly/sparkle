@@ -606,7 +606,7 @@ fun box _spk_maintains(spk_after: String) =>
   if not (_balance >= 0) then _SpkContract.fail("main.spk:2:13: contract failed after " + spk_after + ": maintains @balance >= 0") end
 ```
 
-- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods, or a loop's or block's body ([loop](#maintains-on-a-loop), [block](#maintains-in-a-block)). A clause anywhere else is an error. The three words are reserved.
+- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods, or a loop's or block's body ([loop](#maintains-on-a-loop), [block](#maintains-in-a-block)), or follow statements in that body ([checkpoint](#maintains-after-statements)). A clause anywhere else is an error. The three words are reserved.
 - **Conditions.** A clause holds one or more conditions, separated by commas; each is checked, and reported, on its own. Each is a `Bool` expression.
 - **Read-only.** Conditions in the wrapper see `self` through `spk_view`, a `box` alias, and each argument through a `box->` alias, so calling a `ref` method in a condition is a type error. `maintains` is checked in a `box` method. An `iso` argument or result seen through `box->` is a `tag`, which a condition cannot read.
 - **Blocks.** A condition may call a method with a block, as code may. Its parameters are the block's own, and the rest of its body reads `self` and the arguments read-only, as the condition does: `expects cells.all? { |c| c < @limit }` checks each element against the field. `all?`, `any?` and the other inline-only methods are inlined into the check (step 4).
@@ -683,6 +683,37 @@ be start(producers: USize) =>
 - **`prove`** walks a block given to `each`, `each_with_index` or `times` as a loop, with or without `maintains`. It proves the clauses at the start of a run from what is known before the call, when a run happens: the array is not empty, or the count is above zero. For a run it forgets what the body may change, assumes the clauses, binds the parameters to unknown values (an index below the size or count, an element within its type's bounds), walks the body, and proves the clauses at its end and at each `next`. After the call, either no run happened and nothing changed, or the clauses hold, joined with the state at each `break`. The report reads `maintains clause at the start of a run of the block at L:C` and `maintains clause after a run of the block at L:C`. A block given to a yielding method is copied into the method's code, once for each `yield`, and each copy is proved the same way: the clauses at its start, from what is known there, and at its end and at each `next`. When the method has more than one `yield`, the report names the copy: `… of the block at L:C, yield 2 of 2 in twice`. Between runs, each loop in the method that holds a copy keeps the clauses as its own, under a hidden flag that says a run has happened: proved at the end of each pass as `maintains clause between runs of the block at L:C`, and assumed at the start of the next. Until the first run, what the block changes keeps its value from before the call, so the first run's start is proved from there. A failure between runs means the yielding method itself changes what the clause reads.
 - **Unrolling.** A block whose runs are few and fixed is walked once per run instead: `n.times` with `n` fixed, or `each` on a range with fixed bounds, `(0...4).each`, of at most 8 runs, with no `break` in the body. Each run binds the parameter to its value, `0`, `1`, … for `times` and the range's elements for `each`; proves the clauses at its start and at its end and each `next`, from the exact state; and forgets nothing. This proves what an invariant cannot say, such as `maintains @total <= 5` over `5.times { @total += 1 }`, which needs the count of runs left. A block given to a yielding method whose loop unrolls is walked the same way. A counterexample names the run: `counterexample in run 3 of 5`. A fixed number is an integer literal, or a constant whose value is one: `N` inside the type that declares `N = 5`, or `C::N` anywhere; also converted, as `N.to_usize` or `N.usize`, when the value fits the target type, since `times` counts in `USize`. `prove` reads such a constant as its value everywhere, in code and in clauses.
 - **One line per check.** A check walked once per unrolled run is reported once, with its worst verdict: a counterexample, then unknown, then not covered, then proved assuming, then proved. Copies of a yielding method are separate code, each reported.
+
+#### `maintains` after statements
+
+A loop's or block's `maintains` written after statements of its body is a checkpoint: it holds each time a pass or run reaches it, and is checked there, as in SPARK's `Loop_Invariant`. It may name the block's parameters, which have one value in a run.
+
+```crystal
+def self.new(count : USize)
+  @taken = [] of Bool
+  count.times do |i|
+    @taken << false
+    maintains @taken.size == i + 1
+  end
+end
+```
+
+becomes a check where the clause stands:
+
+```pony
+new create(count: USize) =>
+  _taken = Array[Bool].create()
+  for i in Range[USize].till(0, count) do
+    _taken.push(false)
+    if not (_taken.size() == (i + 1)) then _SpkContract.fail("main.spk:5:15: contract failed in Table.new: maintains @taken.size == i + 1") end
+  end
+```
+
+- **Where.** At the top level of a `while`, `until` or `loop do` body, or of a block's body, after one or more statements. Consecutive `maintains` lines are one checkpoint. A body has one group of clauses: at its top, or a checkpoint, not both. A `maintains` inside an `if`, a `case` or another nested body that is not itself a loop's or block's is an error.
+- **`next`** before a checkpoint is an error, as a pass it ends would skip the check: "`next` before a `maintains` skips its check: move the `maintains` above the `next`, or test the condition in an `if`". `next` after it, `break`, `return` and `raise` anywhere are allowed.
+- **The block's value.** A block whose last statement is a checkpoint has the value `None`, in every build, so a block whose value is used ends with that value instead: `xs.map { |x| y = x * 2; maintains y > x; y }`.
+- **Conditions and builds** are as a loop's: `old` and `result` are errors, and `build --release` drops the check.
+- **`prove`** walks a `while`, `until` or `loop do`, or a block given to `each`, `each_with_index` or `times`, from the checkpoint, as SPARK does. It proves the clauses when the first pass or run reaches them, from what is known before the loop. Then, for any pass that reaches the checkpoint, it forgets what the body may change, assumes the clauses, walks the rest of the body, tests the condition or whether another run follows, walks the body again up to the checkpoint, and proves the clauses there. After the loop either no pass ran, or one stopped at a `break`, or the last pass reached the checkpoint, the clauses held, and the rest of its body ran. For `times`, and for `each` on a range, the next run's parameter is one more, and the last run's is one below the count or the range's end, so `maintains @taken.size == i + 1` above gives `@taken.size == count` after the loop. For `each` and `each_with_index` on an array, whether another run follows is unknown; the index of `each_with_index` is 0 in the first run and one more in each next, and an element is an unknown value, within what is known of the array's elements. The report names each check: `maintains clause on first reaching it in the loop at L:C` and `maintains clause on reaching it again in the loop at L:C`, or `… the block at L:C`. A checkpoint anywhere else, such as in a block copied into a yielding method, an unrolled run, or a `while v = expr` loop, is proved from what is known where it stands, and assumed after it: `maintains clause at the checkpoint`.
 
 ## 5. Tooling
 
