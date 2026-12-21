@@ -53,7 +53,7 @@ On any other host, use `make ponyc-source`.
 Command                          | Description
 ---------------------------------|------------------------------------------------------
 `make build`                     | Build the translator into `bin/sparkle`
-`make test`                      | Run all specs (`crystal spec`)
+`make test`                      | Run all specs, each file in its own process (one process for the whole suite runs out of memory)
 `crystal spec --order random`    | Run the specs in random order
 `UPDATE_GOLDEN=1 crystal spec spec/e2e_spec.cr` | Rewrite every example's `expected.ast` (the lowered tree)
 `make lint`                      | Lint all source code (`bin/ameba src spec`)
