@@ -491,6 +491,27 @@ describe "sparkle build --prove" do
     binary.should_not contain "maintains i <= n"
   end
 
+  it "keeps a field unshared from where a constructor's body assigns it a new array" do
+    code, said, _, report = build_proved(<<-SPK, "C.new(3)")
+      class C
+        @items : Array(USize)
+
+        def self.new(n : USize)
+          @items = [] of USize
+          i : USize = 0
+          while i < n
+            maintains @items.size == i
+            @items << i
+            i += 1
+          end
+        end
+      end
+      SPK
+    code.should eq 0
+    report.should contain "maintains @items.size == i after a pass of the loop at 7:5: proved"
+    said.should contain "1 of 1 contract checks"
+  end
+
   it "keeps a field only constructors assign through a call that may change the object" do
     _, said, _, report = build_proved(<<-SPK)
       class C

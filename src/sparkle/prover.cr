@@ -113,6 +113,7 @@ module Sparkle
     @params = Set(String).new
     @kept = Set(String).new
     @kept_ids = Set(String).new
+    @own = Set(String).new
     @shared = {} of String => Array(String)
     @contents = {} of String => Change
     @definitions = [] of String
@@ -200,6 +201,7 @@ module Sparkle
       @kept_ids = Set(String).new
       @shared = {} of String => Array(String)
       fields = decl.fields
+      @own = unshared(decl)
       if m.self_recv
         own = unshared(decl)
         fields.each do |field|
@@ -732,15 +734,20 @@ module Sparkle
         @facts << Smt.in_range(v.text, int)
         @types[name] = int
       end
-      if id = v.array
-        if @kept.includes?(name) && Prover.new_array?(e.value)
-          @trusted << id
-          @kept_ids << id
-        elsif @kept_ids.includes?(id) && !@kept.includes?(name)
-          @trusted.delete(id)
-        end
-      end
+      v.array.try { |id| hold(id, name, Prover.new_array?(e.value)) }
       @vars[name] = v
+    end
+
+    # The array `id` assigned to `name`, a local or `@field`: unshared when
+    # it is new and only `name` can reach it, a kept local or field, and no
+    # longer when an unshared array is given another name.
+    private def hold(id : String, name : String, fresh : Bool) : Nil
+      if fresh && (@kept.includes?(name) || @own.includes?(name.lchop('@')) && name.starts_with?('@'))
+        @trusted << id
+        @kept_ids << id
+      elsif @kept_ids.includes?(id) && !@kept.includes?(name)
+        @trusted.delete(id)
+      end
     end
 
     private def op_assign(e : OpAssign) : Term?
