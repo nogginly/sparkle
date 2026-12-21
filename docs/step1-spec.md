@@ -151,6 +151,8 @@ A package is a directory of `.spk` files. `require` names one, at the top of a f
 
 All other type names pass through unchanged, so every Pony stdlib type is usable.
 
+Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]` in a type or `Array[Int32].new` in code, are an error: "type arguments go in parentheses, as in Crystal: `Array(…)`, not `Array[…]`". In code, a constant indexed by type names is read as that mistake.
+
 ## 4. Expressions and statements
 
 ### Names, fields and calls

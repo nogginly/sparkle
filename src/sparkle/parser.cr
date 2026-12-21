@@ -581,6 +581,7 @@ module Sparkle
     private def parse_named_type(cap : String?) : TypeNode
       t = expect_kind(Kind::Const, "a type name")
       args = [] of TypeNode
+      error("type arguments go in parentheses, as in Crystal: `#{t.text}(…)`, not `#{t.text}[…]`") if tok.op?("[") && !tok.space_before?
       if tok.op?("(") && !tok.space_before?
         advance
         skip_nl
@@ -839,6 +840,10 @@ module Sparkle
         skip_nl
       end
       expect_op("]")
+      if e.is_a?(TypeRef) && !args.empty? && args.all?(TypeRef)
+        name = e.type.as?(NamedType).try(&.name) || "Type"
+        raise ParseError.new("type arguments go in parentheses, as in Crystal: `#{name}(…)`, not `#{name}[…]`", e.line, e.col)
+      end
       bang = false
       nilable = false
       if tok.op?("!") && !tok.space_before?
