@@ -58,7 +58,7 @@ jobs:
         run: |
           set -o pipefail
           make test 2>&1 | tee spec.log
-          grep -q ', 0 pending' spec.log || { echo "::error::pending specs: ponyc was not used"; exit 1; }
+          if grep -Eq ', [1-9][0-9]* pending' spec.log || ! grep -q ', 0 pending' spec.log; then echo "::error::pending specs: ponyc was not used"; exit 1; fi
 
       - name: Lint
         run: make lint

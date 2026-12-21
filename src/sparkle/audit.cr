@@ -29,6 +29,7 @@ module Sparkle
         end
         clauses = case node
                   when While, Sequence, Lambda then node.maintains
+                  when Checkpoint              then node.clauses
                   when Call                    then node.block.try(&.maintains)
                   end
         clauses.try &.each { |clause| collect(clause.cond, name, found) }

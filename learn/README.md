@@ -67,6 +67,7 @@ How `maintains` on a loop or a block is proved, and what a proof may rest on.
 10. [Proved, assuming another method](invariants/proved-assuming.md): trusting a promise.
 11. [A guarantee that rests on an unproved invariant](invariants/invariant-behind-a-guarantee.md): a kept check as a fact.
 12. [A `break` that stops the unrolling](invariants/break-and-unrolling.md): what a path condition costs.
+13. [The same clause at the end of the body](invariants/checkpoint-at-the-end.md): a checkpoint moves the base case.
 
 ## Aliasing and sharing
 

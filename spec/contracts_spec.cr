@@ -61,16 +61,20 @@ describe Contracts do
 
     it "rejects clauses out of place" do
       bad = {
-        "class C\n  def f\n    x = 1\n    expects x > 0\n  end\nend\n"                                     => "4:5: `expects` must open a `def` or `be`, before its body",
-        "class C\n  def f\n    guarantees true\n    expects true\n  end\nend\n"                            => "4:5: `expects` must come before `guarantees`",
-        "class C\n  @a : U8 = 0\n  maintains @a == 0\nend\n"                                               => "3:3: `maintains` must come before the fields and methods of class C",
-        "class C\n  def f(x : U8)\n    expects old(x) > 0\n  end\nend\n"                                   => "3:13: `old` is only allowed in `guarantees`",
-        "class C\n  maintains result\nend\n"                                                               => "2:13: `result` is only allowed in `guarantees`",
-        "class C\n  def f\n    maintains true\n  end\nend\n"                                               => "3:5: `maintains` must open a type, before its fields and methods, or a loop's body, before its statements",
-        "class C\n  def f(a : Array(U8))\n    a.each do |x|\n      maintains x > 0\n    end\n  end\nend\n" => "4:17: a block's `maintains` cannot name its parameter `x`: it is checked before and after each run",
-        "class C\n  def f(x : U8)\n    while true\n      maintains (x = 1) > 0\n    end\n  end\nend\n"     => "4:20: a contract cannot assign",
-        "class C\n  def f(x : U8)\n    while true\n      maintains old(x) > 0\n    end\n  end\nend\n"      => "4:17: `old` is only allowed in `guarantees`",
-        "class C\n  def f(x : U8)\n    expects x > 0 x\n  end\nend\n"                                      => "3:19: unexpected 'x'",
+        "class C\n  def f\n    x = 1\n    expects x > 0\n  end\nend\n"                                                                    => "4:5: `expects` must open a `def` or `be`, before its body",
+        "class C\n  def f\n    guarantees true\n    expects true\n  end\nend\n"                                                           => "4:5: `expects` must come before `guarantees`",
+        "class C\n  @a : U8 = 0\n  maintains @a == 0\nend\n"                                                                              => "3:3: `maintains` must come before the fields and methods of class C",
+        "class C\n  def f(x : U8)\n    expects old(x) > 0\n  end\nend\n"                                                                  => "3:13: `old` is only allowed in `guarantees`",
+        "class C\n  maintains result\nend\n"                                                                                              => "2:13: `result` is only allowed in `guarantees`",
+        "class C\n  def f\n    maintains true\n  end\nend\n"                                                                              => "3:5: `maintains` must open a type, before its fields and methods, or stand at the top level of a loop's or block's body",
+        "class C\n  def f(a : Array(U8))\n    a.each do |x|\n      maintains x > 0\n    end\n  end\nend\n"                                => "4:17: a block's `maintains` cannot name its parameter `x`: it is checked before and after each run; to name it, write the `maintains` after the run's statements",
+        "class C\n  def f(x : U8)\n    while true\n      maintains (x = 1) > 0\n    end\n  end\nend\n"                                    => "4:20: a contract cannot assign",
+        "class C\n  def f(x : U8)\n    while true\n      maintains old(x) > 0\n    end\n  end\nend\n"                                     => "4:17: `old` is only allowed in `guarantees`",
+        "class C\n  def f(x : U8)\n    expects x > 0 x\n  end\nend\n"                                                                     => "3:19: unexpected 'x'",
+        "class C\n  def f(n : U8)\n    n.times do |i|\n      if i > 0\n        maintains i < n\n      end\n    end\n  end\nend\n"         => "5:9: `maintains` must open a type, before its fields and methods, or stand at the top level of a loop's or block's body",
+        "class C\n  def f(n : U8)\n    n.times do |i|\n      next if i == 1\n      maintains i < n\n    end\n  end\nend\n"                => "4:7: `next` before a `maintains` skips its check: move the `maintains` above the `next`, or test the condition in an `if`",
+        "class C\n  def f(n : U8)\n    while true\n      maintains n > 0\n      n\n      maintains n > 1\n    end\n  end\nend\n"          => "6:7: a body has one group of `maintains` lines: at its top, or after statements, not both",
+        "class C\n  def f(n : U8)\n    while true\n      n\n      maintains n > 0\n      n\n      maintains n > 1\n    end\n  end\nend\n" => "7:7: a body has one group of `maintains` lines: at its top, or after statements, not both",
       }
       bad.each do |source, message|
         expect_raises(ParseError) { Parser.parse(source) }.try { |e| "#{e.line}:#{e.col}: #{e.message}" }.should eq message
@@ -274,6 +278,46 @@ describe Contracts do
               end
               _n = _n + 1
               if not (_n >= 0) then _SpkContract.fail("main.spk:7:17: contract failed in C.fill: maintains @n >= 0") end
+            end
+        PONY
+    end
+
+    it "checks a checkpoint where it stands, naming the block's parameter, after a next in a nested block" do
+      contract_rule <<-SPK, <<-PONY
+        class C
+          @n : U8 = 0
+          @items : Array(U8) = [] of U8
+
+          def ref fill(xs : Array(U8))
+            xs.each do |x|
+              @items.each do |y|
+                next if y == 0
+              end
+              @n += 1
+              maintains @n > x
+              next if x == 2
+            end
+          end
+        end
+        SPK
+        class C
+          var _n: U8 = 0
+          var _items: Array[U8] = Array[U8].create()
+
+          new create() => None
+
+          fun ref fill(xs: Array[U8]) =>
+            for x in xs.values() do
+              for y in _items.values() do
+                if y == 0 then
+                  continue
+                end
+              end
+              _n = _n + 1
+              if not (_n > x) then _SpkContract.fail("main.spk:11:17: contract failed in C.fill: maintains @n > x") end
+              if x == 2 then
+                continue
+              end
             end
         PONY
     end

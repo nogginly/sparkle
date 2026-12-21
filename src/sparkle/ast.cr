@@ -94,6 +94,10 @@ module Sparkle
   # A `Sequence` with `maintains` is one run of a block that has them;
   # `label` says which `yield` it stands for, when there are several.
   node Sequence, Expr, body : Array(Expr), maintains : Array(Clause) = [] of Clause, label : String = ""
+  # A loop's or block's `maintains` written after statements of its body,
+  # which holds where it stands; `checks` are the tests the contracts pass
+  # makes of `clauses`, which run in its place.
+  node Checkpoint, Expr, clauses : Array(Clause), checks : Array(Expr) = [] of Expr
   node RunOnce, Expr, body : Array(Expr), value : TypeNode? = nil
   node Unreachable, Expr, type : TypeNode
   node Return, Expr, value : Expr?

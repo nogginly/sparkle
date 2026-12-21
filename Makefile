@@ -16,8 +16,11 @@ build:
 	@mkdir -p bin
 	crystal build src/sparkle.cr -o bin/sparkle
 
+# Each spec file runs in its own process: the compiler linked into the
+# specs keeps what each build allocates, and one process for the whole
+# suite outgrows a 16 GB runner.
 test:
-	crystal spec
+	@status=0; for f in spec/*_spec.cr; do echo "== $$f"; crystal spec $$f || status=1; done; exit $$status
 
 lint:
 	bin/ameba src spec

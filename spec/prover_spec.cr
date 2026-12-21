@@ -665,6 +665,133 @@ describe "sparkle prove" do
     ]
   end
 
+  it "walks a loop from its checkpoint, and knows after it that the last pass reached it" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(n : Int32) : Int32
+          expects n >= 0, n < 1000
+          guarantees result == 2 * n
+          i = 0
+          total = 0
+          while i < n
+            i += 1
+            total += 2
+            maintains total == 2 * i, i <= n
+          end
+          total
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:16: guarantees result == 2 * n: proved",
+      "p.spk:8:7: overflow: proved",
+      "p.spk:9:7: overflow: proved",
+      "p.spk:10:17: maintains total == 2 * i on first reaching it in the loop at 7:5: proved",
+      "p.spk:10:17: maintains total == 2 * i on reaching it again in the loop at 7:5: proved",
+      "p.spk:10:33: maintains i <= n on first reaching it in the loop at 7:5: proved",
+      "p.spk:10:33: maintains i <= n on reaching it again in the loop at 7:5: proved",
+      "7 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "finds the first pass or a later one that breaks a checkpoint" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(n : Int32)
+          expects n > 0, n < 100
+          i = 0
+          until i >= n
+            i += 2
+            maintains i <= n
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:6:7: overflow: proved",
+      "p.spk:7:17: maintains i <= n on first reaching it in the loop at 5:5: counterexample, when n = 1",
+      "p.spk:7:17: maintains i <= n on reaching it again in the loop at 5:5: counterexample, when i = 0, n = 1",
+      "1 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "steps a times block's index from its checkpoint, so the last run gives the count" do
+    _, lines = prove(<<-SPK)
+      class C
+        maintains @items.size == @count
+
+        @items : Array(Bool)
+        @count : USize
+
+        def self.new(count : USize)
+          @items = [] of Bool
+          @count = count
+          count.times do |i|
+            @items << false
+            maintains @items.size == i + 1
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @items.size == @count after C.new: proved",
+      "p.spk:12:17: maintains @items.size == i + 1 on first reaching it in the block at 10:5: proved",
+      "p.spk:12:17: maintains @items.size == i + 1 on reaching it again in the block at 10:5: proved",
+      "3 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "steps each_with_index's index from its checkpoint, and joins each next and break" do
+    _, lines = prove(<<-SPK)
+      class C
+        def m(xs : Array(U8)) : USize
+          count : USize = 0
+          xs.each_with_index do |x, j|
+            break if x == 9
+            count += 1
+            maintains count == j + 1
+            next if x == 0
+            count += 0
+          end
+          count
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:6:7: overflow: proved",
+      "p.spk:7:17: maintains count == j + 1 on first reaching it in the block at 4:5: proved",
+      "p.spk:7:17: maintains count == j + 1 on reaching it again in the block at 4:5: proved",
+      "p.spk:9:7: overflow: proved",
+      "4 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "proves a checkpoint in a yielding method's copy where it stands" do
+    _, lines = prove(<<-SPK)
+      class C
+        def twice(&block : Int32 -> None)
+          yield 1
+          yield 2
+        end
+
+        def m
+          total = 0
+          twice do |v|
+            total += v
+            maintains total <= 3
+          end
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:10:7: overflow: proved",
+      "p.spk:10:7: overflow: proved",
+      "p.spk:11:17: maintains total <= 3 at the checkpoint: proved",
+      "p.spk:11:17: maintains total <= 3 at the checkpoint: proved",
+      "4 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
   it "proves each branch of an if under its condition" do
     _, lines = prove(<<-SPK)
       class C

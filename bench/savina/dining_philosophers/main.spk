@@ -48,6 +48,7 @@ actor Arbitrator
     @count = count
     count.times do |i|
       @taken << false
+      maintains @taken.size == i + 1
     end
   end
 
