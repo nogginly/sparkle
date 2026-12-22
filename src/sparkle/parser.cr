@@ -647,10 +647,25 @@ module Sparkle
         unless tok.kind.newline? || tok.op?(";") || at_terminator? || parsed.last?.is_a?(Checkpoint)
           error("unexpected #{tok}")
         end
+        no_dead_code(parsed.last?)
       end
       stmts
     ensure
       @depth -= 1
+    end
+
+    # Rejects a statement after `last`, when that leaves for good.
+    private def no_dead_code(last : Expr?) : Nil
+      word = case last
+             when Return      then "return"
+             when Break       then "break"
+             when Next        then "next"
+             when Raise       then "raise"
+             when Unreachable then "unreachable"
+             else                  return
+             end
+      skip_separators
+      error("this can never run: `#{word}` on line #{last.line} always leaves first") unless at_terminator? || tok.kw?("maintains")
     end
 
     # A statement; a multiple assignment gives several.

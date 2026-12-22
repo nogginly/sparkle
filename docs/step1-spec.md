@@ -443,6 +443,8 @@ Everywhere else (arguments, typed assignments, return values, operands) Pony inf
 | `consume x` | `consume x`; `x` is a local, `@field` or `x.@field`. Anything else, as `consume s.lower`, is an error that says a call's result is already fresh: assign it directly |
 | `recover iso do … end` / `recover do … end` | `recover iso … end` / `recover … end` |
 
+A statement after `return`, `break`, `next`, `raise` or `unreachable` in the same list is an error: "this can never run: `return` on line 4 always leaves first".
+
 #### `unreachable`
 
 A keyword, and an expression that says control never gets here. If it does, the program prints `main.spk:9:27: unreachable code was reached` and exits with status 1, as a broken contract does: no `rescue` catches it and no `ensure` runs. No option leaves it out.

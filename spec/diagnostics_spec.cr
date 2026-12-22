@@ -203,6 +203,14 @@ describe Diagnostics do
       text.scan("constrain it where the type declares it, as in `class Stack(T : val)`").size.should eq 1
     end
 
+    it "says that a statement after a jump never runs" do
+      {"return" => "return", "raise" => "raise", "unreachable" => "unreachable"}.each do |line, word|
+        code, text = check_source("actor Main\n  def self.new(env : Env)\n  end\n\n  def f!\n    #{line}\n    g\n  end\nend\n")
+        code.should eq 1
+        text.should contain "main.spk:7:5: this can never run: `#{word}` on line 6 always leaves first"
+      end
+    end
+
     it "says where `unreachable` and a one-line `rescue` cannot go" do
       {
         "@x : Int32 = unreachable"               => "`unreachable` belongs in a method's body",
