@@ -13,7 +13,7 @@ flowchart LR
 
 ## 1. Lexical rules
 
-- Comments run from `#` to end of line and are dropped.
+- Comments run from `#` to end of line and are dropped. A line that starts with `//` is an error that says comments start with `#`.
 - A newline ends a statement, except: after a binary operator, a comma, `.`, or an opening `(`/`[`/`{`; inside `(`…`)` and `[`…`]`; and when the next non-blank line starts with `.` (a method chain).
 - Identifiers: `[a-z_][A-Za-z0-9_]*`, optionally ending in `?` or `!` when that character follows immediately and is not itself followed by `=` (so `a != b` still lexes as `!=`). Constants: `[A-Z][A-Za-z0-9_]*` (never take a `?`/`!` suffix into the name).
 - Instance variables: `@name`.
@@ -35,7 +35,7 @@ flowchart LR
 | `@n : UInt64 = 0` in a body | `var _n: U64 = 0` |
 | `def name(a : A, b : B = 1) : R … end` | `fun name(a: A, b: B = 1): R => …` |
 | `def ref push(x : A)` | `fun ref push(x: A)` |
-| `def self.new(env : Env)` | `new create(env: Env)` |
+| `def self.new(env : Env)` | `new create(env: Env)`; Crystal's `def initialize(…)` is an error that names `def self.new(…)` |
 | `def iso self.new` | `new iso create()` |
 | `def self.from_pair(a : A)` | `new from_pair(a: A)` |
 | `on name(a : A) … end` (actors) | `be name(a: A) => …` |
@@ -729,6 +729,7 @@ new create(count: USize) =>
    - A call that changes a receiver held as `box` or `val`, outside a method that must be `def ref`, gets a note. For `box`: it is read-only, as is anything read through it, such as a getter's result, so hold the object as `ref`. For `val`: it never changes, so change a copy, `copy = xs.clone`.
    - A keyword cannot name a method (`on next`, `def end`): "`next` is a keyword, so it cannot name a method: choose another name". Crystal allows it; Sparkle may later.
    - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`. "an actor constructor must handle any potential error" is reworded the same way.
+   - A method `x?` that is not found (Pony's `is_x`) gets a note: if the method is Pony's `x`, call it without `?`.
    - A call on a local that holds an `iso` or `trn` value, such as `items = recover iso do [] of Item end` then `items << Item.new`, gets a note: such a value takes only sendable arguments, `val`, `iso` or `tag`, and is read only through calls that give back one; build it from sendable values, or hold it as `ref` by giving the local a type.
    - Reading a `ref` field inside `recover` names the idiom for building a value to send: an empty `iso` value made outside the block, filled, then sent with `consume`.
    - A `recover` whose value is a local holding an `iso`, as `copy : iso Array(USize) = b.clone` … `copy`, gets a note: end the block with `consume copy`.

@@ -72,6 +72,9 @@ module Sparkle
       end
       out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.to_usize.times`" if m[2].ends_with?("collections/range.pony")
       receiver_note(lines, i, m[5]).try { |note| out << "#{indent}    #{note}" }
+      if query = NO_QUERY.match(m[5])
+        out << "#{indent}    `#{query[1]}?` calls Pony's `is_#{query[1]}`; if the method is Pony's `#{query[1]}`, call it without `?`, as in `s.#{query[1]}(…)`"
+      end
       out
     end
 
@@ -93,6 +96,7 @@ module Sparkle
       end
     end
 
+    NO_QUERY     = /\Acouldn't find 'is_([a-z_][a-z0-9_]*)' in '[^']+'\z/
     NO_PART      = /\Acouldn't find '_1' in '([^']+)'\z/
     BLOCK_PARAMS = /(?:\bdo|\{)\s*\|([^|]*,[^|]*)\|/
     NO_BODY      = /\Ano body found for method '([A-Za-z_][A-Za-z0-9_']*)'\z/

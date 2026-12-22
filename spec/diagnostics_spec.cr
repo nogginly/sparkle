@@ -87,6 +87,11 @@ describe Diagnostics do
     Diagnostics.rewrite(text).should contain "a message handler must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`"
   end
 
+  it "says a missing x? may be Pony's x, called without ?" do
+    text = "Error:\nmain.spk:3:31: couldn't find 'is_contains' in 'String'\n    s.contains?(\"b\")\n      ^\n"
+    Diagnostics.rewrite(text).should contain "`contains?` calls Pony's `is_contains`; if the method is Pony's `contains`, call it without `?`, as in `s.contains(…)`"
+  end
+
   it "rewords the error for an actor's constructor that does not handle a failure" do
     text = "Error:\nan actor constructor must handle any potential error\n    Info:\n    main.spk:3:9: an error can be raised here\n"
     Diagnostics.rewrite(text).should contain "an actor's constructor must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`"
