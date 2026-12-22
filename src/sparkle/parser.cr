@@ -781,7 +781,11 @@ module Sparkle
         end
       elsif t.kw?("consume")
         advance
-        Consume.new(t.line, t.col, parse_unary)
+        target = parse_unary
+        unless target.is_a?(Ident) || target.is_a?(IVarRef) || target.is_a?(FieldRead)
+          raise ParseError.new("`consume` takes a local's name or a field: a call's result is already fresh, so assign it directly, as in `key : val String = s.lower`", t.line, t.col)
+        end
+        Consume.new(t.line, t.col, target)
       elsif t.op?("&.")
         advance
         n = advance

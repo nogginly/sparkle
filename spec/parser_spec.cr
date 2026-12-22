@@ -233,6 +233,10 @@ describe Parser do
     expect_raises(ParseError, message) { expr("Array[Int32].new") }
   end
 
+  it "rejects consume of a call" do
+    expect_raises(ParseError, /`consume` takes a local's name or a field/) { expr("consume s.lower") }
+  end
+
   it "rejects raise with an argument" do
     expect_raises(ParseError, /takes no argument/) { expr(%(raise "x")) }
   end
