@@ -66,7 +66,7 @@ SUPPORT = <<-'PONY'
     fun keep(value: Any val) =>
       None
 
-    fun absurd[_SpkT](): _SpkT =>
+    fun absurd[_SpkT](): _SpkT^ =>
       _SpkContract.fail("unreachable code was reached")
       _SpkContract.absurd[_SpkT]()
 

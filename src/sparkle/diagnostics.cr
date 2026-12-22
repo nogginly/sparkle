@@ -225,6 +225,7 @@ module Sparkle
 
     # Messages ponyc gives in Pony's terms, as Sparkle says them.
     MESSAGES = {
+      "try expression never results in an error"                                                               => "nothing before this `rescue` can fail: only a call or index marked `!`, or `raise`, can",
       "call is not partial but the method is - a question mark is required after this call"                    => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!`, `a[i]! = v` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
       "cannot write to a field in a box function. If you are trying to change state in a function use fun ref" => "this writes a field, so the method must be declared `def ref`",
       "an actor constructor must handle any potential error"                                                   => "an actor's constructor must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`",

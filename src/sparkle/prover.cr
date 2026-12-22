@@ -445,21 +445,21 @@ module Sparkle
         return Term.new(Smt.number(v), true)
       end
       case e
-      when NilLit   then return Term.new(fresh("nil").text, true, present: "false")
-      when ArrayLit then return array_literal(e)
-      when Index    then return index(e)
-      when If       then return if_(e)
-      when Ternary  then return ternary(e)
-      when Case     then return case_(e)
-      when Return   then return return_(e)
-      when Raise    then raise_
-      when Begin    then return begin_(e)
-      when While    then return loop_(e, e.cond, e.inverted, e.body, e.maintains)
-      when Break    then return break_(e)
-      when Next     then return next_(e)
-      when RunOnce  then once_(e, [] of Clause, "")
-      when Yield    then raise Uncovered.new(e, "a jump")
-      when Lambda   then raise Uncovered.new(e, "a block")
+      when NilLit             then return Term.new(fresh("nil").text, true, present: "false")
+      when ArrayLit           then return array_literal(e)
+      when Index              then return index(e)
+      when If                 then return if_(e)
+      when Ternary            then return ternary(e)
+      when Case               then return case_(e)
+      when Return             then return return_(e)
+      when Raise, Unreachable then leave(e)
+      when Begin              then return begin_(e)
+      when While              then return loop_(e, e.cond, e.inverted, e.body, e.maintains)
+      when Break              then return break_(e)
+      when Next               then return next_(e)
+      when RunOnce            then once_(e, [] of Clause, "")
+      when Yield              then raise Uncovered.new(e, "a jump")
+      when Lambda             then raise Uncovered.new(e, "a block")
       end
       raise Untranslatable.new if @clause
       @stirred ||= stirs_node?(e)
@@ -887,7 +887,9 @@ module Sparkle
 
     # A call whose name ends in `!` may raise.
     private def partial(e : Call) : Nil
-      may_raise(bool(fresh("ok", type: NamedType.new(0, 0, "Bool")))) if e.name.ends_with?('!')
+      return unless e.name.ends_with?('!')
+      @unknown_failures << e.name
+      may_raise(bool(fresh("ok", type: NamedType.new(0, 0, "Bool"))))
     end
 
     # An array passed to a call may come back with another size, unless it
@@ -1618,6 +1620,7 @@ module Sparkle
         may_raise("(< #{int(args[0])} #{@vars[id].text})")
         return element(id)
       end
+      @unknown_failures << "[…]!"
       may_raise(bool(fresh("ok", type: NamedType.new(0, 0, "Bool"))))
       fresh("value")
     end
@@ -1632,12 +1635,35 @@ module Sparkle
       @facts << cond
     end
 
-    private def raise_ : Term
+    private def raise_ : NoReturn
       if raises = @raises
         raises << Arm.new(@vars.dup, @facts.dup, nil, @assumed.dup)
       end
       raise PathEnd.new
     end
+
+    # `raise`, or `unreachable`; the program stops at one the `Inliner` made.
+    private def leave(e : Expr) : NoReturn
+      raise Untranslatable.new if @clause
+      raise_ unless e.is_a?(Unreachable)
+      e.type ? raise PathEnd.new : unreachable(e)
+    end
+
+    # `unreachable`: proved when no path leads here. In the rescue of a call
+    # whose reasons to fail are unknown, that cannot be decided.
+    private def unreachable(e : Unreachable) : NoReturn
+      if call = @opaque
+        uncovered(e, "unreachable: the prover does not know when `#{call}` fails")
+      else
+        obligation(e, "unreachable", "false")
+      end
+      raise PathEnd.new
+    end
+
+    # The call whose failure the `rescue` being walked handles, if when it
+    # fails is unknown, and those met in the `begin` being walked.
+    @opaque : String? = nil
+    @unknown_failures = [] of String
 
     # `begin … rescue … end`: the body's normal end, joined with the rescue
     # walked from every point in the body that may raise.
@@ -1650,15 +1676,22 @@ module Sparkle
       raises = [] of Arm
       @raises = raises
       base = @facts.size + 1
+      failures, @unknown_failures = @unknown_failures, [] of String
       normal = begin
         arm("true") { block(e.body, true) }
       ensure
         @raises = outer
+        unknown, @unknown_failures = @unknown_failures, failures
       end
       points = raises.map { |point| added = point.facts[base..]; {conjunction(added), Arm.new(point.vars, added, nil, point.assumed)} }
       rescued = points.empty? ? nil : arm("(or #{points.map(&.[0]).join(' ')})") do
         merge_all(points.map { |guard, point| {guard, point.as(Arm?)} })
-        block(rescue_body, true)
+        opaque, @opaque = @opaque, unknown.first?
+        begin
+          block(rescue_body, true)
+        ensure
+          @opaque = opaque
+        end
       end
       arms = [] of {String, Arm?}
       arms << {normal ? conjunction(normal.facts) : "false", normal}

@@ -20,6 +20,8 @@ Sparkle reads like Crystal, but it has no type inference across methods and no m
 | `Foo(T)` generic methods | Only types are generic, not methods |
 | `[1, 2]` is `Array(Int32)` | The same, unless the context asks for another type: `xs : Array(UInt8) = [1, 2]` |
 | `raise "message"` | `raise` takes no value |
+| `raise "BUG: unreachable"`, `x.not_nil!` | `unreachable`: stops the program and cannot be rescued, as in `xs.pop! rescue unreachable`; see [errors](errors.md) |
+| `-1 % 2` is 1: `%` takes the divisor's sign | `-1 % 2` is -1: `%` takes the dividend's sign |
 | `begin … rescue ex : Foo` | `begin … rescue … end`; no exception types or values |
 | `case … when Foo` | Also `when n : Foo` to bind the value |
 | Every object may be shared | Every reference has a capability, see below |

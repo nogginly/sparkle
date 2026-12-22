@@ -74,7 +74,7 @@ Read the page for the feature at hand.
 | [library](reference/library.md) | Pony's `String`, parsing numbers, more `Array` methods, `env.args` and exit codes, in Sparkle's spelling |
 | [enums](reference/enums.md) | `enum`, members, predicates, exhaustive `case` with `in` |
 | [contracts](reference/contracts.md) | `expects`, `guarantees`, `maintains` on a type, loop or block, checkpoints, `old`, `result`, release builds |
-| [errors](reference/errors.md) | Partial methods (`!`), `raise`, `begin … rescue … ensure` |
+| [errors](reference/errors.md) | Partial methods (`!`), `raise`, `begin … rescue … ensure`, `unreachable` |
 | [packages](reference/packages.md) | `require` of a directory, the library, the prelude, names |
 | [networking](reference/networking.md) | Pony's `net`: TCP listeners and connections as actors |
 | [from-crystal](reference/from-crystal.md) | What a Crystal programmer must unlearn |

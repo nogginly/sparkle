@@ -203,6 +203,20 @@ describe Diagnostics do
       text.scan("constrain it where the type declares it, as in `class Stack(T : val)`").size.should eq 1
     end
 
+    it "says where `unreachable` and a one-line `rescue` cannot go" do
+      {
+        "@x : Int32 = unreachable"               => "`unreachable` belongs in a method's body",
+        "def f(n : Int32 = unreachable)\n  end"  => "`unreachable` belongs in a method's body",
+        "def f\n    expects unreachable\n  end"  => "a contract states what holds; `unreachable` belongs in a method's body",
+        "def f\n    a, b = 1, 2 rescue 3\n  end" => "`rescue` cannot follow a multiple assignment",
+        "def f : Int32\n    1 rescue 3\n  end"   => "nothing before this `rescue` can fail",
+      }.each do |member, message|
+        code, text = check_source("class A\n  #{member}\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+        code.should eq 1
+        text.should contain message
+      end
+    end
+
     it "says what a class method cannot do" do
       {
         "def self.make\n    @x = 1\n  end"                   => "`def self.make` is a class method, and has no object to hold `@x`: only `def self.new` sets fields. Make an object with `new(…)` and return it",

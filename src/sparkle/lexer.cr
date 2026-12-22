@@ -10,7 +10,7 @@ module Sparkle
       "when", "in", "then", "begin", "rescue", "ensure", "raise", "return",
       "break", "next", "self", "nil", "true", "false", "consume", "recover",
       "use", "require", "alias", "include", "abstract", "is", "isnt", "of", "enum", "yield",
-      "expects", "guarantees", "maintains",
+      "expects", "guarantees", "maintains", "unreachable",
     }
 
     OPERATORS = [

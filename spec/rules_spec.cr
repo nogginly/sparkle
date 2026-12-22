@@ -84,6 +84,30 @@ describe "translation rules" do
       rule "actor A\nend\n", "actor A\n"
     end
 
+    it "maps a one-line `rescue` to `try`, around the value" do
+      rule <<-SPK, <<-PONY
+        class C
+          def f(xs : Array(Int32)) : Int32
+            a = xs.pop! rescue 0
+            return xs.pop! rescue 1 if a > 1
+            xs.pop! rescue 2
+          end
+        end
+        SPK
+        class C
+          new create() =>
+            None
+
+          fun f(xs: Array[I32]): I32 =>
+            var a = try xs.pop()? else 0 end
+            if a > 1 then
+              return try xs.pop()? else 1 end
+            end
+            try xs.pop()? else 2 end
+
+        PONY
+    end
+
     it "moves class methods into a primitive, and points their calls at it" do
       rule <<-SPK, <<-PONY
         class Stack(T : val)

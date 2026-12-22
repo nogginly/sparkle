@@ -1517,4 +1517,38 @@ describe "sparkle prove" do
     lines.should contain "p.spk:13:16: guarantees result.all? { |d| d < 10 }: counterexample, when n = 10"
     lines.should contain "p.spk:21:5: overflow: proved"
   end
+
+  it "proves `unreachable` where no path leads, and says when a call's failure is unknown" do
+    _, lines = prove(<<-SPK)
+      class Stack
+        @items : Array(I32) = [] of I32
+
+        def ref pop : I32
+          expects @items.size > 0
+          @items.pop! rescue unreachable
+        end
+
+        def ref wrong(n : I32) : I32
+          expects n > 0
+          @items.pop! rescue unreachable
+        end
+
+        def other(s : String) : I32
+          s.i32! rescue unreachable
+        end
+
+        def parity(n : U32) : String
+          case n % 2
+          when 0 then "even"
+          when 1 then "odd"
+          else unreachable
+          end
+        end
+      end
+      SPK
+    lines.should contain "p.spk:6:24: unreachable: proved"
+    lines.count(&.starts_with?("p.spk:11:24: unreachable: counterexample")).should eq 1
+    lines.should contain "p.spk:15:19: not covered: unreachable: the prover does not know when `i32!` fails"
+    lines.should contain "p.spk:22:10: unreachable: proved"
+  end
 end

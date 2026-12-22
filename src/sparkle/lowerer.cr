@@ -269,9 +269,9 @@ module Sparkle
     private def absurd_fun(pos : {Int32, Int32}) : Node
       t = -> { nominal("_SpkT", pos) }
       type_params = @tree.node(Tk::TYPEPARAMS, pos, [@tree.node(Tk::TYPEPARAM, pos, [id("_SpkT", pos), none, none])])
-      fail = @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id("fail", pos)]), @tree.node(Tk::POSITIONALARGS, pos, [@tree.node(Tk::SEQ, pos, [@tree.named(Tk::STRING, "unreachable code was reached", pos)])]), none, none])
+      fail = fail_call("unreachable code was reached", pos)
       body = [fail, absurd_call(t.call, pos)]
-      @tree.node(Tk::FUN, pos, [none, id("absurd", pos), type_params, none, t.call, none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
+      @tree.node(Tk::FUN, pos, [none, id("absurd", pos), type_params, none, @tree.nominal("_SpkT", pos, [] of Node, nil, Tk::EPHEMERAL), none, none, @tree.node(Tk::SEQ, pos, body), none], scope: true)
     end
 
     # `_SpkContract.absurd[type]()`.
@@ -280,9 +280,54 @@ module Sparkle
       @tree.node(Tk::CALL, pos, [@tree.node(Tk::QUALIFY, pos, [method, @tree.node(Tk::TYPEARGS, pos, [type])]), none, none, none])
     end
 
+    # A value the `Inliner` made, or a written `unreachable`: the program
+    # stops, naming the place; then control leaves the method, so that the
+    # expression has no type and fits where any is wanted. A constructor
+    # may leave only when its fields are set, so they are. The last
+    # statement of a method cannot be a `return`, and gives a value instead.
     private def unreachable(e : Unreachable) : Node
-      contract_support(at(e))
-      absurd_call(type(e.type), at(e))
+      pos = at(e)
+      if made = e.type
+        contract_support(pos)
+        return absurd_call(type(made), pos)
+      end
+      body = @body || raise ParseError.new("`unreachable` belongs in a method's body", e.line, e.col)
+      contract_support(pos)
+      returned = body.returns.try { |type| absurd_call(type(type), pos) }
+      steps = [fail_call("#{File.basename(@file)}:#{e.line}:#{e.col}: unreachable code was reached", pos)]
+      body.unset.each { |field| steps << @tree.node(Tk::ASSIGN, pos, [reference(ivar(field.name), pos), absurd_call(type(field.type || unsupported(field, "a field without a type")), pos)]) }
+      if body.last == e.object_id
+        steps << returned if returned
+      else
+        steps << @tree.node(Tk::RETURN, pos, [returned ? @tree.node(Tk::SEQ, pos, [returned]) : none])
+      end
+      @tree.node(Tk::SEQ, pos, steps)
+    end
+
+    # What `unreachable` needs to know of the method or lambda it is in: the
+    # type it returns, if any, the fields its constructor must set, and its
+    # last statement.
+    private record Body, returns : TypeNode?, unset : Array(Field), last : UInt64?
+
+    # Runs the block, which lowers the body `stmts`.
+    private def in_body(stmts : Array(Expr), returns : TypeNode?, unset : Array(Field) = [] of Field, &)
+      outer = @body
+      last = stmts.last?
+      while last.is_a?(Paren)
+        last = last.expr
+      end
+      @body = Body.new(returns, unset, last.try(&.object_id))
+      yield
+    ensure
+      @body = outer
+    end
+
+    @body : Body? = nil
+    @unset = [] of Field
+
+    # `_SpkContract.fail(message)`.
+    private def fail_call(message : String, pos : {Int32, Int32}) : Node
+      @tree.node(Tk::CALL, pos, [@tree.node(Tk::DOT, pos, [reference(Contracts::SUPPORT, pos), id("fail", pos)]), @tree.node(Tk::POSITIONALARGS, pos, [@tree.node(Tk::SEQ, pos, [@tree.named(Tk::STRING, message, pos)])]), none, none])
     end
 
     private def run_once(e : RunOnce) : Node
@@ -413,6 +458,7 @@ module Sparkle
       @own_type = d.name
       @own_constants = d.constants.map(&.name).to_set
       @ivars = d.fields.map(&.name).to_set
+      @unset = d.fields.reject(&.init)
       @method_names = d.methods.map { |method| Rules.pony_method_name(method.name, method.self_recv) }.to_set
       members = d.fields.map { |field| field(field) }
       members << implicit_constructor(d) if Rules.implicit_constructor?(d)
@@ -487,14 +533,18 @@ module Sparkle
       @scope = m.params.map(&.name).to_set
       ret = m.ret
       returns_value = !constructor && m.kind != "be" && !(ret.nil? || PonyType.to_pony(ret) == "None")
-      stmts = m.body
-      body = stmts ? seq(m, stmts, returns_value, scope: false) : none
+      body = method_body(m, returns_value)
       partial = m.name.ends_with?('!') || m.name == "[]!"
       @tree.node(kind, at(m), [
         cap_node, id(Rules.pony_method_name(m.name, constructor), name_at), none,
         params.empty? ? none : @tree.node(Tk::PARAMS, at(m), params),
         ret ? type(ret) : none, none, partial ? @tree.node(Tk::QUESTION, at(m)) : none, body, none,
       ], scope: true)
+    end
+
+    private def method_body(m : Method, returns_value : Bool) : Node
+      stmts = m.body || return none
+      in_body(stmts, returns_value ? m.ret : nil, m.self_recv ? @unset : [] of Field) { seq(m, stmts, returns_value, scope: false) }
     end
 
     # A type: named, with its type arguments, capability and ephemeral
@@ -955,10 +1005,10 @@ module Sparkle
     # neither has a bare `x.name` the type checker found to be a field.
     private def effects?(e : Expr) : Bool
       case e
-      when Lambda, AmpMethod                     then false
-      when Call                                  then (recv = e.recv) && field_read?(e) ? effects?(recv) : true
-      when Index, Assign, OpAssign, Yield, Raise then true
-      when Ident                                 then !@scope.includes?(e.name)
+      when Lambda, AmpMethod                                  then false
+      when Call                                               then (recv = e.recv) && field_read?(e) ? effects?(recv) : true
+      when Index, Assign, OpAssign, Yield, Raise, Unreachable then true
+      when Ident                                              then !@scope.includes?(e.name)
       else
         found = false
         Walk.map_children(e) do |child|
@@ -1316,7 +1366,7 @@ module Sparkle
         declared = param.type
         @tree.node(Tk::PARAM, at(param), [id(local(param.name), at(param)), declared ? type(declared) : none, none])
       end
-      lambda_node(e, params, seq(e, e.body, false, e.params.map(&.name), scope: false))
+      lambda_node(e, params, in_body(e.body, nil) { seq(e, e.body, false, e.params.map(&.name), scope: false) })
     end
 
     # `&.name` is `{(x) => x.name()}`, with the first `x`, `x1`, ... not in scope.

@@ -437,9 +437,36 @@ Everywhere else (arguments, typed assignments, return values, operands) Pony inf
 | `when Colour::Red` / `in Colour::Red` | `\| let _: ColourRed =>` | matched by type, because Pony does not count a primitive with its own `eq` towards exhaustiveness |
 | `when .red?` | `\| let _: ColourRed =>` | an enum predicate as a pattern, as Crystal writes it. It names the one member of an enum in the package whose predicate is `red?`, so an exhaustive `case` with `in` branches stays exhaustive. It is an error when no enum, or more than one, has such a member (write `when Colour::Red`), and for any other `when .name` |
 | `begin … rescue … ensure … end` | `try … else … then … end` |
+| `x! rescue y` | `try x()? else y end`. In an assignment, `return`, `break` or `next`, the value is what is rescued: `a = x! rescue y` is `a = (x! rescue y)`. After a multiple assignment it is an error. An `if` or `unless` after it applies to the whole |
 | `raise` (takes no value) | `error` |
+| `unreachable` | see below |
 | `consume x` | `consume x`; `x` is a local, `@field` or `x.@field`. Anything else, as `consume s.lower`, is an error that says a call's result is already fresh: assign it directly |
 | `recover iso do … end` / `recover do … end` | `recover iso … end` / `recover … end` |
+
+#### `unreachable`
+
+A keyword, and an expression that says control never gets here. If it does, the program prints `main.spk:9:27: unreachable code was reached` and exits with status 1, as a broken contract does: no `rescue` catches it and no `ensure` runs. No option leaves it out.
+
+```crystal
+def ref pop : T
+  expects @items.size > 0
+  @items.pop! rescue unreachable
+end
+```
+
+```pony
+try _items.pop()? else
+  _SpkContract.fail("main.spk:3:22: unreachable code was reached")
+  return _SpkContract.absurd[T]()
+end
+```
+
+- **Its type.** Pony has no expression that fits every type, but one that leaves the method has no type, and so fits anywhere. The value returned is never made: `absurd[T](): T^` fails too. It is needed because `return` must give the method's type. A message handler, a constructor and a method with no return type use a plain `return`.
+- **In a constructor**, Pony lets `return` stand only where every field is set, so the fields without a default are first given `absurd` values.
+- **As a method's last statement** it is the value itself, since Pony forbids a `return` there.
+- **In a block passed as a value** whose result is used, as `Run.twice(4) { |k| k > 3 ? unreachable : k }`, the type to return is not written anywhere, and Pony rejects the plain `return`. Call a method that has the `unreachable`.
+- **Outside a method's body**, in a contract, a field's default or a parameter's, it is an error.
+- **`prove`** reports each one as `unreachable`: proved when no path leads there. In the `rescue` of a call that may fail for reasons the prover does not know, it is `not covered`, and names the call.
 
 ### Blocks
 

@@ -298,7 +298,7 @@ module Sparkle
     private def checked_runs(body : Array(Expr), make : Proc(Array(Expr)), valued : Bool) : Array(Expr)
       out = make.call
       body.each_with_index do |stmt, i|
-        if i < body.size - 1 || stmt.is_a?(Next | Break | Return | Raise)
+        if i < body.size - 1 || stmt.is_a?(Next | Break | Return | Raise | Unreachable)
           out.concat(own_nexts([stmt], make))
         elsif valued && kept?(stmt)
           name = kept_name

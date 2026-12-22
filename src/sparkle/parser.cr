@@ -671,12 +671,30 @@ module Sparkle
             parse_expr
           end
       stmts = tok.op?(",") ? multiple_assign(e) : [e] of Expr
+      while tok.kw?("rescue")
+        error("`rescue` cannot follow a multiple assignment: rescue each value first, or use `begin … rescue … end`") if stmts.size > 1
+        advance
+        stmts = [rescued(stmts[0], parse_ternary)] of Expr
+      end
       while tok.kw?("if") || tok.kw?("unless")
         m = advance
         cond = parse_expr
         stmts = [If.new(stmts[0].line, stmts[0].col, cond, stmts, nil, m.text == "unless", false, true)] of Expr
       end
       stmts
+    end
+
+    # `e rescue other`. In an assignment or a `return` it is the value that
+    # is rescued: `x = v rescue other` is `x = (v rescue other)`.
+    private def rescued(e : Expr, other : Expr) : Expr
+      case e
+      when Assign, OpAssign then e.value = rescued(e.value, other)
+      when Return, Break, Next
+        value = e.value || return Begin.new(e.line, e.col, [e] of Expr, [other] of Expr, nil)
+        e.value = rescued(value, other)
+      else return Begin.new(e.line, e.col, [e] of Expr, [other] of Expr, nil)
+      end
+      e
     end
 
     # `a, b = x, y` evaluates every value into a temporary, then assigns;
@@ -1150,6 +1168,9 @@ module Sparkle
         advance
         skip_nl
         e = parse_expr
+        while !@clause && accept_kw("rescue")
+          e = rescued(e, parse_ternary)
+        end
         skip_nl
         expect_op(")")
         Paren.new(t.line, t.col, e)
@@ -1254,6 +1275,10 @@ module Sparkle
         advance
         error("'raise' takes no argument", tok) unless tok.kind.newline? || tok.kw?("if") || tok.kw?("unless") || at_terminator? || tok.op?(";")
         Raise.new(t.line, t.col)
+      when "unreachable"
+        advance
+        error("a contract states what holds; `unreachable` belongs in a method's body", t) if @clause
+        Unreachable.new(t.line, t.col)
       when "return", "break", "next"
         parse_jump(t)
       when "yield"
@@ -1393,6 +1418,7 @@ module Sparkle
       rescue_body = parse_stmts if accept_kw("rescue")
       ensure_body = parse_stmts if accept_kw("ensure")
       expect_kw("end")
+      return body[0] if rescue_body.nil? && ensure_body.nil? && body.size == 1 && body[0].is_a?(Begin)
       Begin.new(t.line, t.col, body, rescue_body, ensure_body)
     end
   end
