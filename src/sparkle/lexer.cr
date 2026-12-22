@@ -44,7 +44,7 @@ module Sparkle
           advance
           space = true
         elsif c == '/' && peek(1) == '/' && (@tokens.empty? || @tokens.last.kind.newline?)
-          raise ParseError.new("comments start with `#`, as in Crystal: `# note`, not `// note`", @line, @col)
+          raise ParseError.new("comments start with `#`, as in Crystal: `# note`, not `// note`; change every line that starts with `//`", @line, @col)
         elsif c == '#'
           while @pos < @chars.size && @chars[@pos] != '\n'
             advance

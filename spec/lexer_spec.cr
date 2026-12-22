@@ -13,7 +13,7 @@ describe Lexer do
   end
 
   it "rejects a line that starts with //, naming Crystal's comment" do
-    expect_raises(ParseError, "comments start with `#`, as in Crystal: `# note`, not `// note`") { lex("a = 1\n  // note\n") }
+    expect_raises(ParseError, "comments start with `#`, as in Crystal: `# note`, not `// note`; change every line that starts with `//`") { lex("a = 1\n  // note\n") }
     expect_raises(ParseError, "comments start with `#`") { lex("// note\n") }
   end
 
