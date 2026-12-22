@@ -43,7 +43,7 @@ Errors are reported at `.spk` lines with types in Sparkle syntax. Fix the first 
 Coming from Crystal or Ruby, read [from-crystal](reference/from-crystal.md) before writing code.
 
 1. **Capabilities.** Every reference has one: `iso`, `trn`, `ref`, `val`, `box`, `tag`. Write it before the type: `val String`. A method can only read `self` unless declared `def ref`. A local set from a call, `words = s.split(" ")`, holds the value as its type usually is, `ref` for an `Array` and `val` for a `String`; write `x : iso T = …` to keep it `iso`. See [capabilities](reference/capabilities.md).
-2. **Constructors** are `def self.new`, not `def initialize`; call them as `Foo.new`. A class whose fields all have defaults gets one for free.
+2. **Constructors** are `def self.new`, not `def initialize`; call them as `Foo.new`. Every `def self.name` is a constructor too: put helpers in a `primitive Fmt` as `def line(…)`, and call `Fmt.line(…)`. A class whose fields all have defaults gets one for free.
 3. **Fields** are `@name : Type`, private, and need a type.
 4. **`x.name`** is a field read or a method call, whichever `x`'s type has. `x.@name` always reads a field.
 5. **`!` and `?`.** `def first!` can fail and must be called as `first!`. `def empty?` is a predicate.
