@@ -324,6 +324,11 @@ module Sparkle
       n.kind.op? && !["=", "(", ":", ".", ","].includes?(n.text)
     end
 
+    private def no_initialize(name : String, at : Token, kind : String, self_recv : Bool) : Nil
+      return if name != "initialize" || kind != "def" || self_recv
+      raise ParseError.new("a constructor is written `def self.new(…)`, not Crystal's `def initialize(…)`; call it as `Type.new(…)`", at.line, at.col)
+    end
+
     private def parse_method : Method
       start = advance
       kind = start.text == "on" ? "be" : start.text
@@ -347,6 +352,7 @@ module Sparkle
       end
       nt = tok
       name = parse_method_name
+      no_initialize(name, nt, kind, self_recv)
       params, block = tok.op?("(") ? parse_params : {[] of Param, nil}
       ret = nil
       if accept_op(":")

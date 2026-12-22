@@ -233,6 +233,12 @@ describe Parser do
     expect_raises(ParseError, message) { expr("Array[Int32].new") }
   end
 
+  it "rejects Crystal's def initialize, naming def self.new" do
+    expect_raises(ParseError, "a constructor is written `def self.new(…)`, not Crystal's `def initialize(…)`; call it as `Type.new(…)`") do
+      Parser.parse("class A\n  def initialize(x : Int32)\n  end\nend\n")
+    end
+  end
+
   it "rejects consume of a call" do
     expect_raises(ParseError, /`consume` takes a local's name or a field/) { expr("consume s.lower") }
   end

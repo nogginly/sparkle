@@ -12,6 +12,11 @@ describe Lexer do
     toks.count(&.kind.newline?).should eq 2
   end
 
+  it "rejects a line that starts with //, naming Crystal's comment" do
+    expect_raises(ParseError, "comments start with `#`, as in Crystal: `# note`, not `// note`") { lex("a = 1\n  // note\n") }
+    expect_raises(ParseError, "comments start with `#`") { lex("// note\n") }
+  end
+
   it "ends the line after a nilable index a[i]?" do
     toks = lex("x = a[i]?\nb")
     toks[toks.index! { |token| token.text == "b" } - 1].kind.should eq Kind::Newline
