@@ -75,13 +75,16 @@ module Sparkle
       out
     end
 
-    RECEIVER  = "receiver type is not a subtype of target type"
-    READ_ONLY = /: (box|val)\^? is not a subcap of ref\^?\z/
+    RECEIVER   = "receiver type is not a subtype of target type"
+    FRESH      = /receiver type: .* (iso|trn)\z/
+    FRESH_NOTE = "this local holds a fresh `iso` value, such as a call's result, which cannot be read in place: give the local a type, as in `words : Array(String) = s.split(\" \")`, to hold it as `ref`"
+    READ_ONLY  = /: (box|val)\^? is not a subcap of ref\^?\z/
 
     # For a call that changes a `box` or `val` receiver, other than one in a
     # method that must be `def ref`: why it cannot, and what to do instead.
     private def self.receiver_note(lines : Array(String), i : Int32, message : String) : String?
       return if message != RECEIVER || ahead?(lines, i + 1, BOX_CHANGE)
+      return FRESH_NOTE if ahead?(lines, i + 1, FRESH)
       cap = lines[(i + 1)..].take_while { |line| !line.starts_with?("Error:") }.compact_map { |line| READ_ONLY.match(line).try(&.[1]) }.first? || return
       if cap == "box"
         "this call changes its receiver, which is `box` here: read-only, as is anything read through a `box`, such as a getter's result. To change it, hold the object as `ref`"
@@ -216,6 +219,7 @@ module Sparkle
     MESSAGES = {
       "call is not partial but the method is - a question mark is required after this call"                    => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!`, `a[i]! = v` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
       "cannot write to a field in a box function. If you are trying to change state in a function use fun ref" => "this writes a field, so the method must be declared `def ref`",
+      "an actor constructor must handle any potential error"                                                   => "an actor's constructor must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`",
       "a behaviour must handle any potential error"                                                            => "a message handler must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`",
       "can't access non-sendable field of non-sendable object inside of a recover expression"                  => "inside `recover`, this object's `ref` field cannot be read. To build a value to send from it, start with an empty `iso` value outside the block, as in `list = recover iso do [] of Int64 end`, fill it, then send `consume list`",
       "match marked \\exhaustive\\ is not exhaustive"                                                          => "this `case` has `in` branches, so they must cover every case, and they do not",
