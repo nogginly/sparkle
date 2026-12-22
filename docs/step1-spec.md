@@ -151,6 +151,8 @@ A package is a directory of `.spk` files. `require` names one, at the top of a f
 
 All other type names pass through unchanged, so every Pony stdlib type is usable.
 
+Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]` in a type or `Array[Int32].new` in code, are an error: "type arguments go in parentheses, as in Crystal: `Array(…)`, not `Array[…]`". In code, a constant indexed by type names is read as that mistake.
+
 ## 4. Expressions and statements
 
 ### Names, fields and calls
@@ -161,6 +163,7 @@ All other type names pass through unchanged, so every Pony stdlib type is usable
 | `x : UInt8 = 1` | `var x: U8 = 1` | |
 | `x = (y = 5)`, `x = y = 5` | `var x = (var y: I32 = 5; y)` | an assignment used as a value gives the **new** value, as in Crystal; see below |
 | `x = 0` / `x = 1.5` (first assignment, bare literal) | `var x: I32 = 0` / `var x: F64 = 1.5` | Crystal's literal defaults; Pony cannot infer them. See *Literal defaults* below |
+| `words = s.split(" ")` / `low = s.lower` (first assignment, from a call or `+`, whose value is `iso` or `trn`) | `var words: Array[String val] = …` / `var low: String = …` | the value is held with its type's own capability, as Crystal hands it over: Pony would infer `iso`, which cannot be read in place. The type comes from a type-check round, as narrowing's does. `x : iso T = …` keeps it `iso`; a value from `recover` or `consume` is not changed |
 | a parameter or local named like a method of its type | given a prime: `payload'` | Pony forbids the clash; Crystal's `def self.new(payload)` beside `def payload` is idiomatic |
 | `@n` | `_n` | |
 | `self` | `this` | |
@@ -176,6 +179,7 @@ All other type names pass through unchanged, so every Pony stdlib type is usable
 | `a.empty?`, `a.sort`, `a.sort_by { \|x\| key }` | from the prelude: `size == 0`; the elements in order, a stable merge sort comparing with `<` |
 | `Math.sqrt(x)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `cbrt`, `hypot`; `Math::PI`, `Math::E` | from the prelude, on `Float64`: Pony's methods, `x.sqrt()` and so on; the constants as above |
 | `a.shift?`, `a.pop?` | `try a.shift()? else None end` | from the prelude: the first or last element, removed, or `nil` when empty; `shift!` and `pop!` are Pony's partial `shift` and `pop` |
+| `s.empty?`, on a `String` | `s.size() == 0` | from the prelude |
 | `x.name = v` | `x.set_name(v)` | |
 | `x.first!` / `x.parse!(s)` | `x.first()?` / `x.parse(s)?` | `!` is Pony's partial-call `?` |
 | `t[0]`, `t[1]`, `t` a tuple | `t._1`, `t._2` | a literal index; the tuple type comes from a round, or, in a copied block, from the method's block signature. A tuple pattern that narrows, as in `q = qs.first? \|\| {0, ""}`, captures the parts and puts them back together |
@@ -404,7 +408,7 @@ Everywhere else (arguments, typed assignments, return values, operands) Pony inf
 | `when .red?` | `\| let _: ColourRed =>` | an enum predicate as a pattern, as Crystal writes it. It names the one member of an enum in the package whose predicate is `red?`, so an exhaustive `case` with `in` branches stays exhaustive. It is an error when no enum, or more than one, has such a member (write `when Colour::Red`), and for any other `when .name` |
 | `begin … rescue … ensure … end` | `try … else … then … end` |
 | `raise` (takes no value) | `error` |
-| `consume x` | `consume x` |
+| `consume x` | `consume x`; `x` is a local, `@field` or `x.@field`. Anything else, as `consume s.lower`, is an error that says a call's result is already fresh: assign it directly |
 | `recover iso do … end` / `recover do … end` | `recover iso … end` / `recover … end` |
 
 ### Blocks
@@ -607,7 +611,7 @@ fun box _spk_maintains(spk_after: String) =>
 ```
 
 - **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods, or a loop's or block's body ([loop](#maintains-on-a-loop), [block](#maintains-in-a-block)), or follow statements in that body ([checkpoint](#maintains-after-statements)). A clause anywhere else is an error. The three words are reserved.
-- **Conditions.** A clause holds one or more conditions, separated by commas; each is checked, and reported, on its own. Each is a `Bool` expression.
+- **Conditions.** A clause holds one or more conditions, separated by commas; each is checked, and reported, on its own. Each is a `Bool` expression. A clause is not a call: a parenthesis right after the word, as in `expects(x > 0, "message")`, is an error that says so; `expects (x > 0)`, with a space, is a condition in parentheses.
 - **Read-only.** Conditions in the wrapper see `self` through `spk_view`, a `box` alias, and each argument through a `box->` alias, so calling a `ref` method in a condition is a type error. `maintains` is checked in a `box` method. An `iso` argument or result seen through `box->` is a `tag`, which a condition cannot read.
 - **Blocks.** A condition may call a method with a block, as code may. Its parameters are the block's own, and the rest of its body reads `self` and the arguments read-only, as the condition does: `expects cells.all? { |c| c < @limit }` checks each element against the field. `all?`, `any?` and the other inline-only methods are inlined into the check (step 4).
 - **`result`** is the return value, and **`old(expr)`** is `expr` evaluated before the body runs; both only in `guarantees`. `old`'s value must be `val`, which numbers, `Bool` and `String` literals are: `_SpkContract.keep` takes `Any val`, so `old(@items)` of a `ref` array is a type error. Write `old(@items.size)`.
@@ -724,9 +728,10 @@ new create(count: USize) =>
    - An accessor that returns a field holding a `ref` object, `def following : Node?` returning `@following`, gets a note with the result type to write, `def following : this->Node?`: a `def` without `ref` sees its fields as `box`.
    - A call that changes a receiver held as `box` or `val`, outside a method that must be `def ref`, gets a note. For `box`: it is read-only, as is anything read through it, such as a getter's result, so hold the object as `ref`. For `val`: it never changes, so change a copy, `copy = xs.clone`.
    - A keyword cannot name a method (`on next`, `def end`): "`next` is a keyword, so it cannot name a method: choose another name". Crystal allows it; Sparkle may later.
-   - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`.
+   - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`. "an actor constructor must handle any potential error" is reworded the same way.
+   - A call on a local that holds an `iso` or `trn` value, such as `items = recover iso do [] of Item end` then `items << Item.new`, gets a note: such a value takes only sendable arguments, `val`, `iso` or `tag`, and is read only through calls that give back one; build it from sendable values, or hold it as `ref` by giving the local a type.
    - Reading a `ref` field inside `recover` names the idiom for building a value to send: an empty `iso` value made outside the block, filled, then sent with `consume`.
-   - A `recover` whose value is a local holding an `iso`, as `copy = b.clone` … `copy`, gets a note: end the block with `consume copy`.
+   - A `recover` whose value is a local holding an `iso`, as `copy : iso Array(USize) = b.clone` … `copy`, gets a note: end the block with `consume copy`.
    - A trait or interface method that a type includes but does not write (`no body found for method 'x'` at the `include` line) gets a line with its signature in Sparkle's form, read from the Pony source of the package: "the type it includes requires it: write `def ref _on_start_failure(reason : StartFailureReason)`". A partial method shows `!`; type arguments that are only the trait's own parameters are left out.
    - A method looked up on a literal of unknown type, as `[{0, 0}, {0, 1}].each`, says to give it a type first: `xs = [...] of T`.
 3. **Capability statistics.** `sparkle caps` reports, per file, how many capability annotations were written, by position (type declaration, `def`, type, `recover`) and by capability.

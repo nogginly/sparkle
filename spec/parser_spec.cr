@@ -227,6 +227,16 @@ describe Parser do
     expect_raises(ParseError, /needs a type/) { Parser.parse("class A\n  @x = 1\nend\n") }
   end
 
+  it "rejects Pony's brackets around type arguments, in a type and in code" do
+    message = "type arguments go in parentheses, as in Crystal: `Array(…)`, not `Array[…]`"
+    expect_raises(ParseError, message) { Parser.parse("class A\n  @x : Array[Int32]\nend\n") }
+    expect_raises(ParseError, message) { expr("Array[Int32].new") }
+  end
+
+  it "rejects consume of a call" do
+    expect_raises(ParseError, /`consume` takes a local's name or a field/) { expr("consume s.lower") }
+  end
+
   it "rejects raise with an argument" do
     expect_raises(ParseError, /takes no argument/) { expr(%(raise "x")) }
   end

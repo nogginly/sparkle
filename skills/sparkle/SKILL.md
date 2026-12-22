@@ -40,7 +40,9 @@ Errors are reported at `.spk` lines with types in Sparkle syntax. Fix the first 
 
 ## Rules that differ from Crystal
 
-1. **Capabilities.** Every reference has one: `iso`, `trn`, `ref`, `val`, `box`, `tag`. Write it before the type: `val String`. A method can only read `self` unless declared `def ref`. See [capabilities](reference/capabilities.md).
+Coming from Crystal or Ruby, read [from-crystal](reference/from-crystal.md) before writing code.
+
+1. **Capabilities.** Every reference has one: `iso`, `trn`, `ref`, `val`, `box`, `tag`. Write it before the type: `val String`. A method can only read `self` unless declared `def ref`. A local set from a call, `words = s.split(" ")`, holds the value as its type usually is, `ref` for an `Array` and `val` for a `String`; write `x : iso T = …` to keep it `iso`. See [capabilities](reference/capabilities.md).
 2. **Constructors** are `def self.new`; call them as `Foo.new`. A class whose fields all have defaults gets one for free.
 3. **Fields** are `@name : Type`, private, and need a type.
 4. **`x.name`** is a field read or a method call, whichever `x`'s type has. `x.@name` always reads a field.
@@ -49,7 +51,9 @@ Errors are reported at `.spk` lines with types in Sparkle syntax. Fix the first 
 7. **Blocks.** A method of yours that `yield`s is inlined at each call, as in Crystal. On Pony's types, `each`, `each_with_index` and `times` are loops, the prelude's methods (`map`, `select`, …) are inlined too, and any other block is a lambda. See [blocks](reference/blocks.md) and [collections](reference/collections.md).
 8. **Contracts.** `expects`, `guarantees` and `maintains` lines open a method, type, loop or block body, and a `maintains` may also follow a loop's or block's statements as a checkpoint; each is checked at run time; a failure exits the program. See [contracts](reference/contracts.md).
 9. **Actors.** Call a method and wait for its reply; post a message and go on. `on name(args)` declares a message handler, and `actor <~ name(args)` posts the message. Output order between actors is not fixed. See [actors](reference/actors.md).
-10. **Packages.** `require "./geometry"` names a package, a directory of `.spk` files, not a file. Its public names come into scope unqualified. See [packages](reference/packages.md).
+10. **Spelling stays Crystal's.** Pony's types are written as Crystal writes types: type arguments in parentheses, `Array(Int32)`, not Pony's `Array[I32]`. Prefer Crystal's number names, `Int32` and `UInt8`; Pony's `I32` and `U8` also work.
+11. **Printing.** `env.out <~ print(s)` posts a `String` to the output actor, which adds the newline: do not end `s` with `\n`.
+12. **Packages.** `require "./geometry"` names a package, a directory of `.spk` files, not a file. Its public names come into scope unqualified. See [packages](reference/packages.md).
 11. **Not supported:** macros other than the built-in `getter`, `setter` and `property` (`record`, `getter!`, `property!`), symbols, calls without parentheses that take arguments (`puts x`). See [limits](reference/limits.md).
 
 ## Reference
@@ -67,6 +71,7 @@ Read the page for the feature at hand.
 | [control-flow](reference/control-flow.md) | `if`, `unless`, `while`, `until`, `loop`, `case` |
 | [blocks](reference/blocks.md) | Loops over collections, lambdas, `&.name` |
 | [collections](reference/collections.md) | `map`, `select`, `reduce`, `min?`, `join` and the rest on `Array` |
+| [library](reference/library.md) | Pony's `String`, parsing numbers, more `Array` methods, `env.args` and exit codes, in Sparkle's spelling |
 | [enums](reference/enums.md) | `enum`, members, predicates, exhaustive `case` with `in` |
 | [contracts](reference/contracts.md) | `expects`, `guarantees`, `maintains` on a type, loop or block, checkpoints, `old`, `result`, release builds |
 | [errors](reference/errors.md) | Partial methods (`!`), `raise`, `begin … rescue … ensure` |

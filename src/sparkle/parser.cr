@@ -382,6 +382,9 @@ module Sparkle
     # One clause line: its word, then conditions separated by commas.
     private def parse_clause : Array(Clause)
       kw = advance
+      if tok.op?("(") && !tok.space_before?
+        error("a clause is not a call: write `#{kw.text} cond, cond`, without parentheses or a message; each condition is reported with its own text")
+      end
       clauses = [] of Clause
       loop do
         skip_nl
@@ -581,6 +584,7 @@ module Sparkle
     private def parse_named_type(cap : String?) : TypeNode
       t = expect_kind(Kind::Const, "a type name")
       args = [] of TypeNode
+      error("type arguments go in parentheses, as in Crystal: `#{t.text}(…)`, not `#{t.text}[…]`") if tok.op?("[") && !tok.space_before?
       if tok.op?("(") && !tok.space_before?
         advance
         skip_nl
@@ -777,7 +781,11 @@ module Sparkle
         end
       elsif t.kw?("consume")
         advance
-        Consume.new(t.line, t.col, parse_unary)
+        target = parse_unary
+        unless target.is_a?(Ident) || target.is_a?(IVarRef) || target.is_a?(FieldRead)
+          raise ParseError.new("`consume` takes a local's name or a field: a call's result is already fresh, so assign it directly, as in `key : val String = s.lower`", t.line, t.col)
+        end
+        Consume.new(t.line, t.col, target)
       elsif t.op?("&.")
         advance
         n = advance
@@ -839,6 +847,10 @@ module Sparkle
         skip_nl
       end
       expect_op("]")
+      if e.is_a?(TypeRef) && !args.empty? && args.all?(TypeRef)
+        name = e.type.as?(NamedType).try(&.name) || "Type"
+        raise ParseError.new("type arguments go in parentheses, as in Crystal: `#{name}(…)`, not `#{name}[…]`", e.line, e.col)
+      end
       bang = false
       nilable = false
       if tok.op?("!") && !tok.space_before?

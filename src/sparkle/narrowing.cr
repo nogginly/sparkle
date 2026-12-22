@@ -12,7 +12,8 @@ module Sparkle
   # subject is lowered inside a wrapper at a position of its own (`probes`),
   # and the round reports the wrapper's type at that position (`positions`).
   # A hash literal without written types takes its keys' and values' types
-  # the same way. Programs are changed in place.
+  # the same way, and so does a local set from a call whose value is a fresh
+  # `iso` or `trn` (`opened`). Programs are changed in place.
   class Narrowing
     PROBE_COLUMN = 900_000
     JUMPS        = {Return, Break, Next, Raise}
@@ -32,6 +33,7 @@ module Sparkle
     @assigned = Hash(String, Int32).new(0)
     @provisional = Set(String).new
     @unsure = Set(UInt64).new
+    @declared = Set(String).new
 
     # The names of the yielding methods whose calls are not yet copied. A
     # local assigned from such a call waits: until it is copied, a round
@@ -99,6 +101,7 @@ module Sparkle
 
     private def locals(m : Method) : Nil
       @locals = m.params.map(&.name).to_set
+      @declared = @locals.dup
       @assigned = Hash(String, Int32).new(0)
       @provisional = Set(String).new
       (m.body || [] of Expr).each do |stmt|
@@ -223,8 +226,32 @@ module Sparkle
       when Index   then tuple_index(e)
       when StrLit  then interpolation(e)
       when HashLit then hash_literal(e)
+      when Assign  then opened(e)
       else              children(e)
       end
+    end
+
+    # A local declared without a type and set from a call or an operator
+    # holds the value with its type's own capability, `ref` for an `Array`
+    # and `val` for a `String`, when the value is a fresh `iso` or `trn`:
+    # the parcel opened, as Crystal hands it over. `consume` and `recover`
+    # keep the capability they ask for.
+    private def opened(e : Assign) : Expr
+      target = e.target
+      if !e.type && !e.multiple && target.is_a?(Ident) && @declared.add?(target.name) && fresh_value?(e.value)
+        if (printed = type_of(e.value)) && (type = PonyType.parse(printed)) && type.is_a?(NamedType) && {"iso", "trn"}.includes?(type.cap)
+          e.type = NamedType.new(type.line, type.col, type.name, type.args)
+          @decided = true
+        end
+      end
+      children(e)
+    end
+
+    private def fresh_value?(e : Expr) : Bool
+      while e.is_a?(Paren)
+        e = e.expr
+      end
+      (e.is_a?(Call) && !stubbed_call?(e)) || (e.is_a?(Binary) && e.op == "+")
     end
 
     # `e` with the expressions and statement lists inside it rewritten.

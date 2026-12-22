@@ -87,6 +87,11 @@ describe Diagnostics do
     Diagnostics.rewrite(text).should contain "a message handler must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`"
   end
 
+  it "rewords the error for an actor's constructor that does not handle a failure" do
+    text = "Error:\nan actor constructor must handle any potential error\n    Info:\n    main.spk:3:9: an error can be raised here\n"
+    Diagnostics.rewrite(text).should contain "an actor's constructor must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`"
+  end
+
   it "names the iso idiom when a recover reads a ref field" do
     text = "Error:\nmain.spk:10:7: can't access non-sendable field of non-sendable object inside of a recover expression\n      @items.clone\n      ^\n"
     got = Diagnostics.rewrite(text)
@@ -186,6 +191,20 @@ describe Diagnostics do
       text.should contain "DIR/main.spk:8:3: this method changes the object, so it must be declared `def ref add_one`"
     end
 
+    it "says what an iso local can be called with" do
+      source = "class Item\nend\n\nactor Main\n  def self.new(env : Env)\n    items = recover iso do [] of Item end\n    items << Item.new\n  end\nend\n"
+      code, text = check_source(source)
+      code.should eq 1
+      text.should contain "    an `iso` value can be called only with arguments that can be sent (`val`, `iso` or `tag`), and read only through calls that give back such a value: build it from sendable values, or hold it as `ref` by giving the local a type, as in `xs : Array(Int64) = …`"
+    end
+
+    it "holds a call's fresh value in a local without a type as its type's own capability" do
+      source = "actor Main\n  def self.new(env : Env)\n    words = \"a b\".split(\" \")\n    words << \"c\"\n    low = \"AB\".lower\n    counts = {} of String => Int64\n    counts[low] = words.size.to_i64\n    env.out <~ print(low + \"!\")\n  end\nend\n"
+      code, text = check_source(source)
+      text.should eq ""
+      code.should eq 0
+    end
+
     it "says a call cannot change a box or val receiver, and what to do instead" do
       source = "primitive Fill\n  def box_one(xs : box Array(Int32))\n    xs.push(1)\n  end\n\n  def val_one(xs : val Array(Int32))\n    xs.push(1)\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n"
       code, text = check_source(source)
@@ -222,7 +241,7 @@ describe Diagnostics do
     end
 
     it "says to end a recover with consume when its value is an iso local" do
-      code, text = check_source("actor Main\n  def self.new(env : Env)\n    b = recover val do [1, 2] of USize end\n    c = recover val do\n      copy = b.clone\n      copy << 3\n      copy\n    end\n  end\nend\n")
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    b = recover val do [1, 2] of USize end\n    c = recover val do\n      copy : iso Array(USize) = b.clone\n      copy << 3\n      copy\n    end\n  end\nend\n")
       code.should eq 1
       text.should contain "DIR/main.spk:4:9: can't recover to this capability"
       text.should contain "the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`"
