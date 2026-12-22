@@ -42,7 +42,7 @@ Errors are reported at `.spk` lines with types in Sparkle syntax. Fix the first 
 
 Coming from Crystal or Ruby, read [from-crystal](reference/from-crystal.md) before writing code.
 
-1. **Capabilities.** Every reference has one: `iso`, `trn`, `ref`, `val`, `box`, `tag`. Write it before the type: `val String`. A method can only read `self` unless declared `def ref`. See [capabilities](reference/capabilities.md).
+1. **Capabilities.** Every reference has one: `iso`, `trn`, `ref`, `val`, `box`, `tag`. Write it before the type: `val String`. A method can only read `self` unless declared `def ref`. A local set from a call, `words = s.split(" ")`, holds the value as its type usually is, `ref` for an `Array` and `val` for a `String`; write `x : iso T = …` to keep it `iso`. See [capabilities](reference/capabilities.md).
 2. **Constructors** are `def self.new`; call them as `Foo.new`. A class whose fields all have defaults gets one for free.
 3. **Fields** are `@name : Type`, private, and need a type.
 4. **`x.name`** is a field read or a method call, whichever `x`'s type has. `x.@name` always reads a field.
@@ -71,6 +71,7 @@ Read the page for the feature at hand.
 | [control-flow](reference/control-flow.md) | `if`, `unless`, `while`, `until`, `loop`, `case` |
 | [blocks](reference/blocks.md) | Loops over collections, lambdas, `&.name` |
 | [collections](reference/collections.md) | `map`, `select`, `reduce`, `min?`, `join` and the rest on `Array` |
+| [library](reference/library.md) | Pony's `String`, parsing numbers, more `Array` methods, `env.args` and exit codes, in Sparkle's spelling |
 | [enums](reference/enums.md) | `enum`, members, predicates, exhaustive `case` with `in` |
 | [contracts](reference/contracts.md) | `expects`, `guarantees`, `maintains` on a type, loop or block, checkpoints, `old`, `result`, release builds |
 | [errors](reference/errors.md) | Partial methods (`!`), `raise`, `begin … rescue … ensure` |

@@ -163,6 +163,7 @@ Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]
 | `x : UInt8 = 1` | `var x: U8 = 1` | |
 | `x = (y = 5)`, `x = y = 5` | `var x = (var y: I32 = 5; y)` | an assignment used as a value gives the **new** value, as in Crystal; see below |
 | `x = 0` / `x = 1.5` (first assignment, bare literal) | `var x: I32 = 0` / `var x: F64 = 1.5` | Crystal's literal defaults; Pony cannot infer them. See *Literal defaults* below |
+| `words = s.split(" ")` / `low = s.lower` (first assignment, from a call or `+`, whose value is `iso` or `trn`) | `var words: Array[String val] = …` / `var low: String = …` | the value is held with its type's own capability, as Crystal hands it over: Pony would infer `iso`, which cannot be read in place. The type comes from a type-check round, as narrowing's does. `x : iso T = …` keeps it `iso`; a value from `recover` or `consume` is not changed |
 | a parameter or local named like a method of its type | given a prime: `payload'` | Pony forbids the clash; Crystal's `def self.new(payload)` beside `def payload` is idiomatic |
 | `@n` | `_n` | |
 | `self` | `this` | |
@@ -728,9 +729,9 @@ new create(count: USize) =>
    - A call that changes a receiver held as `box` or `val`, outside a method that must be `def ref`, gets a note. For `box`: it is read-only, as is anything read through it, such as a getter's result, so hold the object as `ref`. For `val`: it never changes, so change a copy, `copy = xs.clone`.
    - A keyword cannot name a method (`on next`, `def end`): "`next` is a keyword, so it cannot name a method: choose another name". Crystal allows it; Sparkle may later.
    - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`. "an actor constructor must handle any potential error" is reworded the same way.
-   - A call on a local that holds an `iso` or `trn` value, such as `words = s.split(" ")` then `words.each`, gets a note: the value cannot be read in place; give the local a type, `words : Array(String) = …`, to hold it as `ref`.
+   - A call on a local that holds an `iso` or `trn` value, such as `items = recover iso do [] of Item end` then `items << Item.new`, gets a note: such a value takes only sendable arguments, `val`, `iso` or `tag`, and is read only through calls that give back one; build it from sendable values, or hold it as `ref` by giving the local a type.
    - Reading a `ref` field inside `recover` names the idiom for building a value to send: an empty `iso` value made outside the block, filled, then sent with `consume`.
-   - A `recover` whose value is a local holding an `iso`, as `copy = b.clone` … `copy`, gets a note: end the block with `consume copy`.
+   - A `recover` whose value is a local holding an `iso`, as `copy : iso Array(USize) = b.clone` … `copy`, gets a note: end the block with `consume copy`.
    - A trait or interface method that a type includes but does not write (`no body found for method 'x'` at the `include` line) gets a line with its signature in Sparkle's form, read from the Pony source of the package: "the type it includes requires it: write `def ref _on_start_failure(reason : StartFailureReason)`". A partial method shows `!`; type arguments that are only the trait's own parameters are left out.
    - A method looked up on a literal of unknown type, as `[{0, 0}, {0, 1}].each`, says to give it a type first: `xs = [...] of T`.
 3. **Capability statistics.** `sparkle caps` reports, per file, how many capability annotations were written, by position (type declaration, `def`, type, `recover`) and by capability.

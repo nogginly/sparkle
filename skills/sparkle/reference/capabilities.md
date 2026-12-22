@@ -111,7 +111,7 @@ argument not assignable to parameter
 
 An `iso` value has a single reference. `consume x` moves it: `x` cannot be used afterwards, and the result may be passed on or stored in a new variable. `consume` takes a variable or field; a call's result needs none, as in `key : val String = s.lower`.
 
-Many of Pony's methods return a fresh `iso` value: `split`, `lower`, `clone`, `+` on strings. A local without a type keeps it `iso`, which cannot be read in place, so `words = s.split(" ")` followed by `words.each` fails. Give the local the type you mean: `words : Array(String) = s.split(" ")` holds it as `ref`, and `key : val String = s.lower` as `val`.
+Many of Pony's methods return a fresh `iso` value: `split`, `lower`, `clone`, `+` on strings. A local without a type, set from a call or `+`, holds it with its type's own capability, as Crystal would: `ref` for an `Array`, `val` for a `String`. So `words = s.split(" ")` can be read and changed, and `low = s.lower` can be printed or used as a key. To keep the value `iso`, to send it later, say so: `copy : iso Array(Int64) = xs.clone`. A value from `recover` or `consume` keeps its capability.
 
 ```crystal
 actor Worker
@@ -161,7 +161,7 @@ Two errors from `recover` name the fix. Reading a `ref` field of the enclosing o
 inside `recover`, this object's `ref` field cannot be read. To build a value to send from it, start with an empty `iso` value outside the block, as in `list = recover iso do [] of Int64 end`, fill it, then send `consume list`
 ```
 
-A block whose last expression is a local holding an `iso` value, such as `copy = b.clone` and then `copy`, would make a second reference to it. The error has a note:
+A block whose last expression is a local declared `iso`, such as `copy : iso Array(USize) = b.clone` and then `copy`, would make a second reference to it. The error has a note:
 
 ```text
 the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`
@@ -170,7 +170,7 @@ the block's value is a local holding an `iso` value: end the block with `consume
 ```crystal
 b = recover val do [1, 2] of USize end
 c = recover val do
-  copy = b.clone
+  copy : iso Array(USize) = b.clone
   copy << 3
   consume copy
 end

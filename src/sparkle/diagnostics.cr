@@ -77,7 +77,7 @@ module Sparkle
 
     RECEIVER   = "receiver type is not a subtype of target type"
     FRESH      = /receiver type: .* (iso|trn)\z/
-    FRESH_NOTE = "this local holds a fresh `iso` value, such as a call's result, which cannot be read in place: give the local a type, as in `words : Array(String) = s.split(\" \")`, to hold it as `ref`"
+    FRESH_NOTE = "an `iso` value can be called only with arguments that can be sent (`val`, `iso` or `tag`), and read only through calls that give back such a value: build it from sendable values, or hold it as `ref` by giving the local a type, as in `xs : Array(Int64) = …`"
     READ_ONLY  = /: (box|val)\^? is not a subcap of ref\^?\z/
 
     # For a call that changes a `box` or `val` receiver, other than one in a

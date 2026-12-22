@@ -191,11 +191,18 @@ describe Diagnostics do
       text.should contain "DIR/main.spk:8:3: this method changes the object, so it must be declared `def ref add_one`"
     end
 
-    it "says a local holding a call's iso result cannot be read in place" do
-      source = "actor Main\n  def self.new(env : Env)\n    words = \"a b\".split(\" \")\n    words.each { |w| env.out <~ print(w) }\n  end\nend\n"
+    it "says what an iso local can be called with" do
+      source = "class Item\nend\n\nactor Main\n  def self.new(env : Env)\n    items = recover iso do [] of Item end\n    items << Item.new\n  end\nend\n"
       code, text = check_source(source)
       code.should eq 1
-      text.should contain "    this local holds a fresh `iso` value, such as a call's result, which cannot be read in place: give the local a type, as in `words : Array(String) = s.split(\" \")`, to hold it as `ref`"
+      text.should contain "    an `iso` value can be called only with arguments that can be sent (`val`, `iso` or `tag`), and read only through calls that give back such a value: build it from sendable values, or hold it as `ref` by giving the local a type, as in `xs : Array(Int64) = …`"
+    end
+
+    it "holds a call's fresh value in a local without a type as its type's own capability" do
+      source = "actor Main\n  def self.new(env : Env)\n    words = \"a b\".split(\" \")\n    words << \"c\"\n    low = \"AB\".lower\n    counts = {} of String => Int64\n    counts[low] = words.size.to_i64\n    env.out <~ print(low + \"!\")\n  end\nend\n"
+      code, text = check_source(source)
+      text.should eq ""
+      code.should eq 0
     end
 
     it "says a call cannot change a box or val receiver, and what to do instead" do
@@ -234,7 +241,7 @@ describe Diagnostics do
     end
 
     it "says to end a recover with consume when its value is an iso local" do
-      code, text = check_source("actor Main\n  def self.new(env : Env)\n    b = recover val do [1, 2] of USize end\n    c = recover val do\n      copy = b.clone\n      copy << 3\n      copy\n    end\n  end\nend\n")
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    b = recover val do [1, 2] of USize end\n    c = recover val do\n      copy : iso Array(USize) = b.clone\n      copy << 3\n      copy\n    end\n  end\nend\n")
       code.should eq 1
       text.should contain "DIR/main.spk:4:9: can't recover to this capability"
       text.should contain "the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`"
