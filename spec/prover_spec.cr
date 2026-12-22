@@ -978,7 +978,7 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:17:11: expects size > 0 of Box.new: counterexample, when n = 0",
       "p.spk:18:5: expects n > 0 of Box.take: proved",
-      "p.spk:18:5: not covered: expects n <= @size of Box.take: it uses something the prover cannot model",
+      "p.spk:18:5: not covered: expects n <= @size of Box.take: it reads the object's state, which the prover does not know here",
       "1 proved, 0 proved assuming, 2 unproved (1 counterexample, 0 unknown, 1 not covered), 0 wrapping",
     ]
   end

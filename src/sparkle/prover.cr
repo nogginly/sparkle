@@ -1443,8 +1443,24 @@ module Sparkle
       clauses.each do |clause, what|
         in_scope(scope, scope, decl) { obligation(e, what, bool(clause_term(clause.cond))) }
       rescue Untranslatable
-        uncovered(e, "#{what}: it uses something the prover cannot model")
+        why = !own && reads_state?(clause, m) ? "it reads the object's state, which the prover does not know here" : "it uses something the prover cannot model"
+        uncovered(e, "#{what}: #{why}")
       end
+    end
+
+    # Whether `clause` of `m` reads a field, or calls a method, of its object.
+    private def reads_state?(clause : Clause, m : Method) : Bool
+      params = m.params.map(&.name)
+      found = false
+      Walk.find(clause.cond) do |e|
+        found ||= case e
+                  when IVarRef, SelfRef then true
+                  when Ident            then !params.includes?(e.name)
+                  when Call             then e.recv.nil?
+                  else                       false
+                  end
+      end
+      found
     end
 
     # Runs the block with `vars` as the names in scope, `entry` as what
