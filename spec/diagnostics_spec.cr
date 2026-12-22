@@ -196,6 +196,20 @@ describe Diagnostics do
       text.should contain "DIR/main.spk:8:3: this method changes the object, so it must be declared `def ref add_one`"
     end
 
+    it "says once to constrain a type parameter that takes any type" do
+      source = "class Stack(T)\n  @items : Array(T) = [] of T\n\n  def ref push(x : T)\n    @items.push(x)\n  end\n\n  def ref add(x : T)\n    @items.push(x)\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    Stack(Int32).new.push(1)\n  end\nend\n"
+      code, text = check_source(source)
+      code.should eq 1
+      text.scan("constrain it where the type declares it, as in `class Stack(T : val)`").size.should eq 1
+    end
+
+    it "types a local set from an enum's member as the enum" do
+      source = "enum State\n  Idle\n  Busy\nend\n\nactor Main\n  def self.new(env : Env)\n    state = State::Idle\n    state = State::Busy\n    pick = state == State::Busy ? State::Idle : State::Idle\n    pick = state\n    all = [State::Idle]\n    all << pick\n    env.out <~ print(\"\#{all.size}\")\n  end\nend\n"
+      code, text = check_source(source)
+      text.should eq ""
+      code.should eq 0
+    end
+
     it "says what an iso local can be called with" do
       source = "class Item\nend\n\nactor Main\n  def self.new(env : Env)\n    items = recover iso do [] of Item end\n    items << Item.new\n  end\nend\n"
       code, text = check_source(source)

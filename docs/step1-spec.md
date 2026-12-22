@@ -14,6 +14,7 @@ flowchart LR
 ## 1. Lexical rules
 
 - Comments run from `#` to end of line and are dropped. A line that starts with `//` is an error that says comments start with `#`.
+- Declarations from other languages are errors that name Sparkle's form: `var x = 1` and `let x = 1` (a first assignment declares a local), `const X = 1` or `X = 1` outside a type (a constant belongs to a type), `private def` (a name starting with `_`), and `State.Idle` (`State::Idle`). `var`, `let` and `const` stay ordinary names.
 - A newline ends a statement, except: after a binary operator, a comma, `.`, or an opening `(`/`[`/`{`; inside `(`…`)` and `[`…`]`; and when the next non-blank line starts with `.` (a method chain).
 - Identifiers: `[a-z_][A-Za-z0-9_]*`, optionally ending in `?` or `!` when that character follows immediately and is not itself followed by `=` (so `a != b` still lexes as `!=`). Constants: `[A-Z][A-Za-z0-9_]*` (never take a `?`/`!` suffix into the name).
 - Instance variables: `@name`.
@@ -163,6 +164,7 @@ Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]
 | `x : UInt8 = 1` | `var x: U8 = 1` | |
 | `x = (y = 5)`, `x = y = 5` | `var x = (var y: I32 = 5; y)` | an assignment used as a value gives the **new** value, as in Crystal; see below |
 | `x = 0` / `x = 1.5` (first assignment, bare literal) | `var x: I32 = 0` / `var x: F64 = 1.5` | Crystal's literal defaults; Pony cannot infer them. See *Literal defaults* below |
+| `state = State::Idle` / `all = [State::Idle]` (first assignment, from an enum's member) | `var state: State = StateIdle` / `var all: Array[State] = [StateIdle]` | the enum, as in Crystal; Pony would infer the one member's type, and refuse any other member later. A ternary of one enum's members counts too |
 | `words = s.split(" ")` / `low = s.lower` (first assignment, from a call or `+`, whose value is `iso` or `trn`) | `var words: Array[String val] = …` / `var low: String = …` | the value is held with its type's own capability, as Crystal hands it over: Pony would infer `iso`, which cannot be read in place. The type comes from a type-check round, as narrowing's does. `x : iso T = …` keeps it `iso`; a value from `recover` or `consume` is not changed |
 | a parameter or local named like a method of its type | given a prime: `payload'` | Pony forbids the clash; Crystal's `def self.new(payload)` beside `def payload` is idiomatic |
 | `@n` | `_n` | |
@@ -729,6 +731,7 @@ new create(count: USize) =>
    - A call that changes a receiver held as `box` or `val`, outside a method that must be `def ref`, gets a note. For `box`: it is read-only, as is anything read through it, such as a getter's result, so hold the object as `ref`. For `val`: it never changes, so change a copy, `copy = xs.clone`.
    - A keyword cannot name a method (`on next`, `def end`): "`next` is a keyword, so it cannot name a method: choose another name". Crystal allows it; Sparkle may later.
    - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`. "an actor constructor must handle any potential error" is reworded the same way.
+   - A type parameter with no constraint, whose values are stored or returned, gets one note: constrain it, as in `class Stack(T : val)`.
    - A method `x?` that is not found (Pony's `is_x`) gets a note: if the method is Pony's `x`, call it without `?`.
    - A call on a local that holds an `iso` or `trn` value, such as `items = recover iso do [] of Item end` then `items << Item.new`, gets a note: such a value takes only sendable arguments, `val`, `iso` or `tag`, and is read only through calls that give back one; build it from sendable values, or hold it as `ref` by giving the local a type.
    - Reading a `ref` field inside `recover` names the idiom for building a value to send: an empty `iso` value made outside the block, filled, then sent with `consume`.

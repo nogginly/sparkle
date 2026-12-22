@@ -116,6 +116,22 @@ module Sparkle
       @caps << CapUse.new(position, cap, t.line, t.col)
     end
 
+    DECLARATORS = {"var", "let", "const"}
+
+    # Says where a constant goes, for a value declared outside every type.
+    private def no_toplevel_value(t : Token) : Nil
+      name = DECLARATORS.includes?(t.text) ? peek : t
+      after = DECLARATORS.includes?(t.text) ? peek(2) : peek
+      return unless (name.kind.const? || name.kind.ident?) && (after.op?("=") || after.op?(":"))
+      error("a constant belongs to a type: write `#{name.text.upcase} = …` inside one, as in `primitive Config`, and read it as `Config::#{name.text.upcase}`", t)
+    end
+
+    # Says that a first assignment declares a local, for `var x = 1`.
+    private def no_declarator(t : Token) : Nil
+      return unless DECLARATORS.includes?(t.text) && peek.kind.ident? && (peek(2).op?("=") || peek(2).op?(":"))
+      error("a local needs no `#{t.text}`: its first assignment declares it, as in `#{peek.text} = …`", t)
+    end
+
     private def parse_toplevel : Node
       t = tok
       error("`use` is written `require` in Sparkle", t) if t.kw?("use")
@@ -133,6 +149,7 @@ module Sparkle
       elsif t.kind.kw? && TYPE_KINDS.includes?(t.text)
         parse_type_decl
       else
+        no_toplevel_value(t)
         error("expected a type declaration (class, actor, ...) but found #{t}")
       end
     end
@@ -213,6 +230,7 @@ module Sparkle
         elsif t.kw?("def") || t.kw?("on") || t.kw?("abstract")
           decl.methods << parse_method
         else
+          error("Sparkle has no `#{t.text}`: a name that starts with `_`, as in `def _name`, is private to its package", t) if {"private", "protected"}.includes?(t.text)
           error("unexpected #{t} in #{kw.text} body")
         end
       end
@@ -638,6 +656,7 @@ module Sparkle
     # A statement; a multiple assignment gives several.
     private def parse_stmt : Array(Expr)
       t = tok
+      no_declarator(t)
       error("`#{t.text}` must open a `def` or `be`, before its body") if t.kw?("expects") || t.kw?("guarantees")
       return [checkpoint] of Expr if t.kw?("maintains") && @depth == @checkpoint_depth
       error("`maintains` must open a type, before its fields and methods, or stand at the top level of a loop's or block's body") if t.kw?("maintains")
@@ -839,6 +858,9 @@ module Sparkle
       n = advance
       return FieldRead.new(e.line, e.col, e, n.text) if n.kind.inst_var?
       error("expected a method name after '.' but found #{n}", n) unless n.kind.ident? || n.kind.const? || n.kind.kw?
+      if n.kind.const? && e.is_a?(TypeRef) && (type = e.type).is_a?(NamedType)
+        error("a type's member or constant is read with `::`: `#{type.name}::#{n.text}`, not `#{type.name}.#{n.text}`", n)
+      end
       parse_call_rest(e, n)
     end
 

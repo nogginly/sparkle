@@ -72,6 +72,9 @@ module Sparkle
       end
       out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.to_usize.times`" if m[2].ends_with?("collections/range.pony")
       receiver_note(lines, i, m[5]).try { |note| out << "#{indent}    #{note}" }
+      if (bare = UNCONSTRAINED.match(m[5])) && lines.first(i).none? { |line| UNCONSTRAINED.matches?(line) }
+        out << "#{indent}    `#{bare[1]}` can be any type with any capability, so its values cannot be stored or returned: constrain it where the type declares it, as in `class Stack(#{bare[1]} : val)`"
+      end
       if query = NO_QUERY.match(m[5])
         out << "#{indent}    `#{query[1]}?` calls Pony's `is_#{query[1]}`; if the method is Pony's `#{query[1]}`, call it without `?`, as in `s.#{query[1]}(…)`"
       end
@@ -96,12 +99,13 @@ module Sparkle
       end
     end
 
-    NO_QUERY     = /\Acouldn't find 'is_([a-z_][a-z0-9_]*)' in '[^']+'\z/
-    NO_PART      = /\Acouldn't find '_1' in '([^']+)'\z/
-    BLOCK_PARAMS = /(?:\bdo|\{)\s*\|([^|]*,[^|]*)\|/
-    NO_BODY      = /\Ano body found for method '([A-Za-z_][A-Za-z0-9_']*)'\z/
-    INCLUDED     = /\binclude\s+([A-Z][A-Za-z0-9_]*)/
-    PONY_SIG     = /\A(fun|be)\s+(?:(ref|box|val|iso|trn|tag)\s+)?([A-Za-z_][A-Za-z0-9_']*)(?:\[[^\]]*\])?\s*\((.*)\)\s*(?::\s*(.+?))?\s*(\?)?\s*\z/
+    UNCONSTRAINED = /([A-Z]\w*) #any is not a subtype of .*: the subtype has no constraint\z/
+    NO_QUERY      = /\Acouldn't find 'is_([a-z_][a-z0-9_]*)' in '[^']+'\z/
+    NO_PART       = /\Acouldn't find '_1' in '([^']+)'\z/
+    BLOCK_PARAMS  = /(?:\bdo|\{)\s*\|([^|]*,[^|]*)\|/
+    NO_BODY       = /\Ano body found for method '([A-Za-z_][A-Za-z0-9_']*)'\z/
+    INCLUDED      = /\binclude\s+([A-Z][A-Za-z0-9_]*)/
+    PONY_SIG      = /\A(fun|be)\s+(?:(ref|box|val|iso|trn|tag)\s+)?([A-Za-z_][A-Za-z0-9_']*)(?:\[[^\]]*\])?\s*\((.*)\)\s*(?::\s*(.+?))?\s*(\?)?\s*\z/
 
     # The Sparkle form of method `name`, as the Pony trait or interface that
     # the quoted `include` line names declares it in a package under
