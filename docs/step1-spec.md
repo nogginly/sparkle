@@ -178,6 +178,7 @@ Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]
 | `a.empty?`, `a.sort`, `a.sort_by { \|x\| key }` | from the prelude: `size == 0`; the elements in order, a stable merge sort comparing with `<` |
 | `Math.sqrt(x)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `cbrt`, `hypot`; `Math::PI`, `Math::E` | from the prelude, on `Float64`: Pony's methods, `x.sqrt()` and so on; the constants as above |
 | `a.shift?`, `a.pop?` | `try a.shift()? else None end` | from the prelude: the first or last element, removed, or `nil` when empty; `shift!` and `pop!` are Pony's partial `shift` and `pop` |
+| `s.empty?`, on a `String` | `s.size() == 0` | from the prelude |
 | `x.name = v` | `x.set_name(v)` | |
 | `x.first!` / `x.parse!(s)` | `x.first()?` / `x.parse(s)?` | `!` is Pony's partial-call `?` |
 | `t[0]`, `t[1]`, `t` a tuple | `t._1`, `t._2` | a literal index; the tuple type comes from a round, or, in a copied block, from the method's block signature. A tuple pattern that narrows, as in `q = qs.first? \|\| {0, ""}`, captures the parts and puts them back together |
@@ -406,7 +407,7 @@ Everywhere else (arguments, typed assignments, return values, operands) Pony inf
 | `when .red?` | `\| let _: ColourRed =>` | an enum predicate as a pattern, as Crystal writes it. It names the one member of an enum in the package whose predicate is `red?`, so an exhaustive `case` with `in` branches stays exhaustive. It is an error when no enum, or more than one, has such a member (write `when Colour::Red`), and for any other `when .name` |
 | `begin … rescue … ensure … end` | `try … else … then … end` |
 | `raise` (takes no value) | `error` |
-| `consume x` | `consume x` |
+| `consume x` | `consume x`; `x` is a local, `@field` or `x.@field`. Anything else, as `consume s.lower`, is an error that says a call's result is already fresh: assign it directly |
 | `recover iso do … end` / `recover do … end` | `recover iso … end` / `recover … end` |
 
 ### Blocks
@@ -726,7 +727,8 @@ new create(count: USize) =>
    - An accessor that returns a field holding a `ref` object, `def following : Node?` returning `@following`, gets a note with the result type to write, `def following : this->Node?`: a `def` without `ref` sees its fields as `box`.
    - A call that changes a receiver held as `box` or `val`, outside a method that must be `def ref`, gets a note. For `box`: it is read-only, as is anything read through it, such as a getter's result, so hold the object as `ref`. For `val`: it never changes, so change a copy, `copy = xs.clone`.
    - A keyword cannot name a method (`on next`, `def end`): "`next` is a keyword, so it cannot name a method: choose another name". Crystal allows it; Sparkle may later.
-   - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`.
+   - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`. "an actor constructor must handle any potential error" is reworded the same way.
+   - A call on a local that holds an `iso` or `trn` value, such as `words = s.split(" ")` then `words.each`, gets a note: the value cannot be read in place; give the local a type, `words : Array(String) = …`, to hold it as `ref`.
    - Reading a `ref` field inside `recover` names the idiom for building a value to send: an empty `iso` value made outside the block, filled, then sent with `consume`.
    - A `recover` whose value is a local holding an `iso`, as `copy = b.clone` … `copy`, gets a note: end the block with `consume copy`.
    - A trait or interface method that a type includes but does not write (`no body found for method 'x'` at the `include` line) gets a line with its signature in Sparkle's form, read from the Pony source of the package: "the type it includes requires it: write `def ref _on_start_failure(reason : StartFailureReason)`". A partial method shows `!`; type arguments that are only the trait's own parameters are left out.

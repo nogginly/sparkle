@@ -107,7 +107,7 @@ tab	here "quoted"
 
 - `"…#{expr}…"` calls `string` on the value. Braces and strings may nest inside.
 - Escapes are Pony's: `\n \t \" \\ \xNN`.
-- `"a" + "b"` joins. `size`, `upper` and `substring(from, to)` are Pony's `String` methods.
+- `"a" + "b"` joins. `size`, `upper` and `substring(from, to)` are Pony's `String` methods; `empty?` comes from the prelude.
 - `'a'` is a character literal. It takes the type of its context, so write `c : U8 = 'a'` or `c : U32 = 'a'`.
 
 ## Literals

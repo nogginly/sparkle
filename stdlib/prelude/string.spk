@@ -1,0 +1,5 @@
+class String
+  def empty? : Bool
+    size == 0
+  end
+end

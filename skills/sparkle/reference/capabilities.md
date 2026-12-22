@@ -109,7 +109,9 @@ argument not assignable to parameter
 
 ## `iso`: one owner
 
-An `iso` value has a single reference. `consume x` moves it: `x` cannot be used afterwards, and the result may be passed on or stored in a new variable.
+An `iso` value has a single reference. `consume x` moves it: `x` cannot be used afterwards, and the result may be passed on or stored in a new variable. `consume` takes a variable or field; a call's result needs none, as in `key : val String = s.lower`.
+
+Many of Pony's methods return a fresh `iso` value: `split`, `lower`, `clone`, `+` on strings. A local without a type keeps it `iso`, which cannot be read in place, so `words = s.split(" ")` followed by `words.each` fails. Give the local the type you mean: `words : Array(String) = s.split(" ")` holds it as `ref`, and `key : val String = s.lower` as `val`.
 
 ```crystal
 actor Worker
