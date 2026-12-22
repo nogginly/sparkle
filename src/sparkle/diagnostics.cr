@@ -236,7 +236,7 @@ module Sparkle
     LITERAL_MEMBER = /\ACannot look up member (\w+) on a literal\z/
 
     private def self.text(s : String, names : Hash(String, String)) : String
-      s = MESSAGES[s]? || s
+      s = Rules.without_holders(MESSAGES[s]? || s)
       s = s.sub(LITERAL_MEMBER) do
         name = $~[1] == "values" ? "each" : $~[1]
         "this literal's type is not known when `#{name}` is looked up: give it a type first, as in `xs = [1, 2] of Int64` or `n : Int64 = 1`, then call `xs.#{name}`"

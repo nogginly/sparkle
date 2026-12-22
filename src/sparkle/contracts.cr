@@ -234,7 +234,7 @@ module Sparkle
     private def conditions(m : Method, clauses : Array(Clause)) : Array(Expr)
       params = m.params.map(&.name).to_set
       clauses.map do |clause|
-        message = StrLit.new(clause.line, clause.col, ["#{place(clause)}: contract failed in #{label(m)}: #{clause.kind} #{escape(clause.text)}"] of String | Expr)
+        message = StrLit.new(clause.line, clause.col, ["#{place(clause)}: contract failed in #{Rules.without_holders(label(m))}: #{clause.kind} #{escape(clause.text)}"] of String | Expr)
         check(clause, view(clause.cond.clone, params, Set(String).new), message).as(Expr)
       end
     end

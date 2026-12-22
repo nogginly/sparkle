@@ -1,0 +1,11 @@
+module Fmt
+  def self.line(s : String) : String
+    "[#{s}]"
+  end
+end
+
+class String
+  def self.dashes(n : USize) : String
+    "-".repeat_str(n)
+  end
+end

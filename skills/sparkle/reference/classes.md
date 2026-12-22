@@ -158,18 +158,58 @@ class Pair
     @b = b
   end
 
-  def self.twin(n : UInt32)
-    @a = n
-    @b = n
+  def self.twin(n : UInt32) : Pair
+    new(n, n)
   end
 end
 ```
 
-- `def self.new` is `Foo.new(…)`. Any other `def self.name` is a named constructor, **not a class method**: `Pair.twin(3)`. Each call makes a new object, and on an actor a new actor, so messages sent from a `Main.report(…)` arrive in no fixed order.
-- A constructor's body assigns fields; it returns the new object.
-- A `def self.name` cannot declare a return type. For a method called on the type, as on a primitive, drop `self.`: `def divmod(a : Int64, b : Int64) : {Int64, Int64}`.
+- `def self.new` is `Foo.new(…)`, and the only constructor. Its body assigns fields; it returns the new object, so it declares no return type.
+- Another way to make one is a class method that calls `new`: `Pair.twin(3)`.
 - A class with no constructor and every field defaulted gets `Foo.new` with no arguments.
 - `def iso self.new` or `def val self.new` makes the object `iso` or `val`.
+
+## Class methods
+
+`def self.name` is a method of the type, called on it: `Celsius.boiling`.
+
+```crystal
+class Celsius
+  BOILING = 100
+  getter degrees : Int32
+
+  def self.new(degrees : Int32)
+    @degrees = degrees
+  end
+
+  def self.boiling : Celsius
+    new(BOILING)
+  end
+
+  def self.show(c : Celsius) : String
+    "#{c.degrees} C"
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    Main.say(env, Celsius.show(Celsius.boiling))
+  end
+
+  def self.say(env : Env, text : String)
+    env.out <~ print(text)
+  end
+end
+```
+
+```text
+100 C
+```
+
+- Inside one, `new(…)` is the constructor, and another class method or a constant of the type is called by its bare name.
+- There is no object, so it cannot read `@degrees` or `c.@degrees`: give the class a `getter`.
+- An instance method calls one through the type: `Celsius.show(self)`.
+- A `module` can hold them, `Fmt.line(s)`, as in Crystal. In a `primitive`, `def self.name` and `def name` mean the same.
 
 ## Methods
 

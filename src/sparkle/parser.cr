@@ -242,7 +242,7 @@ module Sparkle
     # so its rule is checked, and proved, after the default constructor too.
     private def add_maintained_constructor(decl : TypeDecl) : Nil
       first = decl.maintains.first? || return
-      return unless Contracts::WITH_STATE.includes?(decl.kind) && decl.methods.none?(&.self_recv) && decl.fields.all?(&.init)
+      return unless Contracts::WITH_STATE.includes?(decl.kind) && decl.methods.none? { |method| method.self_recv && method.name == "new" } && decl.fields.all?(&.init)
       decl.methods.unshift(Method.new(first.line, first.col, "def", nil, true, "new", [] of Param, nil, [] of Expr, first.line, first.col))
     end
 

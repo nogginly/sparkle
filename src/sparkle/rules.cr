@@ -29,7 +29,7 @@ module Sparkle
       "|" => "op_or", "^" => "op_xor", "[]" => "apply",
       "[]!" => "apply", "[]=" => "update",
     }
-    CONSTRUCTOR_RETURN    = "a `def self.name` is a constructor and returns the new object, so it cannot declare a return type; for a method called on the type, as on a primitive, drop `self.`"
+    CONSTRUCTOR_RETURN    = "`def self.new` is the constructor and returns the new object, so it cannot declare a return type"
     MULTIPLE_ASSIGN_VALUE = "the value of a multiple assignment cannot be used; assign, then read the targets, as in `{a, b}`"
     NON_VALUE_ASSIGN      = "the value of an index, setter or field assignment cannot be used; assign, then read"
     REF_BY_DEFAULT        = Set{"[]=", "<<"}
@@ -79,6 +79,18 @@ module Sparkle
     # Whether `name` is written as a constant's: in capitals, as `MAX_SIZE`.
     def self.constant_name?(name : String) : Bool
       name.matches?(/\A[A-Z][A-Z0-9_]*\z/)
+    end
+
+    CLASS_METHODS = "SpkSelf"
+
+    # The primitive that holds the class methods of type `name`.
+    def self.class_method_holder(name : String) : String
+      "#{CLASS_METHODS}#{name}"
+    end
+
+    # `text` with each such primitive named as its type.
+    def self.without_holders(text : String) : String
+      text.gsub(/\b#{CLASS_METHODS}(?=[A-Z_])/, "")
     end
 
     # The primitive that holds the constants of type `name`.

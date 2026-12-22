@@ -38,7 +38,7 @@ flowchart LR
 | `def ref push(x : A)` | `fun ref push(x: A)` |
 | `def self.new(env : Env)` | `new create(env: Env)`; Crystal's `def initialize(…)` is an error that names `def self.new(…)` |
 | `def iso self.new` | `new iso create()` |
-| `def self.from_pair(a : A)` | `new from_pair(a: A)` |
+| `def self.make(a : A) : R`, a class method | `fun make(a: A): R` in a primitive of its own; see *Class methods* |
 | `on name(a : A) … end` (actors) | `be name(a: A) => …` |
 | `abstract def name : R` (no body, no `end`) | `fun name(): R` |
 | `NAME = value` in a type's body, a constant, its name in capitals | `fun const_name(): T => value` in a primitive of its own, `SpkConstFoo`, so that classes and actors can have constants too. `T` is the literal's type, as a first assignment's would be: `Int32`, `Float64`, `String`, `Bool`, or a suffix's. A value that is not a literal is an error for now |
@@ -49,7 +49,35 @@ flowchart LR
 | `def name=(v : A)` | `fun ref set_name(v: A)` |
 | `def +(o : T) : T` | `fun add(o: T): T` |
 
-A method's body goes on its own lines, ending with `end`, as in Crystal; `def area : Float64 = expr` is an error. A `def self.name` is a constructor and returns the new object, so it cannot declare a return type; `def self.make : Int64` is an error. For a method called on the type, as on a primitive, drop `self.`.
+A method's body goes on its own lines, ending with `end`, as in Crystal; `def area : Float64 = expr` is an error. `def self.new` is the only constructor, and returns the new object, so it cannot declare a return type.
+
+### Class methods
+
+A `def self.name` other than `new` is a class method, as in Crystal: `Foo.name(…)` calls it, and no object is involved. Pony has no such methods, so `ClassMethods`, a pass over the parsed package, moves those of `Foo` into a primitive that follows it.
+
+```crystal
+class Stack(T : val)
+  def self.single(x : T) : Stack(T)
+    s = new
+    s.push(x)
+    s
+  end
+end
+```
+
+```pony
+primitive SpkSelfStack[T: Any val]
+  fun single(x: T): Stack[T] =>
+    var s = Stack[T].create()
+    s.push(x)
+    s
+```
+
+- **Calls.** `Stack(Int32).single(7)` is `SpkSelfStack[I32].single(7)`. Only a name the type declares as a class method is redirected, so a Pony type's named constructor, `String.from_utf32(c)`, is called as before. Class methods of a required package are found too. Messages, reports and contract failures show the type's own name.
+- **Inside one**, `new(…)` is the type's constructor, `other(…)` another class method, and `NAME` the type's constant. Clauses and blocks work as in any method.
+- **There is no object**, so these are errors that say so: `@x`, a capability (`def iso self.make`), `on self.name` and `abstract def self.name`. So is `p.@x` for a field of the type, which Pony lets only the object's own methods read.
+- **An instance method** calls one through the type, `Foo.name(…)`; a bare `name(…)` is an error that says so.
+- **On any type.** A `module`, a reopened Pony type, a trait and an actor can have them. In a `primitive`, whose methods are called on the type already, `def self.name` is `def name`.
 
 ### Accessors
 

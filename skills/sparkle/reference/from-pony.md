@@ -36,7 +36,7 @@ class Counter
 | `var _n: U64 = 0` | `@n : U64 = 0` |
 | `new create(env: Env) =>` | `def self.new(env : Env)` |
 | `new iso create() =>` | `def iso self.new` |
-| `new from_pair(a: A) =>` | `def self.from_pair(a : A)` |
+| `new from_pair(a: A) =>` | a class method that calls `new`: `def self.from_pair(a : A) : Foo` |
 | `fun name(a: A): R =>` | `def name(a : A) : R` |
 | `fun ref push(x: A) =>` | `def ref push(x : A)` |
 | `fun name(): R => expr` | `def name : R … end` |

@@ -203,6 +203,26 @@ describe Diagnostics do
       text.scan("constrain it where the type declares it, as in `class Stack(T : val)`").size.should eq 1
     end
 
+    it "says what a class method cannot do" do
+      {
+        "def self.make\n    @x = 1\n  end"                   => "`def self.make` is a class method, and has no object to hold `@x`: only `def self.new` sets fields. Make an object with `new(…)` and return it",
+        "def self.make(a : A) : Int32\n    a.@x\n  end"      => "a class method is outside the object, and cannot read its private `@x`: read it through a method, as `getter x` gives",
+        "def self.make\n  end\n\n  def f\n    make()\n  end" => "`make` is a class method: call it on the type, `A.make(…)`",
+        "def iso self.make\n  end"                           => "a class method, `def self.make`, takes no capability: it has no object",
+        "on self.make\n  end"                                => "`self.make` needs `def` and a body: a class method cannot be a message handler or abstract",
+      }.each do |method, message|
+        code, text = check_source("actor A\n  @x : Int32 = 0\n\n  #{method}\nend\n")
+        code.should eq 1
+        text.should contain message
+      end
+    end
+
+    it "names a class method's type in its errors" do
+      code, text = check_source("class A\n  def self.make : Int32\n    1\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    A.make(\"x\")\n  end\nend\n")
+      code.should eq 1
+      text.should_not contain "SpkSelf"
+    end
+
     it "types a local set from an enum's member as the enum" do
       source = "enum State\n  Idle\n  Busy\nend\n\nactor Main\n  def self.new(env : Env)\n    state = State::Idle\n    state = State::Busy\n    pick = state == State::Busy ? State::Idle : State::Idle\n    pick = state\n    all = [State::Idle]\n    all << pick\n    env.out <~ print(\"\#{all.size}\")\n  end\nend\n"
       code, text = check_source(source)
