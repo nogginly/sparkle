@@ -839,6 +839,9 @@ module Sparkle
                         @tree.nominal("Array", at(target), [nominal(literal, at(target))])
                       elsif literal
                         nominal(literal, at(target))
+                      elsif enum_name = enum_default(default)
+                        whole = nominal(enum_name, at(target))
+                        default.is_a?(ArrayLit) ? @tree.nominal("Array", at(target), [whole]) : whole
                       else
                         none
                       end
@@ -1025,6 +1028,23 @@ module Sparkle
         nominal(name, at(item))
       end
       types.size == 1 ? types[0] : @tree.node(Tk::TUPLETYPE, at(e), types)
+    end
+
+    # The enum whose member `e` is, or whose members a ternary or an array
+    # literal holds; nil for any other expression.
+    private def enum_default(e : Expr) : String?
+      case e
+      when EnumRef then e.enum_name if enum_member?(e)
+      when Paren   then enum_default(e.expr)
+      when Ternary then same_enum([e.then_, e.else_])
+      when ArrayLit
+        same_enum(e.elems) unless e.of_type || e.elems.any?(ArrayLit)
+      end
+    end
+
+    private def same_enum(list : Array(Expr)) : String?
+      names = list.map { |e| enum_default(e) }.uniq!
+      names[0] if names.size == 1
     end
 
     private def joined_kind(left : Symbol?, right : Symbol?) : Symbol?

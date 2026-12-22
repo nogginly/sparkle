@@ -1036,13 +1036,13 @@ describe "translation rules" do
       rule in_main("c = Colour::Green"), <<-PONY
         actor Main
           new create(env: Env) =>
-            var c = ColourGreen
+            var c: Colour = ColourGreen
 
         PONY
       rule in_main("c = Colour::Green\ncase c\nin Colour::Red then 1\nend"), <<-'PONY'
         actor Main
           new create(env: Env) =>
-            var c = ColourGreen
+            var c: Colour = ColourGreen
             match \exhaustive\ c
             | let _: ColourRed =>
               1

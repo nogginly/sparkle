@@ -65,7 +65,7 @@ Green
 true
 ```
 
-`==` and `!=` compare members.
+`==` and `!=` compare members. A member is read with `::`, never `.`. A local set from one, `state = State::Idle`, has the enum's type, so it can take another member later.
 
 ## Predicates
 
