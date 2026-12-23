@@ -60,20 +60,14 @@ actor Master
     @goal = side * side - 1
     workers.times { |i| @workers << Worker.new(grid, side) }
     (side * side).times { |i| @visited << false }
-    begin
-      @visited[0]! = true
-    rescue
-    end
+    @visited[0]! = true rescue unreachable
     send(recover val do [0] of USize end)
   end
 
   on expanded(cells : val Array(USize))
     cells.each do |cell|
       next unless @visited[cell]? == false
-      begin
-        @visited[cell]! = true
-      rescue
-      end
+      @visited[cell]! = true rescue unreachable
       @seen += 1
       @next_wave << cell
     end

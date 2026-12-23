@@ -108,6 +108,28 @@ describe "translation rules" do
         PONY
     end
 
+    it "maps a one-line `rescue` after an assignment that is a call to `try` around it all" do
+      rule <<-SPK, <<-PONY
+        class C
+          def f(xs : Array(Int32), c : C)
+            xs[1]! = 5 rescue unknown
+            c.size = xs.pop! rescue unknown
+            xs.pop! if xs.size > 1 rescue unknown
+          end
+        end
+        SPK
+        class C
+          new create() =>
+            None
+
+          fun f(xs: Array[I32], c: C) =>
+            try xs(1)? = 5 else unknown() end
+            try c.set_size(xs.pop()?) else unknown() end
+            try if xs.size > 1 then xs.pop()? end else unknown() end
+
+        PONY
+    end
+
     it "moves class methods into a primitive, and points their calls at it" do
       rule <<-SPK, <<-PONY
         class Stack(T : val)

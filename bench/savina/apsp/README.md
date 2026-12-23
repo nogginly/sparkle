@@ -11,6 +11,7 @@ flowchart LR
 
 - **Actors.** B × B `Block`s and a `Master`.
 - **Steps** are not synchronised by anyone: each block moves to step k + 1 as soon as it has row k and column k, and keeps pieces that arrive early for later steps.
+- **N** must be a multiple of the block size.
 - **Ends** when every block has finished all N steps and sent the sum of its distances.
 - **Prints** `sum of shortest paths: S`, which a plain sequential Floyd–Warshall confirms. Defaults: 128 nodes, blocks of 32 × 32, edge weights 1 to 100 from a fixed seed.
 

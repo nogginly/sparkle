@@ -699,24 +699,31 @@ module Sparkle
             parse_expr
           end
       stmts = tok.op?(",") ? multiple_assign(e) : [e] of Expr
-      while tok.kw?("rescue")
-        error("`rescue` cannot follow a multiple assignment: rescue each value first, or use `begin … rescue … end`") if stmts.size > 1
-        advance
-        stmts = [rescued(stmts[0], parse_ternary)] of Expr
-      end
-      while tok.kw?("if") || tok.kw?("unless")
+      while tok.kw?("rescue") || tok.kw?("if") || tok.kw?("unless")
         m = advance
+        if m.kw?("rescue")
+          error("`rescue` cannot follow a multiple assignment: rescue each value first, or use `begin … rescue … end`", m) if stmts.size > 1
+          stmts = [rescued(stmts[0], parse_ternary)] of Expr
+          next
+        end
         cond = parse_expr
         stmts = [If.new(stmts[0].line, stmts[0].col, cond, stmts, nil, m.text == "unless", false, true)] of Expr
       end
       stmts
     end
 
-    # `e rescue other`. In an assignment or a `return` it is the value that
-    # is rescued: `x = v rescue other` is `x = (v rescue other)`.
+    # `e rescue other`. In an assignment to a variable or a `return` it is
+    # the value that is rescued: `x = v rescue other` is
+    # `x = (v rescue other)`. `a[i]! = v` and `a.x = v` are calls, rescued
+    # whole.
     private def rescued(e : Expr, other : Expr) : Expr
       case e
-      when Assign, OpAssign then e.value = rescued(e.value, other)
+      when Assign, OpAssign
+        unless e.target.is_a?(Ident | IVarRef)
+          raise ParseError.new("this `rescue` covers the whole assignment, so its value would be dropped: put the value in parentheses, as in `a[i] = (v rescue 0)`", other.line, other.col) if other.is_a?(IntLit | FloatLit | StrLit | CharLit | BoolLit)
+          return Begin.new(e.line, e.col, [e] of Expr, [other] of Expr, nil)
+        end
+        e.value = rescued(e.value, other)
       when Return, Break, Next
         value = e.value || return Begin.new(e.line, e.col, [e] of Expr, [other] of Expr, nil)
         e.value = rescued(value, other)

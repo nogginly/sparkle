@@ -36,7 +36,7 @@ actor Fir
     return unless @seen % @every == 0
     total = 0.0
     @window.each_with_index do |x, j|
-      total += x * (@coefficients[j]? || 0.0)
+      total += x * (@coefficients[j]! rescue unreachable)
     end
     @output <~ filtered(index / @every, @branch, total)
   end
@@ -55,10 +55,7 @@ actor Combiner
 
   on filtered(index : USize, branch : USize, value : Float64)
     values = @pending[index]? || fresh(index)
-    begin
-      values[branch]! = value
-    rescue
-    end
+    values[branch]! = value rescue unreachable
     count = @filled.fetch(index, 0) + 1
     if count < @branches
       @filled[index] = count

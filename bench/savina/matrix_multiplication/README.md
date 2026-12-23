@@ -4,7 +4,7 @@ Multiplies two N × N integer matrices. A worker given a block of the result spl
 
 ```mermaid
 flowchart TD
-    M["Main"] -- "block(0, 0, N)" --> W["Worker"]
+    M["Main"] -- "block(0, 0, N, N)" --> W["Worker"]
     W -- "block(quarter)" --> W1["Worker"]
     W -- "block(quarter)" --> W2["Worker ×4"]
     W -- "split(3)" --> R["Master"]

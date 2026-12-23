@@ -38,7 +38,8 @@ actor Quadrant
 
   on customer(x : Float64, y : Float64)
     if @children.size > 0
-      @children[child_for(x, y)]?.try { |child| child <~ customer(x, y) }
+      child = @children[child_for(x, y)]! rescue unreachable
+      child <~ customer(x, y)
       return
     end
     nearest = @reach

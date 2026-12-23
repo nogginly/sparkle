@@ -33,6 +33,11 @@ module Sparkle
       program.items << ContractSupport.new(1, 1)
     end
 
+    # What an `expects` may ask an `iso` argument.
+    SIZES = %w[size empty?]
+
+    # The `iso` arguments of the method whose `expects` is being made.
+    @isolated = Set(String).new
     @args = Hash(String, String).new
     @olds = [] of {String, Old, Expr}
     @result_used = false
@@ -233,7 +238,9 @@ module Sparkle
     # One check per condition, each seeing `self` and the arguments read-only.
     private def conditions(m : Method, clauses : Array(Clause)) : Array(Expr)
       params = m.params.map(&.name).to_set
+      isolated = m.params.select { |param| param.type.as?(NamedType).try(&.cap) == "iso" }.map(&.name).to_set
       clauses.map do |clause|
+        @isolated = clause.kind == "expects" ? isolated : Set(String).new
         message = StrLit.new(clause.line, clause.col, ["#{place(clause)}: contract failed in #{Rules.without_holders(label(m))}: #{clause.kind} #{escape(clause.text)}"] of String | Expr)
         check(clause, view(clause.cond.clone, params, Set(String).new), message).as(Expr)
       end
@@ -449,6 +456,7 @@ module Sparkle
         e.body = e.body.map { |stmt| view(stmt, params, inner).as(Expr) }
         e
       else
+        return e if e.is_a?(Call) && sizes?(e, locals)
         block = e.is_a?(Call) ? e.block : nil
         if e.is_a?(Call)
           e.recv = viewed(e) if e.recv.nil? && !locals.includes?(e.name) && !params.includes?(e.name)
@@ -458,6 +466,13 @@ module Sparkle
         e.block = view(block, params, locals).as(Lambda) if block && e.is_a?(Call)
         e
       end
+    end
+
+    # Whether `e` asks the size of an `iso` argument, which an alias could
+    # not read: it asks the argument itself, which neither call changes.
+    private def sizes?(e : Call, locals : Set(String)) : Bool
+      recv = e.recv
+      recv.is_a?(Ident) && @isolated.includes?(recv.name) && !locals.includes?(recv.name) && SIZES.includes?(e.name) && e.args.empty?
     end
 
     private def viewed(at : Node) : Ident

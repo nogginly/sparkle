@@ -18,8 +18,9 @@ build:
 
 # Each spec file runs in its own process: the compiler linked into the
 # specs keeps what each build allocates, and one process for the whole
-# suite outgrows a 16 GB runner.
-test:
+# suite outgrows a 16 GB runner. Some specs run `bin/sparkle`, so it is
+# built first.
+test: build
 	@status=0; for f in spec/*_spec.cr; do echo "== $$f"; crystal spec $$f || status=1; done; exit $$status
 
 lint:

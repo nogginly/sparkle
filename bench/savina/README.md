@@ -57,6 +57,19 @@ Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes 
 | [uct](uct/README.md) | an unbalanced tree of actors with cross links | works | 1.42 s (1.92 s) | 2.13 s (1.28 s) |
 | [facility_location](facility_location/README.md) | a quadtree of actors that splits under load | works | 0.96 s (1.28 s) | 1.66 s (0.64 s) |
 
+**Eight of these changed after they were timed.** They now say `rescue unreachable` where an index cannot be out of range, instead of giving a default. CPU time on one thread before and after, best of five on one 4-core cloud machine, not the one the table was made on:
+
+| Benchmark | Before | After |
+|---|---|---|
+| sor | 0.76 s | 0.22 s |
+| apsp | 0.77 s | 0.27 s |
+| filter_bank | 0.80 s | 0.60 s |
+| precise_pi | 0.97 s | 0.85 s |
+| matrix_multiplication | 0.79 s | 0.70 s |
+| quicksort, astar, facility_location | 0.90 s, 0.47 s, 0.64 s | no change |
+
+`x[i]? || 0.0` makes a number that may be `nil`, which Pony allocates; `x[i]! rescue …` does not.
+
 **Batch 3 is the first where threads pay.** With real work in each message, trapezoid, quicksort, N-Queens and the filter bank halve their wall time on four threads at about the same CPU, and the sieve and matrix multiplication do better still (1.28 s to 0.31 s wall). Trapezoid in Sparkle and in hand-written Pony are level. The benchmarks that exchange many small messages in lockstep (radix sort, all-pairs shortest path, SOR, A*) still gain nothing.
 
 ### Threads, on an 18-core Apple M5 Pro

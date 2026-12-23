@@ -73,6 +73,28 @@ none
 
 `begin … rescue … end` is an expression: its value is the body's, or the `rescue` branch's if the body failed. On one line, `names[i]! rescue "none"` is the same, and `x = names[i]! rescue "none"` assigns either value.
 
+An assignment to an index or through a setter is a call, so `rescue` covers all of it, as in Crystal, and says what to do when nothing was stored:
+
+```crystal
+actor Main
+  def self.new(env : Env)
+    xs = [1, 2]
+    xs[0]! = 5 rescue unreachable
+    xs[9]! = 5 rescue env.out <~ print("no 9")
+    counts = {} of String => Int32
+    counts["x"] = ("x".i32! rescue 0)
+    env.out <~ print("#{xs} #{counts["x"]?}")
+  end
+end
+```
+
+```text
+no 9
+[5, 2] 0
+```
+
+The parentheses rescue the value alone. In a loop over numbers, prefer `xs[i]! rescue 0.0` to `xs[i]? || 0.0`: they give the same value, but the second first makes a number that may be `nil`, which was ten times slower when measured.
+
 ## `unreachable`
 
 `unreachable` says that control never gets here. Use it for a failure your own reasoning rules out:

@@ -232,11 +232,12 @@ describe Diagnostics do
 
     it "says where `unreachable` and a one-line `rescue` cannot go" do
       {
-        "@x : Int32 = unreachable"               => "`unreachable` belongs in a method's body",
-        "def f(n : Int32 = unreachable)\n  end"  => "`unreachable` belongs in a method's body",
-        "def f\n    expects unreachable\n  end"  => "a contract states what holds; `unreachable` belongs in a method's body",
-        "def f\n    a, b = 1, 2 rescue 3\n  end" => "`rescue` cannot follow a multiple assignment",
-        "def f : Int32\n    1 rescue 3\n  end"   => "nothing before this `rescue` can fail",
+        "@x : Int32 = unreachable"                                                      => "`unreachable` belongs in a method's body",
+        "def f(n : Int32 = unreachable)\n  end"                                         => "`unreachable` belongs in a method's body",
+        "def f\n    expects unreachable\n  end"                                         => "a contract states what holds; `unreachable` belongs in a method's body",
+        "def f\n    a, b = 1, 2 rescue 3\n  end"                                        => "`rescue` cannot follow a multiple assignment",
+        "def f : Int32\n    1 rescue 3\n  end"                                          => "nothing before this `rescue` can fail",
+        "def f(h : Hash(String, Int32), s : String)\n    h[s] = s.i32! rescue 0\n  end" => "main.spk:3:26: this `rescue` covers the whole assignment, so its value would be dropped: put the value in parentheses, as in `a[i] = (v rescue 0)`",
       }.each do |member, message|
         code, text = check_source("class A\n  #{member}\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
         code.should eq 1
