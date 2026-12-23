@@ -162,11 +162,11 @@ end
 An actor's constructor and a message handler cannot be partial. A failing call in one needs a `begin … rescue`. A plain method that calls a partial one without handling it fails with:
 
 ```text
-function signature is not marked as partial but the function body can raise an error
+this method can fail, so its name must end in `!`; or handle the failure with `rescue`, or, where a contract rules it out, with `rescue unreachable`
     an error can be raised here
 ```
 
-An actor constructor in the same position says `an actor constructor must handle any potential error`. The fix is to add `!` to the method's name, to handle the failure with `rescue`, or, when a contract rules it out, to write `rescue unreachable`.
+An actor's constructor cannot add `!`, so its error asks for the `rescue`.
 
 A message handler (`on`) cannot add `!`, so its error says how to handle the failure:
 

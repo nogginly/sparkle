@@ -24,6 +24,20 @@ describe Diagnostics do
       text.should contain "the block names 2 parameters, which take a tuple apart, and is given an `Int32`: name one parameter, or yield a tuple"
     end
 
+    it "says how to convert a number, once, and leaves out what only follows" do
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    n : USize = 8\n    range : USize = 80_u64 / n.to_u64\n    from = n.to_u64 * range\n    env.out <~ print(from.string)\n  end\nend\n")
+      code.should eq 1
+      text.should contain "`UInt64` and `USize` do not mix: convert the value, as in `n.to_usize`, which checks that it fits, or give both the same type"
+      text.should contain "`USize` and `UInt64` do not mix"
+      text.should_not contain "cannot infer type"
+    end
+
+    it "lists the ways out for a method that can fail" do
+      code, text = check_source("class A\n  def f(xs : Array(Int32)) : Int32\n    xs[0]!\n  end\nend\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+      code.should eq 1
+      text.should contain "this method can fail, so its name must end in `!`; or handle the failure with `rescue`, or, where a contract rules it out, with `rescue unreachable`"
+    end
+
     it "says what a break value must be, at the break or at a literal value" do
       keep = "primitive Keep\n  def upto(xs : Array(Int32)) : Array(Int32)\n    ys = Array(Int32).new\n    xs.each do |x|\n      yield x\n      ys << x\n    end\n    ys\n  end\nend\n\n"
       {"0" => "main.spk:15:13: could not infer literal type", "x" => "main.spk:15:7: right side must be a subtype of left side"}.each do |value, error|
@@ -45,6 +59,11 @@ describe Diagnostics do
     text = "main.spk:9:100004: can't find declaration of 'y3_x'\n    bag.each_item do |v|\n    " + " " * 100_000 + "^\n"
     out = Diagnostics.rewrite(text, origins: origins, sources: sources)
     out.should eq "main.spk:3:5: can't find declaration of 'x'\n    @items.each do |x|\n    ^\n    in the copy inlined at main.spk:9:11\n"
+  end
+
+  it "quotes the line of a local whose type is unknown" do
+    text = "Error:\nmain.spk:2:7: cannot infer type of x\n\n    W.new(x)\n          ^\n"
+    Diagnostics.rewrite(text).should eq text.sub("\n\n", "\n")
   end
 
   it "keeps a location and its excerpt, re-printing the message" do

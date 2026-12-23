@@ -18,7 +18,7 @@ module Sparkle
     # locations, excerpts and caret lines pass through untouched. A message
     # at a position in `notes` is followed by its note.
     def self.rewrite(output : String, names : Hash(String, String) = {} of String => String, origins : Hash({String, Int32, Int32}, Inliner::Origin) = {} of {String, Int32, Int32} => Inliner::Origin, sources : Hash(String, String) = {} of String => String, pony_dirs : Array(String) = [] of String, notes : Hash({String, Int32, Int32}, String) = {} of {String, Int32, Int32} => String) : String
-      lines = output.lines(chomp: true)
+      lines = tidy(output.lines(chomp: true))
       out = [] of String
       i = 0
       while i < lines.size
@@ -50,6 +50,42 @@ module Sparkle
       output.ends_with?('\n') ? text + "\n" : text
     end
 
+    UNTYPED = /: cannot infer type of (\w+)\z/
+
+    # ponyc's lines without the blank one it puts between some messages and
+    # the line they quote, and without the errors that only follow from
+    # another: a local of unknown type whose assignment has an error itself.
+    private def self.tidy(lines : Array(String)) : Array(String)
+      lines = lines.each_with_index.reject { |line, i| line.empty? && i > 0 && UNTYPED.matches?(lines[i - 1]) }.map(&.[0]).to_a
+      errors = lines.slice_before(&.starts_with?("Error:")).to_a
+      quoted = errors.compact_map { |error| error[2]? unless error[1]?.try { |line| UNTYPED.matches?(line) } }
+      errors.reject! do |error|
+        name = error[1]?.try { |line| UNTYPED.match(line) }.try(&.[1])
+        name && quoted.any?(/\A\s*#{name}\s*(?::[^=]*)?=(?!=)/)
+      end
+      errors.flatten
+    end
+
+    MISMATCH = /: (\w+) val\^? is not a subtype of (\w+) val\^?\z/
+
+    # For a number given where another number type is wanted: how to convert
+    # it. Said once for each pair of types.
+    private def self.number_note(lines : Array(String), i : Int32) : String?
+      from, to = mismatch(lines, i) || return
+      return if (0...i).any? { |k| LOCATION.matches?(lines[k]) && mismatch(lines, k) == {from, to} }
+      target = PonyType::TO_SPARKLE[to]? || to
+      method = Rules::CONVERSIONS.key_for?(to) || return
+      "`#{PonyType::TO_SPARKLE[from]? || from}` and `#{target}` do not mix: convert the value, as in `n.#{method}`, which checks that it fits, or give both the same type"
+    end
+
+    # The number types that the error at `lines[i]` says do not match.
+    private def self.mismatch(lines : Array(String), i : Int32) : {String, String}?
+      return unless i > 0 && lines[i - 1].starts_with?("Error:")
+      rest = lines[(i + 1)..].take_while { |line| !line.starts_with?("Error:") }
+      found = rest.compact_map { |line| MISMATCH.match(line) }.first? || return
+      {found[1], found[2]} if [found[1], found[2]].all? { |name| Smt::RANGES.has_key?(name) }
+    end
+
     # The notes that follow a message at `lines[i]`, matched as `m`, each
     # saying how to fix what it reports.
     private def self.notes(lines : Array(String), i : Int32, m : Regex::MatchData, excerpt : Bool, names : Hash(String, String), pony_dirs : Array(String)) : Array(String)
@@ -71,6 +107,7 @@ module Sparkle
         out << "#{indent}    the block names #{count} parameters, which take a tuple apart, and is given #{article} `#{given}`: name one parameter, or yield a tuple"
       end
       out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.to_usize.times`" if m[2].ends_with?("collections/range.pony")
+      number_note(lines, i).try { |note| out << "#{indent}    #{note}" }
       receiver_note(lines, i, m[5]).try { |note| out << "#{indent}    #{note}" }
       if (bare = UNCONSTRAINED.match(m[5])) && lines.first(i).none? { |line| UNCONSTRAINED.matches?(line) }
         out << "#{indent}    `#{bare[1]}` can be any type with any capability, so its values cannot be stored or returned: constrain it where the type declares it, as in `class Stack(#{bare[1]} : val)`"
@@ -225,6 +262,7 @@ module Sparkle
 
     # Messages ponyc gives in Pony's terms, as Sparkle says them.
     MESSAGES = {
+      "function signature is not marked as partial but the function body can raise an error"                   => "this method can fail, so its name must end in `!`; or handle the failure with `rescue`, or, where a contract rules it out, with `rescue unreachable`",
       "try expression never results in an error"                                                               => "nothing before this `rescue` can fail: only a call or index marked `!`, or `raise`, can",
       "call is not partial but the method is - a question mark is required after this call"                    => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!`, `a[i]! = v` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
       "cannot write to a field in a box function. If you are trying to change state in a function use fun ref" => "this writes a field, so the method must be declared `def ref`",
