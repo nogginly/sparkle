@@ -26,7 +26,7 @@ actor Sorter
       @parent <~ sorted(@side, Sequential.sort(data))
       return
     end
-    pivot = data[data.size / 2]? || return
+    pivot = data[data.size / 2]! rescue unreachable
     @middle = recover val do
       data.select { |x| x == pivot }
     end
@@ -66,15 +66,18 @@ primitive Sequential
   def insertion(a : Array(UInt64))
     i : USize = 1
     while i < a.size
+      maintains i >= 1
       begin
         x = a[i]!
         j = i
         while j > 0 && a[j - 1]! > x
+          maintains j <= i
           a[j]! = a[j - 1]!
           j -= 1
         end
         a[j]! = x
       rescue
+        unreachable
       end
       i += 1
     end
@@ -102,10 +105,7 @@ actor Main
     checksum : UInt64 = 0
     data.each_with_index do |x, i|
       checksum = checksum &* 31 &+ x
-      begin
-        ordered = false if i > 0 && data[i - 1]! > x
-      rescue
-      end
+      ordered = false if i > 0 && (data[i - 1]! rescue unreachable) > x
     end
     @env.out <~ print("sorted: #{data.size} in order: #{ordered} checksum: #{checksum}")
   end

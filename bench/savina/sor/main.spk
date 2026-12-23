@@ -10,6 +10,8 @@ actor Strip
   maintains @index < @strips && @strips <= 4_294_967_295
   maintains @rows >= 1 && @rows <= 4_294_967_295 && @width >= 1 && @width <= 4_294_967_295
 
+  maintains @grid.size == @rows * @width
+
   @index : USize
   @rows : USize
   @width : USize
@@ -26,6 +28,7 @@ actor Strip
   def self.new(index : USize, rows : USize, width : USize, strips : USize, phases : USize, omega : Float64, grid : iso Array(Float64), master : Master)
     expects index < strips && strips <= 4_294_967_295
     expects rows >= 1 && rows <= 4_294_967_295 && width >= 1 && width <= 4_294_967_295
+    expects grid.size == rows * width
     @index = index
     @rows = rows
     @width = width
@@ -39,6 +42,7 @@ actor Strip
   on start(all : val Array(Strip))
     @all = all
     exchange
+    advance
   end
 
   on from_above(phase : USize, row : val Array(Float64))
@@ -54,11 +58,13 @@ actor Strip
   def ref exchange
     if @index > 0
       top = row_copy(0)
-      @all[@index - 1]?.try { |up| up <~ from_below(@phase, top) }
+      up = @all[@index - 1]! rescue unreachable
+      up <~ from_below(@phase, top)
     end
     if @index + 1 < @strips
       bottom = row_copy(@rows - 1)
-      @all[@index + 1]?.try { |down| down <~ from_above(@phase, bottom) }
+      down = @all[@index + 1]! rescue unreachable
+      down <~ from_above(@phase, bottom)
     end
   end
 
@@ -67,12 +73,16 @@ actor Strip
     row = recover iso do
       [] of Float64
     end
-    @width.times { |c| row << (@grid[r * @width + c]? || 0.0) }
+    @width.times { |c| row << (@grid[r * @width + c]! rescue unreachable) }
     consume row
   end
 
+  # A neighbour's row can arrive before `start` does, so nothing moves until
+  # this strip knows the others.
   def ref advance
+    return if @all.empty?
     while @phase < @phases
+      maintains @grid.size == @rows * @width
       above = @index > 0 ? (@above[@phase]? || return) : nil
       below = @index + 1 < @strips ? (@below[@phase]? || return) : nil
       @above.delete(@phase)
@@ -91,19 +101,18 @@ actor Strip
     guarantees @phase == old(@phase)
     colour = @phase % 2
     @rows.times do |r|
+      maintains @grid.size == @rows * @width
       global = @index * @rows + r
       next if global == 0 || global == @strips * @rows - 1
       (1...(@width - 1)).each do |c|
+        maintains @grid.size == @rows * @width
         next unless (global + c) % 2 == colour
-        up = r > 0 ? (@grid[(r - 1) * @width + c]? || 0.0) : (above.try { |row| row[c]? } || 0.0)
-        down = r + 1 < @rows ? (@grid[(r + 1) * @width + c]? || 0.0) : (below.try { |row| row[c]? } || 0.0)
-        left = @grid[r * @width + c - 1]? || 0.0
-        right = @grid[r * @width + c + 1]? || 0.0
-        here = @grid[r * @width + c]? || 0.0
-        begin
-          @grid[r * @width + c]! = here + @omega * ((up + down + left + right) / 4.0 - here)
-        rescue
-        end
+        up = r > 0 ? (@grid[(r - 1) * @width + c]! rescue unreachable) : (above.try { |row| row[c]? } || 0.0)
+        down = r + 1 < @rows ? (@grid[(r + 1) * @width + c]! rescue unreachable) : (below.try { |row| row[c]? } || 0.0)
+        left = @grid[r * @width + c - 1]! rescue unreachable
+        right = @grid[r * @width + c + 1]! rescue unreachable
+        here = @grid[r * @width + c]! rescue unreachable
+        @grid[r * @width + c]! = here + @omega * ((up + down + left + right) / 4.0 - here) rescue unreachable
       end
     end
   end
@@ -120,10 +129,7 @@ actor Master
   end
 
   on result(index : USize, sum : Float64)
-    begin
-      @sums[index]! = sum
-    rescue
-    end
+    @sums[index]! = sum rescue unreachable
     @reported += 1
     @env.out <~ print("grid sum: #{@sums.sum}") if @reported == @sums.size
   end

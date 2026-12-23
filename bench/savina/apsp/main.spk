@@ -11,6 +11,8 @@ actor Block
   maintains @size >= 1 && @size <= 4_294_967_295 && @per_side <= 4_294_967_295
   maintains @bi <= 4_294_967_295 && @bj <= 4_294_967_295
 
+  maintains @d.size == @size * @size
+
   @bi : USize
   @bj : USize
   @size : USize
@@ -25,6 +27,7 @@ actor Block
 
   def self.new(bi : USize, bj : USize, size : USize, nodes : USize, d : iso Array(Int64), master : Master)
     expects size >= 1 && size <= 4_294_967_295 && bi <= 4_294_967_295 && bj <= 4_294_967_295
+    expects d.size == size * size
     @bi = bi
     @bj = bj
     @size = size
@@ -56,7 +59,7 @@ actor Block
       row = recover iso do
         [] of Int64
       end
-      @size.times { |j| row << (@d[local * @size + j]? || 0) }
+      @size.times { |j| row << (@d[local * @size + j]! rescue unreachable) }
       part : val Array(Int64) = consume row
       @per_side.times { |x| at(x, @bj) <~ row_part(@k, part) }
     end
@@ -64,7 +67,7 @@ actor Block
       col = recover iso do
         [] of Int64
       end
-      @size.times { |i| col << (@d[i * @size + local]? || 0) }
+      @size.times { |i| col << (@d[i * @size + local]! rescue unreachable) }
       part : val Array(Int64) = consume col
       @per_side.times { |y| at(@bi, y) <~ col_part(@k, part) }
     end
@@ -72,17 +75,20 @@ actor Block
 
   def ref advance
     while @k < @nodes
-      maintains @per_side <= 4_294_967_295
+      maintains @per_side <= 4_294_967_295 && @d.size == @size * @size
       row = @rows[@k]? || return
       col = @cols[@k]? || return
       @rows.delete(@k)
       @cols.delete(@k)
       @size.times do |i|
+        maintains @d.size == @size * @size
         @size.times do |j|
-          through = (col[i]? || 0) + (row[j]? || 0)
+          maintains @d.size == @size * @size
           begin
+            through = col[i]! + row[j]!
             @d[i * @size + j]! = through if through < @d[i * @size + j]!
           rescue
+            unreachable
           end
         end
       end
@@ -97,7 +103,7 @@ actor Block
 
   def at(x : USize, y : USize) : Block
     expects x <= 4_294_967_295 && y <= 4_294_967_295
-    @blocks[x * @per_side + y]? || self
+    @blocks[x * @per_side + y]! rescue unreachable
   end
 end
 
@@ -122,6 +128,10 @@ actor Main
   def self.new(env : Env)
     nodes = size(env, 1, 128)
     size = size(env, 2, 32)
+    if size == 0 || nodes % size != 0
+      env.out <~ print("the block size must divide the number of nodes")
+      return
+    end
     per_side = nodes / size
     weights = recover val do
       rand = Rand.new(3, 0)
@@ -140,7 +150,7 @@ actor Main
             part = [] of Int64
             size.times do |i|
               size.times do |j|
-                part << (weights[(bi * size + i) * nodes + bj * size + j]? || 0)
+                part << (weights[(bi * size + i) * nodes + bj * size + j]! rescue unreachable)
               end
             end
             part

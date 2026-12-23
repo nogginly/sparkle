@@ -32,21 +32,15 @@ primitive Fixed
     borrow : UInt64 = 0
     i = a.size
     while i > 0
-      maintains borrow <= 1, a.all? { |limb| limb < base }
+      maintains i <= a.size, borrow <= 1, a.all? { |limb| limb < base }
       i -= 1
-      x = a[i]? || 0
+      x = a[i]! rescue unreachable
       y = (b[i]? || 0) + borrow
       if x >= y
-        begin
-          a[i]! = x - y
-        rescue
-        end
+        a[i]! = x - y rescue unreachable
         borrow = 0
       else
-        begin
-          a[i]! = x + base - y
-        rescue
-        end
+        a[i]! = x + base - y rescue unreachable
         borrow = 1
       end
     end
@@ -58,14 +52,11 @@ primitive Fixed
     carry : UInt64 = 0
     i = a.size
     while i > 0
-      maintains carry <= 1, a.all? { |limb| limb < base }
+      maintains i <= a.size, carry <= 1, a.all? { |limb| limb < base }
       i -= 1
-      sum = (a[i]? || 0) + (b[i]? || 0) + carry
+      sum = (a[i]! rescue unreachable) + (b[i]? || 0) + carry
       carry = sum / base
-      begin
-        a[i]! = sum % base
-      rescue
-      end
+      a[i]! = sum % base rescue unreachable
     end
   end
 
@@ -76,11 +67,8 @@ primitive Fixed
     remainder : UInt64 = 0
     a.size.times do |i|
       maintains remainder < d, a.all? { |limb| limb < base }
-      current = remainder * base + (a[i]? || 0)
-      begin
-        a[i]! = current / d
-      rescue
-      end
+      current = remainder * base + (a[i]! rescue unreachable)
+      a[i]! = current / d rescue unreachable
       remainder = current % d
     end
   end

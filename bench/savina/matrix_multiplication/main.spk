@@ -3,7 +3,7 @@
 # at most T cells, then computes it and sends its sum to the master.
 
 actor Worker
-  maintains @n <= 4_294_967_295
+  maintains @n <= 4_294_967_295 && @a.size == @n * @n && @b.size == @n * @n
 
   @a : val Array(Int64)
   @b : val Array(Int64)
@@ -12,7 +12,7 @@ actor Worker
   @master : Master
 
   def self.new(a : val Array(Int64), b : val Array(Int64), n : USize, threshold : USize, master : Master)
-    expects n <= 4_294_967_295
+    expects n <= 4_294_967_295 && a.size == n * n && b.size == n * n
     @a = a
     @b = b
     @n = n
@@ -20,35 +20,39 @@ actor Worker
     @master = master
   end
 
-  on block(row : USize, col : USize, size : USize)
-    expects row <= @n && size <= @n - row
-    expects col <= @n && size <= @n - col
-    if size * size > @threshold && size > 1
-      half = size / 2
+  on block(row : USize, col : USize, rows : USize, cols : USize)
+    expects row <= @n && rows <= @n - row
+    expects col <= @n && cols <= @n - col
+    if rows * cols > @threshold && (rows > 1 || cols > 1)
+      top = rows / 2
+      left = cols / 2
       @master <~ split(3)
-      corners = [{0, 0}, {0, half}, {half, 0}, {half, half}] of {USize, USize}
-      corners.each do |at|
-        Worker.new(@a, @b, @n, @threshold, @master) <~ block(row + at[0], col + at[1], half)
-      end
+      quarter(row, col, top, left)
+      quarter(row, col + left, top, cols - left)
+      quarter(row + top, col, rows - top, left)
+      quarter(row + top, col + left, rows - top, cols - left)
       return
     end
     sum : Int64 = 0
-    size.times do |i|
-      size.times do |j|
+    rows.times do |i|
+      cols.times do |j|
         sum += cell(row + i, col + j)
       end
     end
     @master <~ result(sum)
   end
 
+  def quarter(row : USize, col : USize, rows : USize, cols : USize)
+    expects row <= @n && rows <= @n - row
+    expects col <= @n && cols <= @n - col
+    Worker.new(@a, @b, @n, @threshold, @master) <~ block(row, col, rows, cols)
+  end
+
   def cell(i : USize, j : USize) : Int64
     expects i < @n && j < @n
     total : Int64 = 0
     @n.times do |k|
-      begin
-        total += @a[i * @n + k]! * @b[k * @n + j]!
-      rescue
-      end
+      total += @a[i * @n + k]! * @b[k * @n + j]! rescue unreachable
     end
     total
   end
@@ -89,7 +93,7 @@ actor Main
       list
     end
     master = Master.new(env)
-    Worker.new(a, b, n, threshold, master) <~ block(0, 0, n)
+    Worker.new(a, b, n, threshold, master) <~ block(0, 0, n, n)
   end
 
   def size(env : Env, at : USize, fallback : USize) : USize
