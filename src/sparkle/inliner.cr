@@ -891,6 +891,7 @@ module Sparkle
         in Case             then Case.new(*at(e), copy(e.subject), e.whens.map { |branch| When.new(*at(branch), copy_all(branch.patterns), stmts(branch.body), branch.guard.try { |guard| copy(guard) }) }, e.else_.try { |blk| stmts(blk) }, e.exhaustive)
         in Begin            then Begin.new(*at(e), stmts(e.body), e.rescue_body.try { |blk| stmts(blk) }, e.ensure_body.try { |blk| stmts(blk) })
         in Raise            then Raise.new(*at(e))
+        in Unreachable      then Unreachable.new(*at(e), ty(e.type))
         in Yield            then yield_value(e)
         in Return           then raise ParseError.new("`return` inside an expression in a yielding method is not supported yet", e.line, e.col)
         in Sequence         then Sequence.new(*at(e), stmts(e.body), e.maintains, e.label)

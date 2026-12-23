@@ -10,7 +10,7 @@ module Sparkle
       "when", "in", "then", "begin", "rescue", "ensure", "raise", "return",
       "break", "next", "self", "nil", "true", "false", "consume", "recover",
       "use", "require", "alias", "include", "abstract", "is", "isnt", "of", "enum", "yield",
-      "expects", "guarantees", "maintains",
+      "expects", "guarantees", "maintains", "unreachable",
     }
 
     OPERATORS = [
@@ -43,6 +43,8 @@ module Sparkle
         if c == ' ' || c == '\t' || c == '\r'
           advance
           space = true
+        elsif c == '/' && peek(1) == '/' && (@tokens.empty? || @tokens.last.kind.newline?)
+          raise ParseError.new("comments start with `#`, as in Crystal: `# note`, not `// note`; change every line that starts with `//`", @line, @col)
         elsif c == '#'
           while @pos < @chars.size && @chars[@pos] != '\n'
             advance

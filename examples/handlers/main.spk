@@ -1,0 +1,71 @@
+class Reader
+  @log : String = ""
+
+  def ref number(s : String) : Int32
+    note("number")
+    s.i32!
+  rescue
+    -1
+  end
+
+  def ref strict!(s : String) : Int32
+    s.i32!
+  ensure
+    note("strict")
+  end
+
+  def ref total!(list : ref Array(String)) : Int32
+    sum = 0
+    list.each { |s| sum += s.i32! }
+    sum
+  ensure
+    note("total")
+  end
+
+  def ref either(first : Bool) : Int32
+    x : Int32 = begin
+      first ? 1 : 2
+    ensure
+      note("either")
+    end
+    x * 10
+  end
+
+  def ref note(s : String)
+    @log = "#{@log} #{s}"
+  end
+
+  def log : String
+    @log
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    r = Reader.new
+    env.out <~ print("#{r.number("7")} #{r.number("x")}")
+    good = r.strict!("8") rescue -2
+    bad = r.strict!("y") rescue -2
+    env.out <~ print("#{good} #{bad}")
+    all = r.total!(["1", "2"]) rescue -3
+    some = r.total!(["1", "z"]) rescue -3
+    env.out <~ print("#{all} #{some}")
+    env.out <~ print("#{r.either(true)} #{r.either(false)}")
+    size = if good > 5
+      1
+    elsif bad > 5
+      2
+    else
+      3
+    end
+    rate = case size
+           when 1 then 1.5
+           else        2
+           end
+    env.out <~ print("#{size + 1} #{rate + 1.0}#{r.log}")
+    r.strict!("z")
+    env.out <~ print("not reached")
+  rescue
+    env.out <~ print("rescued")
+  end
+end

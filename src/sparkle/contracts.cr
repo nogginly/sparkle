@@ -234,7 +234,7 @@ module Sparkle
     private def conditions(m : Method, clauses : Array(Clause)) : Array(Expr)
       params = m.params.map(&.name).to_set
       clauses.map do |clause|
-        message = StrLit.new(clause.line, clause.col, ["#{place(clause)}: contract failed in #{label(m)}: #{clause.kind} #{escape(clause.text)}"] of String | Expr)
+        message = StrLit.new(clause.line, clause.col, ["#{place(clause)}: contract failed in #{Rules.without_holders(label(m))}: #{clause.kind} #{escape(clause.text)}"] of String | Expr)
         check(clause, view(clause.cond.clone, params, Set(String).new), message).as(Expr)
       end
     end
@@ -298,7 +298,7 @@ module Sparkle
     private def checked_runs(body : Array(Expr), make : Proc(Array(Expr)), valued : Bool) : Array(Expr)
       out = make.call
       body.each_with_index do |stmt, i|
-        if i < body.size - 1 || stmt.is_a?(Next | Break | Return | Raise)
+        if i < body.size - 1 || stmt.is_a?(Next | Break | Return | Raise | Unreachable)
           out.concat(own_nexts([stmt], make))
         elsif valued && kept?(stmt)
           name = kept_name

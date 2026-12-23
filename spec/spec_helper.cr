@@ -12,6 +12,7 @@ RULE_HOME = Sparkle::Driver.find_ponyc(exe_path: File.join(ROOT, "bin", "sparkle
 # Pending when ponyc is not found.
 def rule(sparkle : String, pony : String, calls : Set({Int32, Int32}) = Set({Int32, Int32}).new) : Nil
   program = Sparkle::Parser.parse(sparkle)
+  Sparkle::ClassMethods.point(program, Sparkle::ClassMethods.split(program))
   primed = Sparkle::Rules.primed_params([program])
   predicates = Sparkle::Rules.enum_predicates([program])
   lowers_as(program, sparkle, pony, calls, primed, predicates)
@@ -21,6 +22,7 @@ end
 def lower(sparkle : String) : String
   home = RULE_HOME || pending!("ponyc not found")
   program = Sparkle::Parser.parse(sparkle)
+  Sparkle::ClassMethods.point(program, Sparkle::ClassMethods.split(program))
   primed = Sparkle::Rules.primed_params([program])
   predicates = Sparkle::Rules.enum_predicates([program])
   Sparkle::Ponyc.tree_text(home) { |packages| Sparkle::Lowerer.new(packages.root, Set({Int32, Int32}).new, primed, predicates).lower(program, "main.spk", sparkle) }
@@ -64,7 +66,7 @@ SUPPORT = <<-'PONY'
     fun keep(value: Any val) =>
       None
 
-    fun absurd[_SpkT](): _SpkT =>
+    fun absurd[_SpkT](): _SpkT^ =>
       _SpkContract.fail("unreachable code was reached")
       _SpkContract.absurd[_SpkT]()
 

@@ -1,0 +1,1371 @@
+(module:scope
+  (file:scope
+    (use x "spk_prelude" x)
+    (use x "spk_text" x)
+    (use x "collections" x)
+    (use
+      x
+      (ffidecl:scope
+        (id fprintf)
+        (typeargs (nominal x (id I32) x x x))
+        (params
+          (param
+            (id stream)
+            (nominal x (id Pointer) (typeargs (nominal x (id U8) x x x)) tag x)
+            x
+          )
+          (param
+            (id fmt)
+            (nominal x (id Pointer) (typeargs (nominal x (id U8) x x x)) tag x)
+            x
+          )
+          ...
+        )
+        x
+        x
+      )
+      x
+    )
+    (use
+      x
+      (ffidecl:scope
+        (id pony_os_stderr)
+        (typeargs
+          (nominal x (id Pointer) (typeargs (nominal x (id U8) x x x)) x x)
+        )
+        x
+        x
+        x
+      )
+      x
+    )
+    (use
+      x
+      (ffidecl:scope
+        (id exit)
+        (typeargs (nominal x (id None) x x x))
+        (params (param (id status) (nominal x (id I32) x x x) x))
+        x
+        x
+      )
+      x
+    )
+    (primitive:scope
+      (id _SpkContract)
+      x
+      x
+      x
+      (members
+        (fun:scope
+          x
+          (id fail)
+          x
+          (params (param (id message) (nominal x (id String) x x x) x))
+          x
+          x
+          x
+          (seq
+            (fficall
+              (id fprintf)
+              x
+              (positionalargs
+                (seq (fficall (id pony_os_stderr) x x x x))
+                (seq (call (. "%s
+" (id cstring)) x x x))
+                (seq (call (. (reference (id message)) (id cstring)) x x x))
+              )
+              x
+              x
+            )
+            (fficall
+              (id exit)
+              x
+              (positionalargs
+                (seq (call (reference (id I32)) (positionalargs (seq 1)) x x))
+              )
+              x
+              x
+            )
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id keep)
+          x
+          (params (param (id value) (nominal x (id Any) x val x) x))
+          x
+          x
+          x
+          (seq (reference (id None)))
+          x
+        )
+        (fun:scope
+          x
+          (id absurd)
+          (typeparams (typeparam (id _SpkT) x x))
+          x
+          (nominal x (id _SpkT) x x ^)
+          x
+          x
+          (seq
+            (call
+              (. (reference (id _SpkContract)) (id fail))
+              (positionalargs (seq "unreachable code was reached"))
+              x
+              x
+            )
+            (call
+              (qualify
+                (. (reference (id _SpkContract)) (id absurd))
+                (typeargs (nominal x (id _SpkT) x x x))
+              )
+              x
+              x
+              x
+            )
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id add)
+          (typeparams
+            (typeparam
+              (id _SpkT)
+              (nominal
+                x
+                (id Integer)
+                (typeargs (nominal x (id _SpkT) x x x))
+                val
+                x
+              )
+              x
+            )
+          )
+          (params
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id b) (nominal x (id _SpkT) x x x) x)
+            (param (id at) (nominal x (id String) x x x) x)
+          )
+          (nominal x (id _SpkT) x x x)
+          x
+          x
+          (seq
+            (=
+              (let (id c) x)
+              (call
+                (. (reference (id a)) (id addc))
+                (positionalargs (seq (reference (id b))))
+                x
+                x
+              )
+            )
+            (if:scope
+              (seq (. (reference (id c)) (id _2)))
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq (+ (reference (id at)) ": arithmetic overflow" x))
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (. (reference (id c)) (id _1))
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id sub)
+          (typeparams
+            (typeparam
+              (id _SpkT)
+              (nominal
+                x
+                (id Integer)
+                (typeargs (nominal x (id _SpkT) x x x))
+                val
+                x
+              )
+              x
+            )
+          )
+          (params
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id b) (nominal x (id _SpkT) x x x) x)
+            (param (id at) (nominal x (id String) x x x) x)
+          )
+          (nominal x (id _SpkT) x x x)
+          x
+          x
+          (seq
+            (=
+              (let (id c) x)
+              (call
+                (. (reference (id a)) (id subc))
+                (positionalargs (seq (reference (id b))))
+                x
+                x
+              )
+            )
+            (if:scope
+              (seq (. (reference (id c)) (id _2)))
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq (+ (reference (id at)) ": arithmetic overflow" x))
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (. (reference (id c)) (id _1))
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id mul)
+          (typeparams
+            (typeparam
+              (id _SpkT)
+              (nominal
+                x
+                (id Integer)
+                (typeargs (nominal x (id _SpkT) x x x))
+                val
+                x
+              )
+              x
+            )
+          )
+          (params
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id b) (nominal x (id _SpkT) x x x) x)
+            (param (id at) (nominal x (id String) x x x) x)
+          )
+          (nominal x (id _SpkT) x x x)
+          x
+          x
+          (seq
+            (=
+              (let (id c) x)
+              (call
+                (. (reference (id a)) (id mulc))
+                (positionalargs (seq (reference (id b))))
+                x
+                x
+              )
+            )
+            (if:scope
+              (seq (. (reference (id c)) (id _2)))
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq (+ (reference (id at)) ": arithmetic overflow" x))
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (. (reference (id c)) (id _1))
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id div)
+          (typeparams
+            (typeparam
+              (id _SpkT)
+              (nominal
+                x
+                (id Integer)
+                (typeargs (nominal x (id _SpkT) x x x))
+                val
+                x
+              )
+              x
+            )
+          )
+          (params
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id b) (nominal x (id _SpkT) x x x) x)
+            (param (id at) (nominal x (id String) x x x) x)
+          )
+          (nominal x (id _SpkT) x x x)
+          x
+          x
+          (seq
+            (if:scope
+              (seq
+                (==
+                  (reference (id b))
+                  (seq (- (reference (id b)) (reference (id b)) x))
+                  x
+                )
+              )
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq (+ (reference (id at)) ": division by zero" x))
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (=
+              (let (id c) x)
+              (call
+                (. (reference (id a)) (id divc))
+                (positionalargs (seq (reference (id b))))
+                x
+                x
+              )
+            )
+            (if:scope
+              (seq (. (reference (id c)) (id _2)))
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq (+ (reference (id at)) ": arithmetic overflow" x))
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (. (reference (id c)) (id _1))
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id rem)
+          (typeparams
+            (typeparam
+              (id _SpkT)
+              (nominal
+                x
+                (id Integer)
+                (typeargs (nominal x (id _SpkT) x x x))
+                val
+                x
+              )
+              x
+            )
+          )
+          (params
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id b) (nominal x (id _SpkT) x x x) x)
+            (param (id at) (nominal x (id String) x x x) x)
+          )
+          (nominal x (id _SpkT) x x x)
+          x
+          x
+          (seq
+            (if:scope
+              (seq
+                (==
+                  (reference (id b))
+                  (seq (- (reference (id b)) (reference (id b)) x))
+                  x
+                )
+              )
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq (+ (reference (id at)) ": division by zero" x))
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (=
+              (let (id c) x)
+              (call
+                (. (reference (id a)) (id remc))
+                (positionalargs (seq (reference (id b))))
+                x
+                x
+              )
+            )
+            (if:scope
+              (seq (. (reference (id c)) (id _2)))
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq (+ (reference (id at)) ": arithmetic overflow" x))
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (. (reference (id c)) (id _1))
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id neg)
+          (typeparams
+            (typeparam
+              (id _SpkT)
+              (nominal
+                x
+                (id Integer)
+                (typeargs (nominal x (id _SpkT) x x x))
+                val
+                x
+              )
+              x
+            )
+          )
+          (params
+            (param (id a) (nominal x (id _SpkT) x x x) x)
+            (param (id at) (nominal x (id String) x x x) x)
+          )
+          (nominal x (id _SpkT) x x x)
+          x
+          x
+          (seq
+            (=
+              (let (id c) x)
+              (call
+                (. (seq (- (reference (id a)) (reference (id a)) x)) (id subc))
+                (positionalargs (seq (reference (id a))))
+                x
+                x
+              )
+            )
+            (if:scope
+              (seq (. (reference (id c)) (id _2)))
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq (+ (reference (id at)) ": arithmetic overflow" x))
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (. (reference (id c)) (id _1))
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id convert)
+          (typeparams
+            (typeparam
+              (id _SpkS)
+              (&
+                (nominal
+                  x
+                  (id Integer)
+                  (typeargs (nominal x (id _SpkS) x x x))
+                  val
+                  x
+                )
+                (nominal x (id Number) x x x)
+              )
+              x
+            )
+            (typeparam
+              (id _SpkD)
+              (&
+                (nominal
+                  x
+                  (id Integer)
+                  (typeargs (nominal x (id _SpkD) x x x))
+                  val
+                  x
+                )
+                (nominal x (id Number) x x x)
+              )
+              x
+            )
+          )
+          (params
+            (param (id x) (nominal x (id _SpkS) x x x) x)
+            (param (id at) (nominal x (id String) x x x) x)
+          )
+          (nominal x (id _SpkD) x x x)
+          x
+          x
+          (seq
+            (=
+              (let (id r) x)
+              (call
+                (qualify
+                  (. (reference (id _SpkD)) (id from))
+                  (typeargs (nominal x (id _SpkS) x x x))
+                )
+                (positionalargs (seq (reference (id x))))
+                x
+                x
+              )
+            )
+            (if:scope
+              (seq
+                (or
+                  (seq
+                    (!=
+                      (call
+                        (qualify
+                          (. (reference (id _SpkS)) (id from))
+                          (typeargs (nominal x (id _SpkD) x x x))
+                        )
+                        (positionalargs (seq (reference (id r))))
+                        x
+                        x
+                      )
+                      (reference (id x))
+                      x
+                    )
+                  )
+                  (seq
+                    (!=
+                      (seq
+                        (<
+                          (reference (id x))
+                          (seq (- (reference (id x)) (reference (id x)) x))
+                          x
+                        )
+                      )
+                      (seq
+                        (<
+                          (reference (id r))
+                          (seq (- (reference (id r)) (reference (id r)) x))
+                          x
+                        )
+                      )
+                      x
+                    )
+                  )
+                  x
+                )
+              )
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq (+ (reference (id at)) ": arithmetic overflow" x))
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (reference (id r))
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id convert_float)
+          (typeparams
+            (typeparam
+              (id _SpkS)
+              (&
+                (nominal
+                  x
+                  (id FloatingPoint)
+                  (typeargs (nominal x (id _SpkS) x x x))
+                  val
+                  x
+                )
+                (nominal x (id Number) x x x)
+              )
+              x
+            )
+            (typeparam
+              (id _SpkD)
+              (&
+                (nominal
+                  x
+                  (id Integer)
+                  (typeargs (nominal x (id _SpkD) x x x))
+                  val
+                  x
+                )
+                (nominal x (id Number) x x x)
+              )
+              x
+            )
+          )
+          (params
+            (param (id x) (nominal x (id _SpkS) x x x) x)
+            (param (id at) (nominal x (id String) x x x) x)
+          )
+          (nominal x (id _SpkD) x x x)
+          x
+          x
+          (seq
+            (=
+              (let (id r) x)
+              (call
+                (qualify
+                  (. (reference (id _SpkD)) (id from))
+                  (typeargs (nominal x (id _SpkS) x x x))
+                )
+                (positionalargs (seq (reference (id x))))
+                x
+                x
+              )
+            )
+            (if:scope
+              (seq
+                (or
+                  (call (. (reference (id x)) (id nan)) x x x)
+                  (seq
+                    (!=
+                      (call
+                        (qualify
+                          (. (reference (id _SpkS)) (id from))
+                          (typeargs (nominal x (id _SpkD) x x x))
+                        )
+                        (positionalargs (seq (reference (id r))))
+                        x
+                        x
+                      )
+                      (call (. (reference (id x)) (id trunc)) x x x)
+                      x
+                    )
+                  )
+                  x
+                )
+              )
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq (+ (reference (id at)) ": arithmetic overflow" x))
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (reference (id r))
+          )
+          x
+        )
+      )
+      x
+      x
+    )
+    (class:scope
+      (id Pair)
+      x
+      x
+      x
+      (members
+        (fvar (id _a) (nominal x (id I32) x x x) x x)
+        (fvar (id _b) (nominal x (id I32) x x x) x x)
+        (new:scope
+          x
+          (id create)
+          x
+          (params
+            (param (id a) (nominal x (id I32) x x x) x)
+            (param (id b') (nominal x (id I32) x x x) x)
+          )
+          x
+          x
+          x
+          (seq
+            (= (reference (id _a)) (reference (id a)))
+            (= (reference (id _b)) (reference (id b')))
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id b)
+          x
+          x
+          (nominal x (id I32) x x x)
+          x
+          x
+          (seq (reference (id _b)))
+          x
+        )
+        (fun:scope
+          x
+          (id doubled)
+          x
+          x
+          (nominal x (id Pair) x x x)
+          x
+          x
+          (seq
+            (call
+              (. (reference (id SpkSelfPair)) (id twin))
+              (positionalargs
+                (seq
+                  (call
+                    (qualify
+                      (. (reference (id _SpkContract)) (id mul))
+                      (typeargs (nominal x (id I32) x val x))
+                    )
+                    (positionalargs
+                      (seq (reference (id _a)))
+                      (seq 2)
+                      (seq "main.spk:39:15")
+                    )
+                    x
+                    x
+                  )
+                )
+              )
+              x
+              x
+            )
+          )
+          x
+        )
+      )
+      x
+      x
+    )
+    (primitive:scope
+      (id SpkConstPair)
+      x
+      x
+      x
+      (members
+        (fun:scope
+          x
+          (id const_limit)
+          x
+          x
+          (nominal x (id I32) x x x)
+          x
+          x
+          (seq 10)
+          x
+        )
+      )
+      x
+      x
+    )
+    (primitive:scope
+      (id SpkSelfPair)
+      x
+      x
+      x
+      (members
+        (fun:scope
+          x
+          (id twin)
+          x
+          (params (param (id n) (nominal x (id I32) x x x) x))
+          (nominal x (id Pair) x x x)
+          x
+          x
+          (seq
+            (= (var (id spk_view) (nominal x (id SpkSelfPair) x box x)) this)
+            (=
+              (var (id spk_arg_n) (-> box (nominal x (id I32) x x x)))
+              (reference (id n))
+            )
+            (if:scope
+              (seq
+                (not
+                  (seq
+                    (<
+                      (reference (id spk_arg_n))
+                      (call
+                        (. (reference (id SpkConstPair)) (id const_limit))
+                        x
+                        x
+                        x
+                      )
+                      x
+                    )
+                  )
+                )
+              )
+              (seq:scope
+                (call
+                  (. (reference (id _SpkContract)) (id fail))
+                  (positionalargs
+                    (seq
+                      "main.spk:14:13: contract failed in Pair.twin: expects n < LIMIT"
+
+                    )
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (=
+              (var (id spk_result) x)
+              (call
+                (reference (id _spk_twin))
+                (positionalargs (seq (reference (id n))))
+                x
+                x
+              )
+            )
+            (consume x (reference (id spk_result)))
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id _spk_twin)
+          x
+          (params (param (id n) (nominal x (id I32) x x x) x))
+          (nominal x (id Pair) x x x)
+          x
+          x
+          (seq
+            (call
+              (. (reference (id Pair)) (id create))
+              (positionalargs
+                (seq (reference (id n)))
+                (seq (reference (id n)))
+              )
+              x
+              x
+            )
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id zero)
+          x
+          x
+          (nominal x (id Pair) x x x)
+          x
+          x
+          (seq (call (reference (id twin)) (positionalargs (seq 0)) x x))
+          x
+        )
+        (fun:scope
+          x
+          (id sum)
+          x
+          (params (param (id p) (nominal x (id Pair) x x x) x))
+          (nominal x (id I32) x x x)
+          x
+          x
+          (seq
+            (call
+              (qualify
+                (. (reference (id _SpkContract)) (id add))
+                (typeargs (nominal x (id I32) x val x))
+              )
+              (positionalargs
+                (seq (call (. (reference (id p)) (id b)) x x x))
+                (seq (call (. (reference (id p)) (id b)) x x x))
+                (seq "main.spk:23:5")
+              )
+              x
+              x
+            )
+          )
+          x
+        )
+      )
+      x
+      x
+    )
+    (class:scope
+      (id Stack)
+      (typeparams (typeparam (id T) (nominal x (id Any) x val x) x))
+      x
+      x
+      (members
+        (fvar
+          (id _items)
+          (nominal x (id Array) (typeargs (nominal x (id T) x x x)) x x)
+          (call
+            (.
+              (qualify
+                (reference (id Array))
+                (typeargs (nominal x (id T) x x x))
+              )
+              (id create)
+            )
+            x
+            x
+            x
+          )
+          x
+        )
+        (new:scope x (id create) x x x x x (seq (reference (id None))) x)
+        (fun:scope
+          ref
+          (id push)
+          x
+          (params (param (id x) (nominal x (id T) x x x) x))
+          x
+          x
+          x
+          (seq
+            (call
+              (. (reference (id _items)) (id push))
+              (positionalargs (seq (reference (id x))))
+              x
+              x
+            )
+          )
+          x
+        )
+        (fun:scope
+          x
+          (id size)
+          x
+          x
+          (nominal x (id USize) x x x)
+          x
+          x
+          (seq (call (. (reference (id _items)) (id size)) x x x))
+          x
+        )
+      )
+      x
+      x
+    )
+    (primitive:scope
+      (id SpkSelfStack)
+      (typeparams (typeparam (id T) (nominal x (id Any) x val x) x))
+      x
+      x
+      (members
+        (fun:scope
+          x
+          (id single)
+          x
+          (params (param (id x) (nominal x (id T) x x x) x))
+          (nominal x (id Stack) (typeargs (nominal x (id T) x x x)) x x)
+          x
+          x
+          (seq
+            (=
+              (var (id s) x)
+              (call
+                (.
+                  (qualify
+                    (reference (id Stack))
+                    (typeargs (nominal x (id T) x x x))
+                  )
+                  (id create)
+                )
+                x
+                x
+                x
+              )
+            )
+            (call
+              (. (reference (id s)) (id push))
+              (positionalargs (seq (reference (id x))))
+              x
+              x
+            )
+            (reference (id s))
+          )
+          x
+        )
+      )
+      x
+      x
+    )
+    (primitive:scope
+      (id Price)
+      x
+      x
+      x
+      (members
+        (fun:scope x (id cost) x x (nominal x (id I32) x x x) x x (seq 3) x)
+      )
+      x
+      x
+    )
+    (actor:scope
+      (id Main)
+      x
+      x
+      x
+      (members
+        (new:scope
+          x
+          (id create)
+          x
+          (params (param (id env) (nominal x (id Env) x x x) x))
+          x
+          x
+          x
+          (seq
+            (for
+              (let (id i) x)
+              (seq
+                (call
+                  (.
+                    (qualify
+                      (reference (id Range))
+                      (typeargs (nominal x (id USize) x x x))
+                    )
+                    (id till)
+                  )
+                  (positionalargs
+                    (seq 0)
+                    (seq
+                      (call
+                        (qualify
+                          (. (reference (id _SpkContract)) (id convert))
+                          (typeargs
+                            (nominal x (id I32) x x x)
+                            (nominal x (id USize) x x x)
+                          )
+                        )
+                        (positionalargs (seq 8) (seq "main.spk:69:5"))
+                        x
+                        x
+                      )
+                    )
+                  )
+                  x
+                  x
+                )
+              )
+              (seq
+                (call
+                  (. (reference (id SpkSelfMain)) (id report))
+                  (positionalargs
+                    (seq (reference (id env)))
+                    (seq
+                      (+
+                        "line "
+                        (call (. (reference (id i)) (id string)) x x x)
+                        x
+                      )
+                    )
+                  )
+                  x
+                  x
+                )
+              )
+              x
+            )
+            (=
+              (var (id p) x)
+              (call
+                (. (reference (id SpkSelfPair)) (id twin))
+                (positionalargs (seq 4))
+                x
+                x
+              )
+            )
+            (call
+              (. (reference (id SpkSelfMain)) (id report))
+              (positionalargs
+                (seq (reference (id env)))
+                (seq
+                  (seq
+                    (=
+                      (let (id spk_s71_25) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (call
+                            (. (reference (id SpkSelfPair)) (id sum))
+                            (positionalargs (seq (reference (id p))))
+                            x
+                            x
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s71_40) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (call
+                            (.
+                              (call
+                                (. (reference (id SpkSelfPair)) (id zero))
+                                x
+                                x
+                                x
+                              )
+                              (id b)
+                            )
+                            x
+                            x
+                            x
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s71_55) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (call
+                            (.
+                              (call (. (reference (id p)) (id doubled)) x x x)
+                              (id b)
+                            )
+                            x
+                            x
+                            x
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s71_70) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (call
+                            (.
+                              (call
+                                (.
+                                  (qualify
+                                    (reference (id SpkSelfStack))
+                                    (typeargs (nominal x (id I32) x x x))
+                                  )
+                                  (id single)
+                                )
+                                (positionalargs (seq 7))
+                                x
+                                x
+                              )
+                              (id size)
+                            )
+                            x
+                            x
+                            x
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s71_101) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (call
+                            (. (reference (id SpkSelfFmt)) (id line))
+                            (positionalargs (seq "x"))
+                            x
+                            x
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (=
+                      (let (id spk_s71_118) (nominal x (id String) x val x))
+                      (call
+                        (.
+                          (call
+                            (. (reference (id SpkSelfString)) (id dashes))
+                            (positionalargs (seq 3))
+                            x
+                            x
+                          )
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                    )
+                    (+
+                      (+
+                        (+
+                          (+
+                            (+
+                              (+
+                                (+
+                                  (+
+                                    (+
+                                      (+
+                                        (+
+                                          (+
+                                            (reference (id spk_s71_25))
+                                            " "
+                                            x
+                                          )
+                                          (reference (id spk_s71_40))
+                                          x
+                                        )
+                                        " "
+                                        x
+                                      )
+                                      (reference (id spk_s71_55))
+                                      x
+                                    )
+                                    " "
+                                    x
+                                  )
+                                  (reference (id spk_s71_70))
+                                  x
+                                )
+                                " "
+                                x
+                              )
+                              (reference (id spk_s71_101))
+                              x
+                            )
+                            " "
+                            x
+                          )
+                          (reference (id spk_s71_118))
+                          x
+                        )
+                        " "
+                        x
+                      )
+                      (call
+                        (.
+                          (call (. (reference (id Price)) (id cost)) x x x)
+                          (id string)
+                        )
+                        x
+                        x
+                        x
+                      )
+                      x
+                    )
+                  )
+                )
+              )
+              x
+              x
+            )
+            (seq:scope
+              (= (var (id y1_self) x) (reference (id SpkSelfPair)))
+              (= (var (id y1_n) (nominal x (id USize) x x x)) 3)
+              (= (var (id y1_i) (nominal x (id USize) x x x)) 0)
+              (while:scope
+                (seq (< (reference (id y1_i)) (reference (id y1_n)) x))
+                (seq:scope
+                  (= (var (id y2_i) x) (reference (id y1_i)))
+                  (call
+                    (. (reference (id SpkSelfMain)) (id report))
+                    (positionalargs
+                      (seq (reference (id env)))
+                      (seq
+                        (+
+                          "i"
+                          (call (. (reference (id y2_i)) (id string)) x x x)
+                          x
+                        )
+                      )
+                    )
+                    x
+                    x
+                  )
+                  (=
+                    (reference (id y1_i))
+                    (call
+                      (qualify
+                        (. (reference (id _SpkContract)) (id add))
+                        (typeargs (nominal x (id USize) x val x))
+                      )
+                      (positionalargs
+                        (seq (reference (id y1_i)))
+                        (seq 1)
+                        (seq "main.spk:72:100009")
+                      )
+                      x
+                      x
+                    )
+                  )
+                )
+                x
+              )
+            )
+          )
+          x
+        )
+      )
+      x
+      x
+    )
+    (primitive:scope
+      (id SpkSelfMain)
+      x
+      x
+      x
+      (members
+        (fun:scope
+          x
+          (id report)
+          x
+          (params
+            (param (id env) (nominal x (id Env) x x x) x)
+            (param (id s) (nominal x (id String) x x x) x)
+          )
+          x
+          x
+          x
+          (seq
+            (call
+              (. (. (reference (id env)) (id out)) (id print))
+              (positionalargs (seq (reference (id s))))
+              x
+              x
+            )
+          )
+          x
+        )
+      )
+      x
+      x
+    )
+  )
+)

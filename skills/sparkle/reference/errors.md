@@ -71,7 +71,52 @@ grace
 none
 ```
 
-`begin … rescue … end` is an expression: its value is the body's, or the `rescue` branch's if the body failed.
+`begin … rescue … end` is an expression: its value is the body's, or the `rescue` branch's if the body failed. On one line, `names[i]! rescue "none"` is the same, and `x = names[i]! rescue "none"` assigns either value.
+
+## `unreachable`
+
+`unreachable` says that control never gets here. Use it for a failure your own reasoning rules out:
+
+```crystal
+class Stack
+  @items : Array(Int32) = [] of Int32
+
+  def ref push(x : Int32)
+    @items.push(x)
+  end
+
+  def ref pop : Int32
+    expects @items.size > 0
+    @items.pop! rescue unreachable
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    stack = Stack.new
+    stack.push(5)
+    env.out <~ print("#{stack.pop}")
+  end
+end
+```
+
+```text
+5
+```
+
+`pop` needs no `!`, so its callers need no `rescue`.
+
+- If it is reached, the program stops with `main.spk:10:24: unreachable code was reached`. No `rescue` catches that.
+- It fits any type, and goes wherever an expression does: `else unreachable` in a `case`, `x || unreachable`, `unreachable if n > 9`.
+- `sparkle prove` checks that it cannot be reached.
+- Not for failures the world can cause, such as a missing file: handle those.
+- Not in a block passed as a value whose result is used: call a method that has it.
+
+| The failure is | Use |
+|---|---|
+| possible in a correct program | `!`, `rescue` or `T?` |
+| the caller's mistake | `expects` |
+| impossible, or this code is wrong | `unreachable` |
 
 ## `ensure`
 
@@ -88,18 +133,40 @@ body
 ensure
 ```
 
-`ensure` runs after the body whether or not it failed, and after `rescue`. All three parts may be present, in the order `begin`, `rescue`, `ensure`.
+`ensure` runs after the body whether or not it failed, and after `rescue`. With no `rescue`, a failure goes on to the caller once `ensure` has run, so the method's name ends in `!`. All three parts may be present, in the order `begin`, `rescue`, `ensure`.
+
+A method needs no `begin` when they cover its whole body:
+
+```crystal
+primitive Read
+  def number(s : String) : Int32
+    s.i32!
+  rescue
+    0
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    env.out <~ print("#{Read.number("7")} #{Read.number("x")}")
+  end
+end
+```
+
+```text
+7 0
+```
 
 ## Where the compiler insists
 
 An actor's constructor and a message handler cannot be partial. A failing call in one needs a `begin … rescue`. A plain method that calls a partial one without handling it fails with:
 
 ```text
-function signature is not marked as partial but the function body can raise an error
+this method can fail, so its name must end in `!`; or handle the failure with `rescue`, or, where a contract rules it out, with `rescue unreachable`
     an error can be raised here
 ```
 
-An actor constructor in the same position says `an actor constructor must handle any potential error`. The fix is to add `!` to the method's name, or to wrap the call in `begin … rescue`.
+An actor's constructor cannot add `!`, so its error asks for the `rescue`.
 
 A message handler (`on`) cannot add `!`, so its error says how to handle the failure:
 

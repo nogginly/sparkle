@@ -9,7 +9,7 @@ Syntax highlighting for `.spk` files. Crystal's grammar draws the shared syntax;
 | `<~` and the handler after it | posting a message |
 | `iso`, `trn`, `ref`, `val`, `box`, `tag` | after `def`, before a type, after a type parameter's `:`, after `recover`, and as `iso^` |
 | `this->` | a viewpoint |
-| `consume`, `recover`, `expects`, `guarantees`, `maintains`, `old(…)` | anywhere outside comments and strings |
+| `consume`, `recover`, `expects`, `guarantees`, `maintains`, `unreachable`, `old(…)` | anywhere outside comments and strings |
 
 A capability used as a name, as `tag = 1`, stays a name.
 

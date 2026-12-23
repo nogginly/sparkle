@@ -978,8 +978,8 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:17:11: expects size > 0 of Box.new: counterexample, when n = 0",
       "p.spk:18:5: expects n > 0 of Box.take: proved",
-      "p.spk:18:5: not covered: expects n <= @size of Box.take: it uses something the prover cannot model",
-      "1 proved, 0 proved assuming, 2 unproved (1 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+      "p.spk:18:5: expects n <= @size of Box.take: proved",
+      "2 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -1246,7 +1246,32 @@ describe "sparkle prove" do
       "p.spk:7:5: overflow: counterexample, when @sum = 18446744073709551615, x = 1",
       "unbounded counters (1): each overflows only after its type's largest number of steps",
       "  p.spk:6:5: @count += 1",
-      "0 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+      "0 proved, 0 proved assuming, 2 unproved (1 counterexample, 1 unbounded counter, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "knows that Array(T).new is empty" do
+    _, lines = prove(<<-SPK)
+      class Bag
+        maintains @items.size == @count
+        @items : Array(Int32) = Array(Int32).new
+        @count : USize = 0
+      end
+
+      class C
+        def m
+          xs = Array(Int32).new(8)
+          xs.push(1)
+          xs.pop! rescue unreachable
+          xs.pop! rescue unreachable
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @items.size == @count after Bag.new: proved",
+      "p.spk:11:20: unreachable: proved",
+      "p.spk:12:20: unreachable: counterexample",
+      "2 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -1516,5 +1541,250 @@ describe "sparkle prove" do
     lines.should contain "p.spk:3:16: guarantees result.all? { |d| d < 10 }: proved"
     lines.should contain "p.spk:13:16: guarantees result.all? { |d| d < 10 }: counterexample, when n = 10"
     lines.should contain "p.spk:21:5: overflow: proved"
+  end
+
+  it "proves `unreachable` where no path leads, and says when a call's failure is unknown" do
+    _, lines = prove(<<-SPK)
+      class Stack
+        @items : Array(I32) = [] of I32
+
+        def ref pop : I32
+          expects @items.size > 0
+          @items.pop! rescue unreachable
+        end
+
+        def ref wrong(n : I32) : I32
+          expects n > 0
+          @items.pop! rescue unreachable
+        end
+
+        def other(s : String) : I32
+          s.i32! rescue unreachable
+        end
+
+        def parity(n : U32) : String
+          case n % 2
+          when 0 then "even"
+          when 1 then "odd"
+          else unreachable
+          end
+        end
+      end
+      SPK
+    lines.should contain "p.spk:6:24: unreachable: proved"
+    lines.count(&.starts_with?("p.spk:11:24: unreachable: counterexample")).should eq 1
+    lines.should contain "p.spk:15:19: not covered: unreachable: the prover does not know when `i32!` fails"
+    lines.should contain "p.spk:22:10: unreachable: proved"
+  end
+
+  it "follows the state of an object the method made" do
+    _, lines = prove(<<-SPK)
+      class Stack
+        maintains @items.size <= 100
+        @items : Array(Int32) = [] of Int32
+
+        def ref push(x : Int32)
+          expects size < 100
+          @items.push(x)
+        end
+
+        def ref pop : Int32
+          expects @items.size > 0
+          @items.pop! rescue unreachable
+        end
+
+        def ref wipe(keep : Bool)
+          return if keep
+          @items.clear
+        end
+
+        def size : USize
+          @items.size
+        end
+      end
+
+      class User
+        def m(b : Bool)
+          s = Stack.new
+          s.push(1)
+          s.pop
+          s.pop
+        end
+
+        def branch(b : Bool)
+          s = Stack.new
+          s.push(1) if b
+          s.pop if b
+        end
+
+        def early(b : Bool)
+          s = Stack.new
+          s.push(1)
+          s.wipe(b)
+          s.pop if b
+          s.pop
+        end
+
+        def aliased
+          s = Stack.new
+          t = s
+          t.push(1)
+          s.pop
+          t.pop
+        end
+      end
+      SPK
+    calls = lines.select(&.includes?(" of Stack."))
+    verdicts = calls.to_h { |line| {line.split(':')[1].to_i, line} }
+    verdicts[29].should contain ": proved"
+    verdicts[30].should contain "counterexample"
+    verdicts[36].should contain ": proved"
+    verdicts[43].should contain ": proved"
+    verdicts[44].should contain "counterexample"
+    verdicts[51].should contain ": proved"
+    verdicts[52].should contain "counterexample"
+  end
+
+  it "stops following an object that something else may keep" do
+    _, lines = prove(<<-SPK)
+      class Stack
+        maintains @items.size <= 100
+        @items : Array(Int32) = [] of Int32
+
+        def ref push(x : Int32)
+          expects size < 100
+          @items.push(x)
+        end
+
+        def ref pop : Int32
+          expects @items.size > 0
+          @items.pop! rescue unreachable
+        end
+
+        def ref wipe(keep : Bool)
+          return if keep
+          @items.clear
+        end
+
+        def size : USize
+          @items.size
+        end
+      end
+
+      class User
+        @kept : Stack = Stack.new
+
+        def ref store
+          s = Stack.new
+          s.push(1)
+          @kept = s
+          again
+          s.pop
+        end
+
+        def ref again
+          @kept.wipe(false)
+        end
+
+        def list
+          s = Stack.new
+          s.push(1)
+          all = [s]
+          s.pop
+        end
+
+        def either(b : Bool)
+          s = Stack.new
+          t = Stack.new
+          u = b ? s : t
+          u.push(1)
+          s.pop
+        end
+
+        def given(s : ref Stack)
+          s.pop
+        end
+      end
+      SPK
+    calls = lines.select(&.includes?(" of Stack."))
+    verdicts = calls.to_h { |line| {line.split(':')[1].to_i, line} }
+    verdicts[33].should contain "it lost track of `s` on line 31"
+    verdicts[44].should contain "it lost track of `s` on line 43"
+    verdicts[52].should contain "not covered"
+    verdicts[56].should contain "does not know here"
+  end
+
+  it "follows an object through a primitive and a loop" do
+    _, lines = prove(<<-SPK)
+      class Stack
+        maintains @items.size <= 100
+        @items : Array(Int32) = [] of Int32
+
+        def ref push(x : Int32)
+          expects size < 100
+          @items.push(x)
+        end
+
+        def ref pop : Int32
+          expects @items.size > 0
+          @items.pop! rescue unreachable
+        end
+
+        def ref wipe(keep : Bool)
+          return if keep
+          @items.clear
+        end
+
+        def size : USize
+          @items.size
+        end
+      end
+
+      primitive Help
+        def made : ref Stack
+          Stack.new
+        end
+
+        def add(s : ref Stack)
+          s.push(2)
+        end
+      end
+
+      class User
+        def helped
+          s = Help.made
+          Help.add(s)
+          s.pop
+        end
+
+        def counted
+          s = Stack.new
+          i : USize = 0
+          while i < 3
+            maintains i <= 3, s.size == i
+            s.push(1)
+            i += 1
+          end
+          s.pop
+        end
+
+        def uncounted(n : USize)
+          s = Stack.new
+          s.push(1)
+          i : USize = 0
+          while i < n
+            s.wipe(false)
+            i += 1
+          end
+          s.pop
+        end
+      end
+      SPK
+    calls = lines.select(&.includes?(" of Stack."))
+    verdicts = calls.to_h { |line| {line.split(':')[1].to_i, line} }
+    verdicts[39].should contain ": proved"
+    verdicts[47].should contain ": proved"
+    verdicts[50].should contain ": proved"
+    verdicts[61].should contain "counterexample"
   end
 end

@@ -222,7 +222,7 @@
           (id absurd)
           (typeparams (typeparam (id _SpkT) x x))
           x
-          (nominal x (id _SpkT) x x x)
+          (nominal x (id _SpkT) x x ^)
           x
           x
           (seq

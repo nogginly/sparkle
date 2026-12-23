@@ -20,7 +20,8 @@ medium
 - `unless c … else … end` is `if` with the test reversed.
 - `stmt if c` and `stmt unless c` guard one statement.
 - `c ? a : b` is the short form of `if c then a else b end`.
-- `if` is an expression: its value is the value of the branch taken.
+- `if` is an expression: its value is the value of the branch taken. When every branch ends in a plain number, the local is an `Int32`, or a `Float64` if one has a decimal point, as with `x = 1`.
+- There is no `for`: write `xs.each do |x| … end`, or `(0...n).each do |i| … end`.
 
 ```crystal
 n = 7

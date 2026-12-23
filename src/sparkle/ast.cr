@@ -87,10 +87,12 @@ module Sparkle
   node Raise, Expr
   # `yield a, b` in a yielding method; see `Inliner`.
   node Yield, Expr, args : Array(Expr)
+  # `unreachable`, which stops the program if it is reached. The `Inliner`
+  # makes one with a `type`, the type of the value it stands for.
+  node Unreachable, Expr, type : TypeNode? = nil
   # Made by the `Inliner`, never parsed: statements whose last is the value;
-  # statements run once, in which `next` ends the run, or, with a `value`
-  # type, `break v` ends it with the value `v`; and a value of type `type`
-  # that is never reached, which exits if it is.
+  # and statements run once, in which `next` ends the run, or, with a
+  # `value` type, `break v` ends it with the value `v`.
   # A `Sequence` with `maintains` is one run of a block that has them;
   # `label` says which `yield` it stands for, when there are several.
   node Sequence, Expr, body : Array(Expr), maintains : Array(Clause) = [] of Clause, label : String = ""
@@ -99,7 +101,6 @@ module Sparkle
   # makes of `clauses`, which run in its place.
   node Checkpoint, Expr, clauses : Array(Clause), checks : Array(Expr) = [] of Expr
   node RunOnce, Expr, body : Array(Expr), value : TypeNode? = nil
-  node Unreachable, Expr, type : TypeNode
   node Return, Expr, value : Expr?
   node Break, Expr, value : Expr? = nil
   # `leaves` marks the `next` that ends a block's run for its `break`.

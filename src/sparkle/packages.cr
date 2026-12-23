@@ -1,4 +1,5 @@
 require "./parser"
+require "./class_methods"
 require "./contracts"
 
 module Sparkle
@@ -31,6 +32,7 @@ module Sparkle
 
     @state = {} of String => Symbol
     @names = Set(String).new
+    @class_methods = {} of String => ClassMethods::Table
     @prelude : String? = nil
     @in_prelude = false
 
@@ -78,7 +80,7 @@ module Sparkle
       @state[dir] = :loading
       indexes = [] of Int32
       requires = {} of String => String
-      checked = false
+      own = ClassMethods::Table.new
       files.each do |file|
         index = parse(file)
         indexes << index
@@ -97,8 +99,15 @@ module Sparkle
           when nil      then visit(target, PackageSet.spk_files(target), chain + [dir])
           end
         end
+        own.merge!(at(index) { ClassMethods.split(program) }) { |_, left, right| left | right }
         mark_reopenings(program, index, pony)
-        checked = Contracts.apply(program, PackageSet.shown(file), all: @contracts, drops: @drops) || checked if @lower_contracts
+      end
+      @class_methods[dir] = own
+      visible = (requires.values + [@prelude].compact).reduce(own) { |all, each| (@class_methods[each]? || ClassMethods::Table.new).merge(all) }
+      checked = false
+      indexes.zip(files) do |index, file|
+        at(index) { ClassMethods.point(@programs[index], visible) }
+        checked = Contracts.apply(@programs[index], PackageSet.shown(file), all: @contracts, drops: @drops) || checked if @lower_contracts
       end
       Contracts.support(@programs[indexes.first]) if checked && !indexes.empty?
       implicit = (prelude = @prelude) && !@in_prelude ? [prelude] : [] of String
@@ -157,6 +166,13 @@ module Sparkle
         return PackageSet.package_dir(File.join(dir, path)) || fail(index, item, "no Sparkle package at \"#{path}\": a directory of .spk files")
       end
       @library.try { |library| PackageSet.package_dir(File.join(library, path)) }
+    end
+
+    # Runs the block, whose errors are in the file `index`.
+    private def at(index : Int32, &)
+      yield
+    rescue e : ParseError
+      raise Failure.new(@files[index], @sources[index], e)
     end
 
     private def fail(index : Int32, at : Node, message : String) : NoReturn

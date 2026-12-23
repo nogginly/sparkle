@@ -1,0 +1,78 @@
+require "./text"
+
+class Pair
+  LIMIT = 10
+  @a : Int32
+  @b : Int32
+
+  def self.new(a : Int32, b : Int32)
+    @a = a
+    @b = b
+  end
+
+  def self.twin(n : Int32) : Pair
+    expects n < LIMIT
+    new(n, n)
+  end
+
+  def self.zero : Pair
+    twin(0)
+  end
+
+  def self.sum(p : Pair) : Int32
+    p.b + p.b
+  end
+
+  def self.each_to(n : USize, &block : USize -> None)
+    i : USize = 0
+    while i < n
+      yield i
+      i += 1
+    end
+  end
+
+  def b : Int32
+    @b
+  end
+
+  def doubled : Pair
+    Pair.twin(@a * 2)
+  end
+end
+
+class Stack(T : val)
+  @items : Array(T) = [] of T
+
+  def self.single(x : T) : Stack(T)
+    s = new
+    s.push(x)
+    s
+  end
+
+  def ref push(x : T)
+    @items.push(x)
+  end
+
+  def size : USize
+    @items.size
+  end
+end
+
+primitive Price
+  def self.cost : Int32
+    3
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    8.to_usize.times { |i| Main.report(env, "line #{i}") }
+    p = Pair.twin(4)
+    Main.report(env, "#{Pair.sum(p)} #{Pair.zero.b} #{p.doubled.b} #{Stack(Int32).single(7).size} #{Fmt.line("x")} #{String.dashes(3)} #{Price.cost}")
+    Pair.each_to(3) { |i| Main.report(env, "i#{i}") }
+  end
+
+  def self.report(env : Env, s : String)
+    env.out <~ print(s)
+  end
+end

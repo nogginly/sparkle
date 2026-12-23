@@ -24,6 +24,20 @@ describe Diagnostics do
       text.should contain "the block names 2 parameters, which take a tuple apart, and is given an `Int32`: name one parameter, or yield a tuple"
     end
 
+    it "says how to convert a number, once, and leaves out what only follows" do
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    n : USize = 8\n    range : USize = 80_u64 / n.to_u64\n    from = n.to_u64 * range\n    env.out <~ print(from.string)\n  end\nend\n")
+      code.should eq 1
+      text.should contain "`UInt64` and `USize` do not mix: convert the value, as in `n.to_usize`, which checks that it fits, or give both the same type"
+      text.should contain "`USize` and `UInt64` do not mix"
+      text.should_not contain "cannot infer type"
+    end
+
+    it "lists the ways out for a method that can fail" do
+      code, text = check_source("class A\n  def f(xs : Array(Int32)) : Int32\n    xs[0]!\n  end\nend\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+      code.should eq 1
+      text.should contain "this method can fail, so its name must end in `!`; or handle the failure with `rescue`, or, where a contract rules it out, with `rescue unreachable`"
+    end
+
     it "says what a break value must be, at the break or at a literal value" do
       keep = "primitive Keep\n  def upto(xs : Array(Int32)) : Array(Int32)\n    ys = Array(Int32).new\n    xs.each do |x|\n      yield x\n      ys << x\n    end\n    ys\n  end\nend\n\n"
       {"0" => "main.spk:15:13: could not infer literal type", "x" => "main.spk:15:7: right side must be a subtype of left side"}.each do |value, error|
@@ -45,6 +59,11 @@ describe Diagnostics do
     text = "main.spk:9:100004: can't find declaration of 'y3_x'\n    bag.each_item do |v|\n    " + " " * 100_000 + "^\n"
     out = Diagnostics.rewrite(text, origins: origins, sources: sources)
     out.should eq "main.spk:3:5: can't find declaration of 'x'\n    @items.each do |x|\n    ^\n    in the copy inlined at main.spk:9:11\n"
+  end
+
+  it "quotes the line of a local whose type is unknown" do
+    text = "Error:\nmain.spk:2:7: cannot infer type of x\n\n    W.new(x)\n          ^\n"
+    Diagnostics.rewrite(text).should eq text.sub("\n\n", "\n")
   end
 
   it "keeps a location and its excerpt, re-printing the message" do
@@ -85,6 +104,11 @@ describe Diagnostics do
   it "rewords the error for a handler that does not handle a failure" do
     text = "Error:\na behaviour must handle any potential error\n    Info:\n    main.spk:6:9: an error can be raised here\n"
     Diagnostics.rewrite(text).should contain "a message handler must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`"
+  end
+
+  it "says a missing x? may be Pony's x, called without ?" do
+    text = "Error:\nmain.spk:3:31: couldn't find 'is_contains' in 'String'\n    s.contains?(\"b\")\n      ^\n"
+    Diagnostics.rewrite(text).should contain "`contains?` calls Pony's `is_contains`; if the method is Pony's `contains`, call it without `?`, as in `s.contains(…)`"
   end
 
   it "rewords the error for an actor's constructor that does not handle a failure" do
@@ -189,6 +213,62 @@ describe Diagnostics do
       code, text = check_source(source)
       code.should eq 1
       text.should contain "DIR/main.spk:8:3: this method changes the object, so it must be declared `def ref add_one`"
+    end
+
+    it "says once to constrain a type parameter that takes any type" do
+      source = "class Stack(T)\n  @items : Array(T) = [] of T\n\n  def ref push(x : T)\n    @items.push(x)\n  end\n\n  def ref add(x : T)\n    @items.push(x)\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    Stack(Int32).new.push(1)\n  end\nend\n"
+      code, text = check_source(source)
+      code.should eq 1
+      text.scan("constrain it where the type declares it, as in `class Stack(T : val)`").size.should eq 1
+    end
+
+    it "says that a statement after a jump never runs" do
+      {"return" => "return", "raise" => "raise", "unreachable" => "unreachable"}.each do |line, word|
+        code, text = check_source("actor Main\n  def self.new(env : Env)\n  end\n\n  def f!\n    #{line}\n    g\n  end\nend\n")
+        code.should eq 1
+        text.should contain "main.spk:7:5: this can never run: `#{word}` on line 6 always leaves first"
+      end
+    end
+
+    it "says where `unreachable` and a one-line `rescue` cannot go" do
+      {
+        "@x : Int32 = unreachable"               => "`unreachable` belongs in a method's body",
+        "def f(n : Int32 = unreachable)\n  end"  => "`unreachable` belongs in a method's body",
+        "def f\n    expects unreachable\n  end"  => "a contract states what holds; `unreachable` belongs in a method's body",
+        "def f\n    a, b = 1, 2 rescue 3\n  end" => "`rescue` cannot follow a multiple assignment",
+        "def f : Int32\n    1 rescue 3\n  end"   => "nothing before this `rescue` can fail",
+      }.each do |member, message|
+        code, text = check_source("class A\n  #{member}\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+        code.should eq 1
+        text.should contain message
+      end
+    end
+
+    it "says what a class method cannot do" do
+      {
+        "def self.make\n    @x = 1\n  end"                   => "`def self.make` is a class method, and has no object to hold `@x`: only `def self.new` sets fields. Make an object with `new(…)` and return it",
+        "def self.make(a : A) : Int32\n    a.@x\n  end"      => "a class method is outside the object, and cannot read its private `@x`: read it through a method, as `getter x` gives",
+        "def self.make\n  end\n\n  def f\n    make()\n  end" => "`make` is a class method: call it on the type, `A.make(…)`",
+        "def iso self.make\n  end"                           => "a class method, `def self.make`, takes no capability: it has no object",
+        "on self.make\n  end"                                => "`self.make` needs `def` and a body: a class method cannot be a message handler or abstract",
+      }.each do |method, message|
+        code, text = check_source("actor A\n  @x : Int32 = 0\n\n  #{method}\nend\n")
+        code.should eq 1
+        text.should contain message
+      end
+    end
+
+    it "names a class method's type in its errors" do
+      code, text = check_source("class A\n  def self.make : Int32\n    1\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    A.make(\"x\")\n  end\nend\n")
+      code.should eq 1
+      text.should_not contain "SpkSelf"
+    end
+
+    it "types a local set from an enum's member as the enum" do
+      source = "enum State\n  Idle\n  Busy\nend\n\nactor Main\n  def self.new(env : Env)\n    state = State::Idle\n    state = State::Busy\n    pick = state == State::Busy ? State::Idle : State::Idle\n    pick = state\n    all = [State::Idle]\n    all << pick\n    env.out <~ print(\"\#{all.size}\")\n  end\nend\n"
+      code, text = check_source(source)
+      text.should eq ""
+      code.should eq 0
     end
 
     it "says what an iso local can be called with" do

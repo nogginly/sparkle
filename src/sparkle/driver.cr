@@ -258,7 +258,7 @@ module Sparkle
         end.types
         root = project.units.last.files
         results = Prover.new(project.files, project.programs, root, types).collect.results
-        Proof.new(results, ProofReport.text(results, wrapping), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set, project.files)
+        Proof.new(results, Rules.without_holders(ProofReport.text(results, wrapping)), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set, project.files)
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)
         nil

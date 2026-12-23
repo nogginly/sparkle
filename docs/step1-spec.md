@@ -13,7 +13,8 @@ flowchart LR
 
 ## 1. Lexical rules
 
-- Comments run from `#` to end of line and are dropped.
+- Comments run from `#` to end of line and are dropped. A line that starts with `//` is an error that says comments start with `#`.
+- Declarations from other languages are errors that name Sparkle's form: `var x = 1` and `let x = 1` (a first assignment declares a local), `const X = 1` or `X = 1` outside a type (a constant belongs to a type), `private def` (a name starting with `_`), and `State.Idle` (`State::Idle`). `var`, `let` and `const` stay ordinary names. So are `for x in xs` (`xs.each do |x| … end`), a tuple type `(A, B)` (`{A, B}`) and a tuple `(a, b)` (`{a, b}`); `for` stays an ordinary name too.
 - A newline ends a statement, except: after a binary operator, a comma, `.`, or an opening `(`/`[`/`{`; inside `(`…`)` and `[`…`]`; and when the next non-blank line starts with `.` (a method chain).
 - Identifiers: `[a-z_][A-Za-z0-9_]*`, optionally ending in `?` or `!` when that character follows immediately and is not itself followed by `=` (so `a != b` still lexes as `!=`). Constants: `[A-Z][A-Za-z0-9_]*` (never take a `?`/`!` suffix into the name).
 - Instance variables: `@name`.
@@ -35,9 +36,9 @@ flowchart LR
 | `@n : UInt64 = 0` in a body | `var _n: U64 = 0` |
 | `def name(a : A, b : B = 1) : R … end` | `fun name(a: A, b: B = 1): R => …` |
 | `def ref push(x : A)` | `fun ref push(x: A)` |
-| `def self.new(env : Env)` | `new create(env: Env)` |
+| `def self.new(env : Env)` | `new create(env: Env)`; Crystal's `def initialize(…)` is an error that names `def self.new(…)` |
 | `def iso self.new` | `new iso create()` |
-| `def self.from_pair(a : A)` | `new from_pair(a: A)` |
+| `def self.make(a : A) : R`, a class method | `fun make(a: A): R` in a primitive of its own; see *Class methods* |
 | `on name(a : A) … end` (actors) | `be name(a: A) => …` |
 | `abstract def name : R` (no body, no `end`) | `fun name(): R` |
 | `NAME = value` in a type's body, a constant, its name in capitals | `fun const_name(): T => value` in a primitive of its own, `SpkConstFoo`, so that classes and actors can have constants too. `T` is the literal's type, as a first assignment's would be: `Int32`, `Float64`, `String`, `Bool`, or a suffix's. A value that is not a literal is an error for now |
@@ -48,7 +49,35 @@ flowchart LR
 | `def name=(v : A)` | `fun ref set_name(v: A)` |
 | `def +(o : T) : T` | `fun add(o: T): T` |
 
-A method's body goes on its own lines, ending with `end`, as in Crystal; `def area : Float64 = expr` is an error. A `def self.name` is a constructor and returns the new object, so it cannot declare a return type; `def self.make : Int64` is an error. For a method called on the type, as on a primitive, drop `self.`.
+A method's body goes on its own lines, ending with `end`, as in Crystal; `def area : Float64 = expr` is an error. `def self.new` is the only constructor, and returns the new object, so it cannot declare a return type.
+
+### Class methods
+
+A `def self.name` other than `new` is a class method, as in Crystal: `Foo.name(…)` calls it, and no object is involved. Pony has no such methods, so `ClassMethods`, a pass over the parsed package, moves those of `Foo` into a primitive that follows it.
+
+```crystal
+class Stack(T : val)
+  def self.single(x : T) : Stack(T)
+    s = new
+    s.push(x)
+    s
+  end
+end
+```
+
+```pony
+primitive SpkSelfStack[T: Any val]
+  fun single(x: T): Stack[T] =>
+    var s = Stack[T].create()
+    s.push(x)
+    s
+```
+
+- **Calls.** `Stack(Int32).single(7)` is `SpkSelfStack[I32].single(7)`. Only a name the type declares as a class method is redirected, so a Pony type's named constructor, `String.from_utf32(c)`, is called as before. Class methods of a required package are found too. Messages, reports and contract failures show the type's own name.
+- **Inside one**, `new(…)` is the type's constructor, `other(…)` another class method, and `NAME` the type's constant. Clauses and blocks work as in any method.
+- **There is no object**, so these are errors that say so: `@x`, a capability (`def iso self.make`), `on self.name` and `abstract def self.name`. So is `p.@x` for a field of the type, which Pony lets only the object's own methods read.
+- **An instance method** calls one through the type, `Foo.name(…)`; a bare `name(…)` is an error that says so.
+- **On any type.** A `module`, a reopened Pony type, a trait and an actor can have them. In a `primitive`, whose methods are called on the type already, `def self.name` is `def name`.
 
 ### Accessors
 
@@ -163,6 +192,7 @@ Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]
 | `x : UInt8 = 1` | `var x: U8 = 1` | |
 | `x = (y = 5)`, `x = y = 5` | `var x = (var y: I32 = 5; y)` | an assignment used as a value gives the **new** value, as in Crystal; see below |
 | `x = 0` / `x = 1.5` (first assignment, bare literal) | `var x: I32 = 0` / `var x: F64 = 1.5` | Crystal's literal defaults; Pony cannot infer them. See *Literal defaults* below |
+| `state = State::Idle` / `all = [State::Idle]` (first assignment, from an enum's member) | `var state: State = StateIdle` / `var all: Array[State] = [StateIdle]` | the enum, as in Crystal; Pony would infer the one member's type, and refuse any other member later. A ternary of one enum's members counts too |
 | `words = s.split(" ")` / `low = s.lower` (first assignment, from a call or `+`, whose value is `iso` or `trn`) | `var words: Array[String val] = …` / `var low: String = …` | the value is held with its type's own capability, as Crystal hands it over: Pony would infer `iso`, which cannot be read in place. The type comes from a type-check round, as narrowing's does. `x : iso T = …` keeps it `iso`; a value from `recover` or `consume` is not changed |
 | a parameter or local named like a method of its type | given a prime: `payload'` | Pony forbids the clash; Crystal's `def self.new(payload)` beside `def payload` is idiomatic |
 | `@n` | `_n` | |
@@ -386,6 +416,7 @@ A **literal expression** is an unsuffixed number, or one built from such numbers
 | Position | Sparkle | Pony |
 |---|---|---|
 | first untyped assignment | `x = c ? 1 : -2` / `a = [1, 2]` / `f = [1, 2.5]` | `var x: I32 = if c then 1 else -2 end` / `var a: Array[I32] = [1; 2]` / `var f: Array[F64] = [1; 2.5]` |
+| first untyped assignment of an `if`, `case` or `begin` whose every branch ends in a literal expression, or never gets to its end | `x = if c … 1 … else … 2 … end` | `var x: I32 = if c then 1 else 2 end` |
 | first untyped assignment of a tuple of literal expressions, strings and booleans | `t = {1, "a", true}` | `var t: (I32, String, Bool) = (1, "a", true)` |
 | receiver of a call, field read or index | `7.string` / `-1.abs` / `[1, 2].size` | `I32(7).string()` / `I32(-1).abs()` / `[as I32: 1; 2].size()` |
 | interpolated | `"#{1 + 2}"` | `(I32(1) + I32(2)).string()` |
@@ -407,9 +438,40 @@ Everywhere else (arguments, typed assignments, return values, operands) Pony inf
 | `when Colour::Red` / `in Colour::Red` | `\| let _: ColourRed =>` | matched by type, because Pony does not count a primitive with its own `eq` towards exhaustiveness |
 | `when .red?` | `\| let _: ColourRed =>` | an enum predicate as a pattern, as Crystal writes it. It names the one member of an enum in the package whose predicate is `red?`, so an exhaustive `case` with `in` branches stays exhaustive. It is an error when no enum, or more than one, has such a member (write `when Colour::Red`), and for any other `when .name` |
 | `begin … rescue … ensure … end` | `try … else … then … end` |
+| `begin … ensure … end` | `try … else error then … end`: with no `rescue`, a failure goes on once `ensure` has run, as in Crystal; Pony's `try` alone would drop it. Where nothing in the body can fail, there is no `else`, or, when the value is used, one that says it is unreachable |
+| `def f … rescue … ensure … end` | the body in such a `try`, as in Crystal: `rescue` and `ensure` there cover the whole body, after the clauses |
+| `x! rescue y` | `try x()? else y end`. In an assignment, `return`, `break` or `next`, the value is what is rescued: `a = x! rescue y` is `a = (x! rescue y)`. After a multiple assignment it is an error. An `if` or `unless` after it applies to the whole |
 | `raise` (takes no value) | `error` |
+| `unreachable` | see below |
 | `consume x` | `consume x`; `x` is a local, `@field` or `x.@field`. Anything else, as `consume s.lower`, is an error that says a call's result is already fresh: assign it directly |
 | `recover iso do … end` / `recover do … end` | `recover iso … end` / `recover … end` |
+
+A statement after `return`, `break`, `next`, `raise` or `unreachable` in the same list is an error: "this can never run: `return` on line 4 always leaves first".
+
+#### `unreachable`
+
+A keyword, and an expression that says control never gets here. If it does, the program prints `main.spk:9:27: unreachable code was reached` and exits with status 1, as a broken contract does: no `rescue` catches it and no `ensure` runs. No option leaves it out.
+
+```crystal
+def ref pop : T
+  expects @items.size > 0
+  @items.pop! rescue unreachable
+end
+```
+
+```pony
+try _items.pop()? else
+  _SpkContract.fail("main.spk:3:22: unreachable code was reached")
+  return _SpkContract.absurd[T]()
+end
+```
+
+- **Its type.** Pony has no expression that fits every type, but one that leaves the method has no type, and so fits anywhere. The value returned is never made: `absurd[T](): T^` fails too. It is needed because `return` must give the method's type. A message handler, a constructor and a method with no return type use a plain `return`.
+- **In a constructor**, Pony lets `return` stand only where every field is set, so the fields without a default are first given `absurd` values.
+- **As a method's last statement** it is the value itself, since Pony forbids a `return` there.
+- **In a block passed as a value** whose result is used, as `Run.twice(4) { |k| k > 3 ? unreachable : k }`, the type to return is not written anywhere, and Pony rejects the plain `return`. Call a method that has the `unreachable`.
+- **Outside a method's body**, in a contract, a field's default or a parameter's, it is an error.
+- **`prove`** reports each one as `unreachable`: proved when no path leads there. In the `rescue` of a call that may fail for reasons the prover does not know, it is `not covered`, and names the call.
 
 ### Blocks
 
@@ -729,6 +791,8 @@ new create(count: USize) =>
    - A call that changes a receiver held as `box` or `val`, outside a method that must be `def ref`, gets a note. For `box`: it is read-only, as is anything read through it, such as a getter's result, so hold the object as `ref`. For `val`: it never changes, so change a copy, `copy = xs.clone`.
    - A keyword cannot name a method (`on next`, `def end`): "`next` is a keyword, so it cannot name a method: choose another name". Crystal allows it; Sparkle may later.
    - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`. "an actor constructor must handle any potential error" is reworded the same way.
+   - A type parameter with no constraint, whose values are stored or returned, gets one note: constrain it, as in `class Stack(T : val)`.
+   - A method `x?` that is not found (Pony's `is_x`) gets a note: if the method is Pony's `x`, call it without `?`.
    - A call on a local that holds an `iso` or `trn` value, such as `items = recover iso do [] of Item end` then `items << Item.new`, gets a note: such a value takes only sendable arguments, `val`, `iso` or `tag`, and is read only through calls that give back one; build it from sendable values, or hold it as `ref` by giving the local a type.
    - Reading a `ref` field inside `recover` names the idiom for building a value to send: an empty `iso` value made outside the block, filled, then sent with `consume`.
    - A `recover` whose value is a local holding an `iso`, as `copy : iso Array(USize) = b.clone` … `copy`, gets a note: end the block with `consume copy`.
@@ -765,7 +829,21 @@ main.spk:12:20: wraps: .u8
 - **By name:** a conversion is known by its name, without types, so a method of one's own called `u8` with no arguments is listed too.
 - No solver is needed. The exit status is `check`'s. `prove` prints the same list beside its obligations.
 
-`prove` is an experiment (docs/spike-prove.md). It runs the type-check rounds, then asks `z3`, a separate program that must be installed, whether each checked operation, `guarantees`, `maintains`, and a callee's `expects` at each call can fail. It prints one line per obligation, `file:line:col: what: verdict`, followed by a line for each wrapping operation (`wraps: &*`, `wraps: .u8`). A verdict is `proved`; `proved, assuming T.m, ...`, when the proof takes on trust the `guarantees` or `maintains` of methods that are not themselves proved; `counterexample, when name = value, ...`, with values that break it, each as close to zero as z3 can find, listed by name; `unknown`, when z3 gave up; or `not covered: reason`, for a construct the spike cannot model, such as a loop. A call the prover can follow, on `self`, on a type name, or on a receiver whose type a round reported, has its `expects` proved, its `guarantees` assumed, and a result within its return type; on a primitive's name, `Mix.hash(x)`, it reaches the primitive's own methods. An assignment to a setter, `account.limit = 50`, is a call of `limit=`, and its `expects` is proved there. A call or message to an object just made, `Worker.new(n, 7) <~ work(i)`, knows each field the constructor sets once, straight from a parameter, when only constructors assign it: there `@n` is `n`. `T.min_value` and `T.max_value` of an integer type are its bounds, in code and in clauses: `expects parts != -1 || total != Int32.min_value`. A Pony conversion of an integer, `x.u8`, is `x` wrapped into the target type, so `(i % 7).i64 + 1` is proved; a conversion of anything else is unknown. A local without an annotation takes its type from the checked arithmetic assigned to it, through a ternary: `d = big ? x % 100 : 0` makes `d` a `UInt64`. A call that may change the object forgets its fields, except a field only constructors assign: no other method of its type assigns it, and no code assigns it as `x.@name`, so it keeps its value once the object is made. `@size = size` in `def self.new` and nowhere else makes `@size` such a field. An array's elements are unknown values of its element type, except where a clause says otherwise: `a.all? { |x| P }` in a clause, with a one-parameter block whose body `prove` can model, says each element satisfies `P`, and `prove` keeps that through the method. Assumed from `expects` or `maintains`, it holds for each element read, by `a[i]!`, `pop!` or `shift!`, or as the parameter of `each` or `each_with_index` on the array when the block does not change it. Proved, at a call or at a clause's check, it holds for a new array when each element in its literal satisfies `P`; after `push`, `<<` or `unshift` of a value that does; after an element is replaced, `a[i] = v`, by one that does; after `pop!`, `shift!` or `delete_at!`; and after `clear`. Any other change to the array forgets it, as does a change to what `P` reads. A write to an element of a shared array forgets what is known of every other shared array's elements, as it may be the same array; a write to an element of an array the prover knows changes nothing else, so it does not forget the object's fields. On a shared array it is a fact about the array's contents, left out as its size is (see *When* below). `a[i]? || d` on such an array is the element when `i` is below the size, else `d`, and takes the element's type. A callee's `expects` at a call sees the sizes and contents of the arrays passed to it, as they were before the call. A call to a method that returns an array gives a new array of unknown size and contents, save what the callee's `guarantees` say of it: `guarantees result.all? { |x| x < 10 }` holds for each element the caller reads. A `recover` block's value is that of its last expression. `P.name` on a primitive `P` is read in place when `name` is a getter, as on `self`: a method with no parameters and no `expects` whose body is one expression. Its body is walked where it is called, so `Clock.tick` with the body `None` is not a call that may change an array. A counter, `@f += 1` whose only counterexample is the counter at its largest value, is listed under `unbounded counters` instead. The last line counts the obligations proved, proved assuming, and unproved, with the unproved split into counterexample, unknown and not covered. The exit status is 1 if any obligation has a counterexample or is unknown, or if z3 is missing, else 0.
+`prove` is an experiment (docs/spike-prove.md). It runs the type-check rounds, then asks `z3`, a separate program that must be installed, whether each checked operation, `guarantees`, `maintains`, and a callee's `expects` at each call can fail. It prints one line per obligation, `file:line:col: what: verdict`, followed by a line for each wrapping operation (`wraps: &*`, `wraps: .u8`). A verdict is `proved`; `proved, assuming T.m, ...`, when the proof takes on trust the `guarantees` or `maintains` of methods that are not themselves proved; `counterexample, when name = value, ...`, with values that break it, each as close to zero as z3 can find, listed by name; `unknown`, when z3 gave up; or `not covered: reason`, for a construct the spike cannot model, such as a loop. A call the prover can follow, on `self`, on a type name, or on a receiver whose type a round reported, has its `expects` proved, its `guarantees` assumed, and a result within its return type; on a primitive's name, `Mix.hash(x)`, it reaches the primitive's own methods. An assignment to a setter, `account.limit = 50`, is a call of `limit=`, and its `expects` is proved there. A call or message to an object just made, `Worker.new(n, 7) <~ work(i)`, knows each field the constructor sets once, straight from a parameter, when only constructors assign it: there `@n` is `n`. `T.min_value` and `T.max_value` of an integer type are its bounds, in code and in clauses: `expects parts != -1 || total != Int32.min_value`. `Array(T).new` and `Array(T).new(n)`, which only reserves space, are new empty arrays, as `[] of T` is. A Pony conversion of an integer, `x.u8`, is `x` wrapped into the target type, so `(i % 7).i64 + 1` is proved; a conversion of anything else is unknown. A local without an annotation takes its type from the checked arithmetic assigned to it, through a ternary: `d = big ? x % 100 : 0` makes `d` a `UInt64`. A call that may change the object forgets its fields, except a field only constructors assign: no other method of its type assigns it, and no code assigns it as `x.@name`, so it keeps its value once the object is made. `@size = size` in `def self.new` and nowhere else makes `@size` such a field. An array's elements are unknown values of its element type, except where a clause says otherwise: `a.all? { |x| P }` in a clause, with a one-parameter block whose body `prove` can model, says each element satisfies `P`, and `prove` keeps that through the method. Assumed from `expects` or `maintains`, it holds for each element read, by `a[i]!`, `pop!` or `shift!`, or as the parameter of `each` or `each_with_index` on the array when the block does not change it. Proved, at a call or at a clause's check, it holds for a new array when each element in its literal satisfies `P`; after `push`, `<<` or `unshift` of a value that does; after an element is replaced, `a[i] = v`, by one that does; after `pop!`, `shift!` or `delete_at!`; and after `clear`. Any other change to the array forgets it, as does a change to what `P` reads. A write to an element of a shared array forgets what is known of every other shared array's elements, as it may be the same array; a write to an element of an array the prover knows changes nothing else, so it does not forget the object's fields. On a shared array it is a fact about the array's contents, left out as its size is (see *When* below). `a[i]? || d` on such an array is the element when `i` is below the size, else `d`, and takes the element's type. A callee's `expects` at a call sees the sizes and contents of the arrays passed to it, as they were before the call. A call to a method that returns an array gives a new array of unknown size and contents, save what the callee's `guarantees` say of it: `guarantees result.all? { |x| x < 10 }` holds for each element the caller reads. A `recover` block's value is that of its last expression. `P.name` on a primitive `P` is read in place when `name` is a getter, as on `self`: a method with no parameters and no `expects` whose body is one expression. Its body is walked where it is called, so `Clock.tick` with the body `None` is not a call that may change an array. A counter, `@f += 1` whose only counterexample is the counter at its largest value, is listed under `unbounded counters` instead. The last line counts the obligations proved, proved assuming, and unproved, with the unproved split into counterexample, unknown and not covered; the unbounded counters, if any, are counted apart from the counterexamples: `2 unproved (1 counterexample, 1 unbounded counter, 0 unknown, 0 not covered)`. The exit status is 1 if any obligation has a counterexample or is unknown, or if z3 is missing, else 0.
+
+**Local objects.** `prove` follows the state of an object made in the method it is walking, so a caller's use of it can be proved:
+
+```crystal
+stack = Stack(String).new
+stack.push("top")
+stack.pop        # expects @items.size > 0 of Stack.pop: proved
+stack.pop        # counterexample
+```
+
+- **What is followed.** An object of a `class` made by its constructor, or returned new by a method the walk can follow, for as long as every reference to it is a local, or `self` in its own methods. `other = stack` is a second name for one object, and both see each change. A `struct`, an `actor` and an object read from a field are not followed.
+- **Its methods.** A call on it is walked in place, in the callee's body, with its fields as they are then: `push` needs no `guarantees` for `size` to be known after it. So is a call, on `self` or a primitive, that is given the object or returns an object of a class. The checks in that body are proved once, where they are written, and taken as passed here, as the program would have stopped otherwise; the callee's `guarantees` are assumed as at any call. The walk goes at most 4 calls deep, follows at most 200 calls in a method, and does not follow recursion. Past that, or where the body holds something `prove` cannot model, a method that may change the object leaves its fields unknown but for the callee's `guarantees` and the type's `maintains`; one that cannot leaves them known.
+- **What ends it.** Storing the object in a field, an array or a tuple, passing it to code that cannot be walked, sending it in a message, a type whose own unwalked methods hand out `self`, and a name that holds different objects on two branches. From then on another reference may change it, so its state is unknown, and the report says where: `it reads the object's state, which the prover does not know here: it lost track of `stack` on line 12, where something else may have kept it`.
+- **Loops.** A loop whose body only reads the object leaves it known. One that calls its other methods makes its fields unknown, but for the type's `maintains` and what the loop's own clauses say: `maintains stack.size == i` reads a getter of the object. A loop that uses it in any other way ends it.
 
 `translate`, `check`, `build` and `run` take `-D NAME` (or `-DNAME`), a build flag for ponyc, as `crystal build -D` and `ponyc -D` do. Pony's `net` package needs one to choose an OpenSSL version, even without SSL. When the program requires `net`, `ssl` or `crypto` (or a package under one) and no OpenSSL flag is given, Sparkle chooses it from the first `libssl.so` or `libssl.dylib` in the directories the linker searches (`PONYPATH`, then the system's), followed through its symlinks to the versioned file: `.so.3` is `openssl_3.0.x`, `.so.1.1` `openssl_1.1.x`, `.so.4` `openssl_4.0.x`, and likewise for `.dylib`. An unknown version, or none found, is an error that names the flag to pass. `-D` overrides the choice, as in `sparkle run -D libressl app`.
 

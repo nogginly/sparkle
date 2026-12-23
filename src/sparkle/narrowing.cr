@@ -16,7 +16,7 @@ module Sparkle
   # `iso` or `trn` (`opened`). Programs are changed in place.
   class Narrowing
     PROBE_COLUMN = 900_000
-    JUMPS        = {Return, Break, Next, Raise}
+    JUMPS        = {Return, Break, Next, Raise, Unreachable}
 
     # The probe position of each undecided subject, by the subject's object id.
     getter probes = {} of UInt64 => {Int32, Int32}
@@ -247,10 +247,16 @@ module Sparkle
       children(e)
     end
 
+    private def leaves?(list : Array(Expr)?) : Bool
+      last = list.try(&.last?)
+      last.nil? || JUMPS.any? { |jump| last.class == jump }
+    end
+
     private def fresh_value?(e : Expr) : Bool
       while e.is_a?(Paren)
         e = e.expr
       end
+      return fresh_value?(e.body[0]) && leaves?(e.rescue_body) if e.is_a?(Begin) && e.body.size == 1
       (e.is_a?(Call) && !stubbed_call?(e)) || (e.is_a?(Binary) && e.op == "+")
     end
 

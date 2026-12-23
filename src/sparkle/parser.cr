@@ -116,6 +116,28 @@ module Sparkle
       @caps << CapUse.new(position, cap, t.line, t.col)
     end
 
+    DECLARATORS = {"var", "let", "const"}
+
+    # Says where a constant goes, for a value declared outside every type.
+    private def no_toplevel_value(t : Token) : Nil
+      name = DECLARATORS.includes?(t.text) ? peek : t
+      after = DECLARATORS.includes?(t.text) ? peek(2) : peek
+      return unless (name.kind.const? || name.kind.ident?) && (after.op?("=") || after.op?(":"))
+      error("a constant belongs to a type: write `#{name.text.upcase} = …` inside one, as in `primitive Config`, and read it as `Config::#{name.text.upcase}`", t)
+    end
+
+    # Says that a first assignment declares a local, for `var x = 1`.
+    private def no_declarator(t : Token) : Nil
+      return unless DECLARATORS.includes?(t.text) && peek.kind.ident? && (peek(2).op?("=") || peek(2).op?(":"))
+      error("a local needs no `#{t.text}`: its first assignment declares it, as in `#{peek.text} = …`", t)
+    end
+
+    # Says how to loop, for `for x in xs`.
+    private def no_for(t : Token) : Nil
+      return unless t.text == "for" && t.kind.ident? && peek.kind.ident? && (peek(2).kw?("in") || peek(2).op?(","))
+      error("Sparkle has no `for`: write `xs.each do |#{peek.text}| … end`, where `xs` is the collection or range, as in `(0...n).each`", t)
+    end
+
     private def parse_toplevel : Node
       t = tok
       error("`use` is written `require` in Sparkle", t) if t.kw?("use")
@@ -133,6 +155,7 @@ module Sparkle
       elsif t.kind.kw? && TYPE_KINDS.includes?(t.text)
         parse_type_decl
       else
+        no_toplevel_value(t)
         error("expected a type declaration (class, actor, ...) but found #{t}")
       end
     end
@@ -213,6 +236,7 @@ module Sparkle
         elsif t.kw?("def") || t.kw?("on") || t.kw?("abstract")
           decl.methods << parse_method
         else
+          error("Sparkle has no `#{t.text}`: a name that starts with `_`, as in `def _name`, is private to its package", t) if {"private", "protected"}.includes?(t.text)
           error("unexpected #{t} in #{kw.text} body")
         end
       end
@@ -224,7 +248,7 @@ module Sparkle
     # so its rule is checked, and proved, after the default constructor too.
     private def add_maintained_constructor(decl : TypeDecl) : Nil
       first = decl.maintains.first? || return
-      return unless Contracts::WITH_STATE.includes?(decl.kind) && decl.methods.none?(&.self_recv) && decl.fields.all?(&.init)
+      return unless Contracts::WITH_STATE.includes?(decl.kind) && decl.methods.none? { |method| method.self_recv && method.name == "new" } && decl.fields.all?(&.init)
       decl.methods.unshift(Method.new(first.line, first.col, "def", nil, true, "new", [] of Param, nil, [] of Expr, first.line, first.col))
     end
 
@@ -324,6 +348,11 @@ module Sparkle
       n.kind.op? && !["=", "(", ":", ".", ","].includes?(n.text)
     end
 
+    private def no_initialize(name : String, at : Token, kind : String, self_recv : Bool) : Nil
+      return if name != "initialize" || kind != "def" || self_recv
+      raise ParseError.new("a constructor is written `def self.new(…)`, not Crystal's `def initialize(…)`; call it as `Type.new(…)`", at.line, at.col)
+    end
+
     private def parse_method : Method
       start = advance
       kind = start.text == "on" ? "be" : start.text
@@ -347,6 +376,7 @@ module Sparkle
       end
       nt = tok
       name = parse_method_name
+      no_initialize(name, nt, kind, self_recv)
       params, block = tok.op?("(") ? parse_params : {[] of Param, nil}
       ret = nil
       if accept_op(":")
@@ -360,23 +390,28 @@ module Sparkle
           break unless accept_op(",")
         end
       end
-      body = nil
+      body, expects, guarantees = bodiless ? {nil, [] of Clause, [] of Clause} : parse_method_body
+      Method.new(start.line, start.col, kind, cap, self_recv, name, params, ret, body, nt.line, nt.col, expects, guarantees, block, forall)
+    end
+
+    # A method's statements, `expects` and `guarantees`, up to its `end`.
+    private def parse_method_body : {Array(Expr), Array(Clause), Array(Clause)}
       expects = [] of Clause
       guarantees = [] of Clause
-      unless bodiless
-        error(Rules.one_line_def(@lines[tok.line - 1]?.try(&.[0, tok.col - 1].strip))) if tok.op?("=")
-        skip_separators
-        while tok.kw?("expects")
-          expects.concat(parse_clause)
-        end
-        while tok.kw?("guarantees")
-          guarantees.concat(parse_clause)
-        end
-        error("`expects` must come before `guarantees`") if tok.kw?("expects")
-        body = parse_stmts
-        expect_kw("end")
+      error(Rules.one_line_def(@lines[tok.line - 1]?.try(&.[0, tok.col - 1].strip))) if tok.op?("=")
+      skip_separators
+      while tok.kw?("expects")
+        expects.concat(parse_clause)
       end
-      Method.new(start.line, start.col, kind, cap, self_recv, name, params, ret, body, nt.line, nt.col, expects, guarantees, block, forall)
+      while tok.kw?("guarantees")
+        guarantees.concat(parse_clause)
+      end
+      error("`expects` must come before `guarantees`") if tok.kw?("expects")
+      at = tok
+      body = parse_stmts
+      body = [parse_handlers(at, body)] of Expr if tok.kw?("rescue") || tok.kw?("ensure")
+      expect_kw("end")
+      {body, expects, guarantees}
     end
 
     # One clause line: its word, then conditions separated by commas.
@@ -534,6 +569,7 @@ module Sparkle
       node = if t.op?("(")
                advance
                inner = parse_type
+               error("a tuple type is written with braces: `{A, B}`, not `(A, B)`") if tok.op?(",")
                expect_op(")")
                inner
              elsif t.op?("{")
@@ -623,15 +659,32 @@ module Sparkle
         unless tok.kind.newline? || tok.op?(";") || at_terminator? || parsed.last?.is_a?(Checkpoint)
           error("unexpected #{tok}")
         end
+        no_dead_code(parsed.last?)
       end
       stmts
     ensure
       @depth -= 1
     end
 
+    # Rejects a statement after `last`, when that leaves for good.
+    private def no_dead_code(last : Expr?) : Nil
+      word = case last
+             when Return      then "return"
+             when Break       then "break"
+             when Next        then "next"
+             when Raise       then "raise"
+             when Unreachable then "unreachable"
+             else                  return
+             end
+      skip_separators
+      error("this can never run: `#{word}` on line #{last.line} always leaves first") unless at_terminator? || tok.kw?("maintains")
+    end
+
     # A statement; a multiple assignment gives several.
     private def parse_stmt : Array(Expr)
       t = tok
+      no_declarator(t)
+      no_for(t)
       error("`#{t.text}` must open a `def` or `be`, before its body") if t.kw?("expects") || t.kw?("guarantees")
       return [checkpoint] of Expr if t.kw?("maintains") && @depth == @checkpoint_depth
       error("`maintains` must open a type, before its fields and methods, or stand at the top level of a loop's or block's body") if t.kw?("maintains")
@@ -646,12 +699,30 @@ module Sparkle
             parse_expr
           end
       stmts = tok.op?(",") ? multiple_assign(e) : [e] of Expr
+      while tok.kw?("rescue")
+        error("`rescue` cannot follow a multiple assignment: rescue each value first, or use `begin … rescue … end`") if stmts.size > 1
+        advance
+        stmts = [rescued(stmts[0], parse_ternary)] of Expr
+      end
       while tok.kw?("if") || tok.kw?("unless")
         m = advance
         cond = parse_expr
         stmts = [If.new(stmts[0].line, stmts[0].col, cond, stmts, nil, m.text == "unless", false, true)] of Expr
       end
       stmts
+    end
+
+    # `e rescue other`. In an assignment or a `return` it is the value that
+    # is rescued: `x = v rescue other` is `x = (v rescue other)`.
+    private def rescued(e : Expr, other : Expr) : Expr
+      case e
+      when Assign, OpAssign then e.value = rescued(e.value, other)
+      when Return, Break, Next
+        value = e.value || return Begin.new(e.line, e.col, [e] of Expr, [other] of Expr, nil)
+        e.value = rescued(value, other)
+      else return Begin.new(e.line, e.col, [e] of Expr, [other] of Expr, nil)
+      end
+      e
     end
 
     # `a, b = x, y` evaluates every value into a temporary, then assigns;
@@ -833,6 +904,9 @@ module Sparkle
       n = advance
       return FieldRead.new(e.line, e.col, e, n.text) if n.kind.inst_var?
       error("expected a method name after '.' but found #{n}", n) unless n.kind.ident? || n.kind.const? || n.kind.kw?
+      if n.kind.const? && e.is_a?(TypeRef) && (type = e.type).is_a?(NamedType)
+        error("a type's member or constant is read with `::`: `#{type.name}::#{n.text}`, not `#{type.name}.#{n.text}`", n)
+      end
       parse_call_rest(e, n)
     end
 
@@ -1122,7 +1196,11 @@ module Sparkle
         advance
         skip_nl
         e = parse_expr
+        while !@clause && accept_kw("rescue")
+          e = rescued(e, parse_ternary)
+        end
         skip_nl
+        error("a tuple is written with braces: `{a, b}`, not `(a, b)`") if tok.op?(",")
         expect_op(")")
         Paren.new(t.line, t.col, e)
       when "["
@@ -1226,6 +1304,10 @@ module Sparkle
         advance
         error("'raise' takes no argument", tok) unless tok.kind.newline? || tok.kw?("if") || tok.kw?("unless") || at_terminator? || tok.op?(";")
         Raise.new(t.line, t.col)
+      when "unreachable"
+        advance
+        error("a contract states what holds; `unreachable` belongs in a method's body", t) if @clause
+        Unreachable.new(t.line, t.col)
       when "return", "break", "next"
         parse_jump(t)
       when "yield"
@@ -1359,13 +1441,17 @@ module Sparkle
 
     private def parse_begin : Expr
       t = advance
-      body = parse_stmts
-      rescue_body = nil
-      ensure_body = nil
+      handled = parse_handlers(t, parse_stmts)
+      expect_kw("end")
+      only = handled.body[0] if handled.rescue_body.nil? && handled.ensure_body.nil? && handled.body.size == 1
+      only.is_a?(Begin) ? only : handled
+    end
+
+    # `body` with the `rescue` and `ensure` that follow it, if any.
+    private def parse_handlers(at : Token, body : Array(Expr)) : Begin
       rescue_body = parse_stmts if accept_kw("rescue")
       ensure_body = parse_stmts if accept_kw("ensure")
-      expect_kw("end")
-      Begin.new(t.line, t.col, body, rescue_body, ensure_body)
+      Begin.new(at.line, at.col, body, rescue_body, ensure_body)
     end
   end
 end

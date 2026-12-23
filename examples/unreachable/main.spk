@@ -1,0 +1,48 @@
+class Stack(T : val)
+  @items : Array(T) = [] of T
+
+  def ref push(x : T)
+    @items.push(x)
+  end
+
+  def ref pop : T
+    expects @items.size > 0
+    @items.pop! rescue unreachable
+  end
+end
+
+class Span
+  getter low : Int32
+  getter high : Int32
+
+  def self.new(ends : Array(Int32))
+    expects ends.size >= 2
+    @high = ends.pop! rescue unreachable
+    @low = ends.pop! rescue unreachable
+  end
+end
+
+primitive Parity
+  def name(n : UInt32) : String
+    case n % 2
+    when 0 then "even"
+    when 1 then "odd"
+    else unreachable
+    end
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    stack = Stack(String).new
+    stack.push("top")
+    env.out <~ print(stack.pop)
+    span = Span.new([3, 9])
+    env.out <~ print("#{span.low} to #{span.high}")
+    env.out <~ print("#{Parity.name(4)} #{Parity.name(5)}")
+    xs = [7]
+    first = xs.pop! rescue 0
+    second = xs.pop! rescue 0
+    env.out <~ print("#{first} #{second}")
+  end
+end

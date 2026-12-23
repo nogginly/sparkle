@@ -84,6 +84,72 @@ describe "translation rules" do
       rule "actor A\nend\n", "actor A\n"
     end
 
+    it "maps a one-line `rescue` to `try`, around the value" do
+      rule <<-SPK, <<-PONY
+        class C
+          def f(xs : Array(Int32)) : Int32
+            a = xs.pop! rescue 0
+            return xs.pop! rescue 1 if a > 1
+            xs.pop! rescue 2
+          end
+        end
+        SPK
+        class C
+          new create() =>
+            None
+
+          fun f(xs: Array[I32]): I32 =>
+            var a = try xs.pop()? else 0 end
+            if a > 1 then
+              return try xs.pop()? else 1 end
+            end
+            try xs.pop()? else 2 end
+
+        PONY
+    end
+
+    it "moves class methods into a primitive, and points their calls at it" do
+      rule <<-SPK, <<-PONY
+        class Stack(T : val)
+          MAX = 9
+          def self.single(x : T) : Stack(T)
+            s = new
+            s.push(x, MAX)
+            s
+          end
+          def push(x : T, max : Int32)
+          end
+        end
+        actor Main
+          def self.new(env : Env)
+            Stack(Int32).single(7)
+          end
+        end
+        SPK
+        class Stack[T: Any val]
+          new create() =>
+            None
+
+          fun push(x: T, max: I32) =>
+            None
+
+        primitive SpkConstStack
+          fun const_max(): I32 =>
+            9
+
+        primitive SpkSelfStack[T: Any val]
+          fun single(x: T): Stack[T] =>
+            var s = Stack[T].create()
+            s.push(x, SpkConstStack.const_max())
+            s
+
+        actor Main
+          new create(env: Env) =>
+            SpkSelfStack[I32].single(7)
+
+        PONY
+    end
+
     it "maps method forms" do
       rule <<-SPK, <<-PONY
         class C
@@ -92,8 +158,6 @@ describe "translation rules" do
           def self.new(env : Env)
           end
           def iso self.new
-          end
-          def self.from_pair(a : A)
           end
           def first! : A
           end
@@ -117,9 +181,6 @@ describe "translation rules" do
             None
 
           new iso create() =>
-            None
-
-          new from_pair(a: A) =>
             None
 
           fun first(): A ? =>
@@ -992,7 +1053,7 @@ describe "translation rules" do
       main = ->(body : String) { "actor Main\n  def self.new(env : Env)\n    #{body}\n  end\nend\n" }
       expect_raises(ParseError, "2 targets but 3 values") { Parser.parse(main.call("a, b = 1, 2, 3")) }
       expect_raises(ParseError, "invalid assignment target") { Parser.parse(main.call("a, 1 = 1, 2")) }
-      expect_raises(ParseError, Rules::CONSTRUCTOR_RETURN) { lower("class A\n  def self.make : Int64\n    1_i64\n  end\nend\n") }
+      expect_raises(ParseError, Rules::CONSTRUCTOR_RETURN) { lower("class A\n  def self.new : Int64\n    1_i64\n  end\nend\n") }
       expect_raises(ParseError, Rules::MULTIPLE_ASSIGN_VALUE) { lower("class A\n  def f : Int64\n    a, b = 1_i64, 2_i64\n  end\nend\n") }
     end
   end
@@ -1036,13 +1097,13 @@ describe "translation rules" do
       rule in_main("c = Colour::Green"), <<-PONY
         actor Main
           new create(env: Env) =>
-            var c = ColourGreen
+            var c: Colour = ColourGreen
 
         PONY
       rule in_main("c = Colour::Green\ncase c\nin Colour::Red then 1\nend"), <<-'PONY'
         actor Main
           new create(env: Env) =>
-            var c = ColourGreen
+            var c: Colour = ColourGreen
             match \exhaustive\ c
             | let _: ColourRed =>
               1

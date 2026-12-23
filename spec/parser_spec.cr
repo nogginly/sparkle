@@ -233,6 +233,44 @@ describe Parser do
     expect_raises(ParseError, message) { expr("Array[Int32].new") }
   end
 
+  it "rejects Crystal's def initialize, naming def self.new" do
+    expect_raises(ParseError, "a constructor is written `def self.new(…)`, not Crystal's `def initialize(…)`; call it as `Type.new(…)`") do
+      Parser.parse("class A\n  def initialize(x : Int32)\n  end\nend\n")
+    end
+  end
+
+  it "names Sparkle's form for declarations from other languages" do
+    {
+      "var x = 1"         => "a local needs no `var`: its first assignment declares it, as in `x = …`",
+      "let x : Int32 = 1" => "a local needs no `let`: its first assignment declares it, as in `x = …`",
+      "x = State.Idle"    => "a type's member or constant is read with `::`: `State::Idle`, not `State.Idle`",
+      "for e in xs"       => "Sparkle has no `for`: write `xs.each do |e| … end`",
+      "(1, 2)"            => "a tuple is written with braces: `{a, b}`, not `(a, b)`",
+      "x : (A, B) = y"    => "a tuple type is written with braces: `{A, B}`, not `(A, B)`",
+    }.each do |source, message|
+      expect_raises(ParseError, message) { Parser.parse("class A\n  def f\n    #{source}\n  end\nend\n") }
+    end
+    constant = "a constant belongs to a type: write `PRICE = …` inside one, as in `primitive Config`, and read it as `Config::PRICE`"
+    ["const PRICE = 3\n", "PRICE = 3\n", "PRICE : Int32 = 3\n"].each do |source|
+      expect_raises(ParseError, constant) { Parser.parse(source) }
+    end
+    expect_raises(ParseError, "Sparkle has no `private`: a name that starts with `_`, as in `def _name`, is private to its package") do
+      Parser.parse("class A\n  private def f\n  end\nend\n")
+    end
+  end
+
+  it "keeps `var` as an ordinary name" do
+    Parser.parse("class A\n  def f\n    var = 1\n    var += 1\n  end\nend\n")
+  end
+
+  it "reads `rescue` and `ensure` in a method as covering its body" do
+    method = Parser.parse("class A\n  def f\n    1\n  rescue\n    2\n  ensure\n    3\n  end\nend\n").items.first.as(TypeDecl).methods.first
+    body = method.body.as(Array(Expr))
+    body.size.should eq 1
+    whole = body[0].as(Begin)
+    {whole.body.size, whole.rescue_body.try(&.size), whole.ensure_body.try(&.size)}.should eq({1, 1, 1})
+  end
+
   it "rejects consume of a call" do
     expect_raises(ParseError, /`consume` takes a local's name or a field/) { expr("consume s.lower") }
   end
