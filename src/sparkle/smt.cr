@@ -94,16 +94,10 @@ module Sparkle
           io << "(pop)\n"
         end
       end
-      output = IO::Memory.new
-      error = IO::Memory.new
-      status = begin
-        Process.run("z3", ["-in", "-smt2"], input: IO::Memory.new(script), output: output, error: error)
-      rescue File::NotFoundError | IO::Error
-        raise Failure.new("z3 not found: install it (apt install z3, brew install z3, or pip install z3-solver) to use `sparkle prove`")
-      end
-      lines = output.to_s.lines.reject(&.empty?)
+      output, error, status = ask(script)
+      lines = output.lines.reject(&.empty?)
       queries.map do |query|
-        verdict = lines.shift? || raise Failure.new("z3 stopped early: #{error.to_s.strip} #{status.exit_code}")
+        verdict = lines.shift? || raise Failure.new("z3 stopped early (#{status}): #{error.strip}")
         values = {} of String => String
         unless query.shown.empty?
           text = take_value(lines)
@@ -115,6 +109,24 @@ module Sparkle
         else              Answer.new(:unknown)
         end
       end
+    end
+
+    ATTEMPTS = 3
+
+    # What z3 prints for `script`, on its output and its errors. z3 can
+    # crash, rarely, on a script it answers the next time, so it is asked
+    # again then.
+    private def self.ask(script : String) : {String, String, Process::Status}
+      attempt = 1
+      loop do
+        output = IO::Memory.new
+        error = IO::Memory.new
+        status = Process.run("z3", ["-in", "-smt2"], input: IO::Memory.new(script), output: output, error: error)
+        return {output.to_s, error.to_s, status} if status.normal_exit? || attempt == ATTEMPTS
+        attempt += 1
+      end
+    rescue File::NotFoundError | IO::Error
+      raise Failure.new("z3 not found: install it (apt install z3, brew install z3, or pip install z3-solver) to use `sparkle prove`")
     end
 
     # `query` as an SMT-LIB file of its own, for any solver: `unsat`

@@ -1,3 +1,4 @@
+require "file_utils"
 require "./spec_helper"
 
 include Sparkle
@@ -8,6 +9,21 @@ end
 
 private def z3_proves(claim : String) : Nil
   z3_verdict(claim).verdict.should eq :proved
+end
+
+# Runs the block with a `z3` first on the `PATH` that crashes the first
+# `times` times it is asked, then hands over to the real one.
+private def with_crashing_z3(times : Int32, &)
+  real = Process.find_executable("z3").as(String)
+  path = ENV["PATH"]
+  dir = File.join(Dir.tempdir, "sparkle-z3-#{Process.pid}-#{Random.rand(1_000_000)}")
+  Dir.mkdir_p(dir)
+  File.write(File.join(dir, "z3"), "#!/bin/sh\necho x >> #{dir}/runs\nif [ $(wc -l < #{dir}/runs) -le #{times} ]; then kill -SEGV $$; fi\nexec #{real} \"$@\"\n", perm: 0o755)
+  ENV["PATH"] = "#{dir}#{Process::PATH_DELIMITER}#{path}"
+  yield
+ensure
+  ENV["PATH"] = path
+  FileUtils.rm_rf(dir) if dir
 end
 
 describe Smt do
@@ -42,6 +58,13 @@ describe Smt do
   describe "with z3" do
     before_each do
       pending!("z3 not found") unless Process.find_executable("z3")
+    end
+
+    it "asks again when z3 crashes, and says so when it always does" do
+      with_crashing_z3(1) { z3_verdict("(= (+ 1 1) 2)").verdict.should eq :proved }
+      with_crashing_z3(9) do
+        expect_raises(Smt::Failure, /z3 stopped early \(SEGV\)/) { z3_verdict("(= (+ 1 1) 2)") }
+      end
     end
 
     it "proves a true claim" do
