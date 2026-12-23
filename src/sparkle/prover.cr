@@ -900,12 +900,12 @@ module Sparkle
     private def reaching(e : Call, receiver : Term?) : Term
       args = e.args.map { |arg| term(arg) }
       named = e.named.to_h { |arg| {arg.name, term(arg.value)} }
-      @stirred = true if stirs?(e, args + named.values)
+      @stirred = true if !reserves?(e) && stirs?(e, args + named.values)
       object = receiver.try { |found| tracked(found) }
       if target = callee(e, object)
         return contracted(e, target, args, named, object)
       end
-      if made = default_object(e)
+      if made = empty_array(e) || default_object(e)
         return made
       end
       lose(object, e) if object
@@ -2065,6 +2065,16 @@ module Sparkle
       new_array(e.of_type, e.elems.size.to_s, elems)
     end
 
+    # `Array(T).new`, or `Array(T).new(n)`, which only reserves space.
+    private def reserves?(e : Call) : Bool
+      e.name == "new" && !e.post && Prover.new_array?(e) && e.args.size <= 1 && e.named.empty?
+    end
+
+    private def empty_array(e : Call) : Term?
+      type = e.recv.as?(TypeRef).try(&.type) || return
+      new_array(element_type(type), "0", [] of Term) if reserves?(e)
+    end
+
     # The array a variable holds, when the prover knows its size.
     private def array_value(e : Expr) : Term?
       term = case e
@@ -3066,7 +3076,9 @@ module Sparkle
       proved = results.count { |result| result.verdict == :proved && result.assuming.empty? }
       assuming = count.call(:proved) - proved
       unproved = results.size - count.call(:proved)
-      "#{proved} proved, #{assuming} proved assuming, #{unproved} unproved (#{count.call(:counterexample)} counterexample, #{count.call(:unknown)} unknown, #{count.call(:not_covered)} not covered)"
+      counters = results.count { |result| counter?(result) }
+      counted = counters > 0 ? ", #{counters} unbounded counter#{"s" if counters > 1}" : ""
+      "#{proved} proved, #{assuming} proved assuming, #{unproved} unproved (#{count.call(:counterexample) - counters} counterexample#{counted}, #{count.call(:unknown)} unknown, #{count.call(:not_covered)} not covered)"
     end
 
     private def self.when_(values : Array({String, String})) : String

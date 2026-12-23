@@ -1246,7 +1246,32 @@ describe "sparkle prove" do
       "p.spk:7:5: overflow: counterexample, when @sum = 18446744073709551615, x = 1",
       "unbounded counters (1): each overflows only after its type's largest number of steps",
       "  p.spk:6:5: @count += 1",
-      "0 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+      "0 proved, 0 proved assuming, 2 unproved (1 counterexample, 1 unbounded counter, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
+  it "knows that Array(T).new is empty" do
+    _, lines = prove(<<-SPK)
+      class Bag
+        maintains @items.size == @count
+        @items : Array(Int32) = Array(Int32).new
+        @count : USize = 0
+      end
+
+      class C
+        def m
+          xs = Array(Int32).new(8)
+          xs.push(1)
+          xs.pop! rescue unreachable
+          xs.pop! rescue unreachable
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @items.size == @count after Bag.new: proved",
+      "p.spk:11:20: unreachable: proved",
+      "p.spk:12:20: unreachable: counterexample",
+      "2 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
