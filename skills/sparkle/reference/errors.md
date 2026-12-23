@@ -133,7 +133,29 @@ body
 ensure
 ```
 
-`ensure` runs after the body whether or not it failed, and after `rescue`. All three parts may be present, in the order `begin`, `rescue`, `ensure`.
+`ensure` runs after the body whether or not it failed, and after `rescue`. With no `rescue`, a failure goes on to the caller once `ensure` has run, so the method's name ends in `!`. All three parts may be present, in the order `begin`, `rescue`, `ensure`.
+
+A method needs no `begin` when they cover its whole body:
+
+```crystal
+primitive Read
+  def number(s : String) : Int32
+    s.i32!
+  rescue
+    0
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    env.out <~ print("#{Read.number("7")} #{Read.number("x")}")
+  end
+end
+```
+
+```text
+7 0
+```
 
 ## Where the compiler insists
 

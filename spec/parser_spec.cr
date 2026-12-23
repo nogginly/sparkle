@@ -244,6 +244,9 @@ describe Parser do
       "var x = 1"         => "a local needs no `var`: its first assignment declares it, as in `x = …`",
       "let x : Int32 = 1" => "a local needs no `let`: its first assignment declares it, as in `x = …`",
       "x = State.Idle"    => "a type's member or constant is read with `::`: `State::Idle`, not `State.Idle`",
+      "for e in xs"       => "Sparkle has no `for`: write `xs.each do |e| … end`",
+      "(1, 2)"            => "a tuple is written with braces: `{a, b}`, not `(a, b)`",
+      "x : (A, B) = y"    => "a tuple type is written with braces: `{A, B}`, not `(A, B)`",
     }.each do |source, message|
       expect_raises(ParseError, message) { Parser.parse("class A\n  def f\n    #{source}\n  end\nend\n") }
     end
@@ -258,6 +261,14 @@ describe Parser do
 
   it "keeps `var` as an ordinary name" do
     Parser.parse("class A\n  def f\n    var = 1\n    var += 1\n  end\nend\n")
+  end
+
+  it "reads `rescue` and `ensure` in a method as covering its body" do
+    method = Parser.parse("class A\n  def f\n    1\n  rescue\n    2\n  ensure\n    3\n  end\nend\n").items.first.as(TypeDecl).methods.first
+    body = method.body.as(Array(Expr))
+    body.size.should eq 1
+    whole = body[0].as(Begin)
+    {whole.body.size, whole.rescue_body.try(&.size), whole.ensure_body.try(&.size)}.should eq({1, 1, 1})
   end
 
   it "rejects consume of a call" do

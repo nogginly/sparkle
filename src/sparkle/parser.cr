@@ -132,6 +132,12 @@ module Sparkle
       error("a local needs no `#{t.text}`: its first assignment declares it, as in `#{peek.text} = …`", t)
     end
 
+    # Says how to loop, for `for x in xs`.
+    private def no_for(t : Token) : Nil
+      return unless t.text == "for" && t.kind.ident? && peek.kind.ident? && (peek(2).kw?("in") || peek(2).op?(","))
+      error("Sparkle has no `for`: write `xs.each do |#{peek.text}| … end`, where `xs` is the collection or range, as in `(0...n).each`", t)
+    end
+
     private def parse_toplevel : Node
       t = tok
       error("`use` is written `require` in Sparkle", t) if t.kw?("use")
@@ -384,23 +390,28 @@ module Sparkle
           break unless accept_op(",")
         end
       end
-      body = nil
+      body, expects, guarantees = bodiless ? {nil, [] of Clause, [] of Clause} : parse_method_body
+      Method.new(start.line, start.col, kind, cap, self_recv, name, params, ret, body, nt.line, nt.col, expects, guarantees, block, forall)
+    end
+
+    # A method's statements, `expects` and `guarantees`, up to its `end`.
+    private def parse_method_body : {Array(Expr), Array(Clause), Array(Clause)}
       expects = [] of Clause
       guarantees = [] of Clause
-      unless bodiless
-        error(Rules.one_line_def(@lines[tok.line - 1]?.try(&.[0, tok.col - 1].strip))) if tok.op?("=")
-        skip_separators
-        while tok.kw?("expects")
-          expects.concat(parse_clause)
-        end
-        while tok.kw?("guarantees")
-          guarantees.concat(parse_clause)
-        end
-        error("`expects` must come before `guarantees`") if tok.kw?("expects")
-        body = parse_stmts
-        expect_kw("end")
+      error(Rules.one_line_def(@lines[tok.line - 1]?.try(&.[0, tok.col - 1].strip))) if tok.op?("=")
+      skip_separators
+      while tok.kw?("expects")
+        expects.concat(parse_clause)
       end
-      Method.new(start.line, start.col, kind, cap, self_recv, name, params, ret, body, nt.line, nt.col, expects, guarantees, block, forall)
+      while tok.kw?("guarantees")
+        guarantees.concat(parse_clause)
+      end
+      error("`expects` must come before `guarantees`") if tok.kw?("expects")
+      at = tok
+      body = parse_stmts
+      body = [parse_handlers(at, body)] of Expr if tok.kw?("rescue") || tok.kw?("ensure")
+      expect_kw("end")
+      {body, expects, guarantees}
     end
 
     # One clause line: its word, then conditions separated by commas.
@@ -558,6 +569,7 @@ module Sparkle
       node = if t.op?("(")
                advance
                inner = parse_type
+               error("a tuple type is written with braces: `{A, B}`, not `(A, B)`") if tok.op?(",")
                expect_op(")")
                inner
              elsif t.op?("{")
@@ -672,6 +684,7 @@ module Sparkle
     private def parse_stmt : Array(Expr)
       t = tok
       no_declarator(t)
+      no_for(t)
       error("`#{t.text}` must open a `def` or `be`, before its body") if t.kw?("expects") || t.kw?("guarantees")
       return [checkpoint] of Expr if t.kw?("maintains") && @depth == @checkpoint_depth
       error("`maintains` must open a type, before its fields and methods, or stand at the top level of a loop's or block's body") if t.kw?("maintains")
@@ -1187,6 +1200,7 @@ module Sparkle
           e = rescued(e, parse_ternary)
         end
         skip_nl
+        error("a tuple is written with braces: `{a, b}`, not `(a, b)`") if tok.op?(",")
         expect_op(")")
         Paren.new(t.line, t.col, e)
       when "["
@@ -1427,14 +1441,17 @@ module Sparkle
 
     private def parse_begin : Expr
       t = advance
-      body = parse_stmts
-      rescue_body = nil
-      ensure_body = nil
+      handled = parse_handlers(t, parse_stmts)
+      expect_kw("end")
+      only = handled.body[0] if handled.rescue_body.nil? && handled.ensure_body.nil? && handled.body.size == 1
+      only.is_a?(Begin) ? only : handled
+    end
+
+    # `body` with the `rescue` and `ensure` that follow it, if any.
+    private def parse_handlers(at : Token, body : Array(Expr)) : Begin
       rescue_body = parse_stmts if accept_kw("rescue")
       ensure_body = parse_stmts if accept_kw("ensure")
-      expect_kw("end")
-      return body[0] if rescue_body.nil? && ensure_body.nil? && body.size == 1 && body[0].is_a?(Begin)
-      Begin.new(t.line, t.col, body, rescue_body, ensure_body)
+      Begin.new(at.line, at.col, body, rescue_body, ensure_body)
     end
   end
 end

@@ -22,7 +22,7 @@ Sparkle reads like Crystal, but it has no type inference across methods and no m
 | `raise "message"` | `raise` takes no value |
 | `raise "BUG: unreachable"`, `x.not_nil!` | `unreachable`: stops the program and cannot be rescued, as in `xs.pop! rescue unreachable`; see [errors](errors.md) |
 | `-1 % 2` is 1: `%` takes the divisor's sign | `-1 % 2` is -1: `%` takes the dividend's sign |
-| `begin … rescue ex : Foo` | `begin … rescue … end`; no exception types or values |
+| `begin … rescue ex : Foo` | `begin … rescue … end`; no exception types or values. `rescue` and `ensure` may close a `def` or a `begin`, not a `do` block |
 | `case … when Foo` | Also `when n : Foo` to bind the value |
 | Every object may be shared | Every reference has a capability, see below |
 | Fibers and channels | Actors: `on` declares a message handler, `<~` posts the message |

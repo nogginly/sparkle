@@ -156,6 +156,31 @@ module Sparkle
       end
     end
 
+    # Whether a failure in `body` can leave it: a `raise`, a cast or a call
+    # marked `!`, outside a `begin` that rescues it and outside a lambda.
+    def self.can_fail?(body : Array(Expr)) : Bool
+      body.any? { |stmt| can_fail?(stmt) }
+    end
+
+    def self.can_fail?(e : Expr) : Bool
+      case e
+      when Raise, AsCast then return true
+      when Index         then return true if e.bang
+      when Ident         then return e.name.ends_with?('!')
+      when Lambda        then return can_fail?(e.checks)
+      when Begin         then return can_fail?(e.rescue_body || e.body) || can_fail?(e.ensure_body || [] of Expr)
+      when Call
+        return true if e.name.ends_with?('!')
+        return [e.recv].concat(e.args).concat(e.named.map(&.value)).compact.any? { |part| can_fail?(part) } unless e.block.nil? || LOOP_METHODS.includes?(e.name) || Contracts.endless?(e)
+      end
+      found = false
+      Walk.map_children(e) do |child|
+        found ||= can_fail?(child)
+        child
+      end
+      found
+    end
+
     # Classes without a constructor get an explicit `create`, so instances are
     # `ref` (Pony infers `iso` for the implicit one, which cannot be aliased).
     def self.implicit_constructor?(d : TypeDecl) : Bool

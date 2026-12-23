@@ -14,7 +14,7 @@ flowchart LR
 ## 1. Lexical rules
 
 - Comments run from `#` to end of line and are dropped. A line that starts with `//` is an error that says comments start with `#`.
-- Declarations from other languages are errors that name Sparkle's form: `var x = 1` and `let x = 1` (a first assignment declares a local), `const X = 1` or `X = 1` outside a type (a constant belongs to a type), `private def` (a name starting with `_`), and `State.Idle` (`State::Idle`). `var`, `let` and `const` stay ordinary names.
+- Declarations from other languages are errors that name Sparkle's form: `var x = 1` and `let x = 1` (a first assignment declares a local), `const X = 1` or `X = 1` outside a type (a constant belongs to a type), `private def` (a name starting with `_`), and `State.Idle` (`State::Idle`). `var`, `let` and `const` stay ordinary names. So are `for x in xs` (`xs.each do |x| … end`), a tuple type `(A, B)` (`{A, B}`) and a tuple `(a, b)` (`{a, b}`); `for` stays an ordinary name too.
 - A newline ends a statement, except: after a binary operator, a comma, `.`, or an opening `(`/`[`/`{`; inside `(`…`)` and `[`…`]`; and when the next non-blank line starts with `.` (a method chain).
 - Identifiers: `[a-z_][A-Za-z0-9_]*`, optionally ending in `?` or `!` when that character follows immediately and is not itself followed by `=` (so `a != b` still lexes as `!=`). Constants: `[A-Z][A-Za-z0-9_]*` (never take a `?`/`!` suffix into the name).
 - Instance variables: `@name`.
@@ -416,6 +416,7 @@ A **literal expression** is an unsuffixed number, or one built from such numbers
 | Position | Sparkle | Pony |
 |---|---|---|
 | first untyped assignment | `x = c ? 1 : -2` / `a = [1, 2]` / `f = [1, 2.5]` | `var x: I32 = if c then 1 else -2 end` / `var a: Array[I32] = [1; 2]` / `var f: Array[F64] = [1; 2.5]` |
+| first untyped assignment of an `if`, `case` or `begin` whose every branch ends in a literal expression, or never gets to its end | `x = if c … 1 … else … 2 … end` | `var x: I32 = if c then 1 else 2 end` |
 | first untyped assignment of a tuple of literal expressions, strings and booleans | `t = {1, "a", true}` | `var t: (I32, String, Bool) = (1, "a", true)` |
 | receiver of a call, field read or index | `7.string` / `-1.abs` / `[1, 2].size` | `I32(7).string()` / `I32(-1).abs()` / `[as I32: 1; 2].size()` |
 | interpolated | `"#{1 + 2}"` | `(I32(1) + I32(2)).string()` |
@@ -437,6 +438,8 @@ Everywhere else (arguments, typed assignments, return values, operands) Pony inf
 | `when Colour::Red` / `in Colour::Red` | `\| let _: ColourRed =>` | matched by type, because Pony does not count a primitive with its own `eq` towards exhaustiveness |
 | `when .red?` | `\| let _: ColourRed =>` | an enum predicate as a pattern, as Crystal writes it. It names the one member of an enum in the package whose predicate is `red?`, so an exhaustive `case` with `in` branches stays exhaustive. It is an error when no enum, or more than one, has such a member (write `when Colour::Red`), and for any other `when .name` |
 | `begin … rescue … ensure … end` | `try … else … then … end` |
+| `begin … ensure … end` | `try … else error then … end`: with no `rescue`, a failure goes on once `ensure` has run, as in Crystal; Pony's `try` alone would drop it. Where nothing in the body can fail, there is no `else`, or, when the value is used, one that says it is unreachable |
+| `def f … rescue … ensure … end` | the body in such a `try`, as in Crystal: `rescue` and `ensure` there cover the whole body, after the clauses |
 | `x! rescue y` | `try x()? else y end`. In an assignment, `return`, `break` or `next`, the value is what is rescued: `a = x! rescue y` is `a = (x! rescue y)`. After a multiple assignment it is an error. An `if` or `unless` after it applies to the whole |
 | `raise` (takes no value) | `error` |
 | `unreachable` | see below |

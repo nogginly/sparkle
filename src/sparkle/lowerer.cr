@@ -673,11 +673,25 @@ module Sparkle
     private def begin_(e : Begin, value : Bool) : Node
       rescue_body = e.rescue_body
       ensure_body = e.ensure_body
-      @tree.node(Tk::TRY, at(e), [
+      kind = value && rescue_body.nil? && !Rules.can_fail?(e.body) ? Tk::TRY_NO_CHECK : Tk::TRY
+      @tree.node(kind, at(e), [
         seq(e, e.body, value),
-        rescue_body ? seq(e, rescue_body, value) : none,
+        rescue_body ? seq(e, rescue_body, value) : unhandled(e, value),
         ensure_body ? seq(e, ensure_body, false) : none,
       ])
+    end
+
+    # What follows a failure in a `begin` with no `rescue`: the failure goes
+    # on, after `ensure`. A body that cannot fail needs only an `else` that
+    # adds nothing to the type of its value.
+    private def unhandled(e : Begin, value : Bool) : Node
+      if Rules.can_fail?(e.body)
+        @tree.node(Tk::SEQ, at(e), [@tree.node(Tk::ERROR, at(e), [none])], scope: true)
+      elsif value
+        @tree.node(Tk::SEQ, at(e), [unreachable(Unreachable.new(e.line, e.col))], scope: true)
+      else
+        none
+      end
     end
 
     private def while_(e : While) : Node
@@ -880,7 +894,7 @@ module Sparkle
                @scope << target.name
                default = e.value
                declared = e.type
-               literal = declared ? nil : literal_default(default)
+               literal = declared ? nil : literal_default(default) || branches_default(default)
                type = if declared
                         type(declared)
                       elsif default.is_a?(TupleLit) && (tuple = tuple_default(default))
@@ -889,7 +903,7 @@ module Sparkle
                         @tree.nominal("Array", at(target), [nominal(literal, at(target))])
                       elsif literal
                         nominal(literal, at(target))
-                      elsif enum_name = enum_default(default)
+                      elsif enum_name = enum_default(default) || branches(default).try { |values| same_enum(values) }
                         whole = nominal(enum_name, at(target))
                         default.is_a?(ArrayLit) ? @tree.nominal("Array", at(target), [whole]) : whole
                       else
@@ -1067,6 +1081,33 @@ module Sparkle
         e.elems.each { |elem| kind = joined_kind(kind, literal_kind(elem)) }
         kind
       end
+    end
+
+    # The default type of the values that an `if`, a `case` or a `begin`
+    # gives, when each is a literal expression.
+    private def branches_default(e : Expr) : String?
+      values = branches(e) || return
+      kind : Symbol? = :int
+      values.each { |value| kind = joined_kind(kind, value.is_a?(ArrayLit) ? nil : literal_kind(value)) }
+      kind.try { |found| found == :float ? "F64" : "I32" }
+    end
+
+    # The values an `if`, a `case` or a `begin` may give, leaving out the
+    # branches that never get to their end; nil when one gives none.
+    private def branches(e : Expr) : Array(Expr)?
+      lists = case e
+              when If    then [e.then_, e.else_]
+              when Case  then e.whens.map(&.body.as(Array(Expr)?)) + (e.exhaustive ? [] of Array(Expr)? : [e.else_])
+              when Begin then [e.body, e.rescue_body].reject(Nil).map(&.as(Array(Expr)?))
+              else            return
+              end
+      values = [] of Expr
+      lists.each do |list|
+        last = list.try(&.last?) || return
+        next if last.is_a?(Raise | Return | Break | Next | Unreachable)
+        values.concat(branches(last) || [last])
+      end
+      values unless values.empty?
     end
 
     # `{1, "a"}` is `(I32, String)`: the type of a tuple literal whose items
