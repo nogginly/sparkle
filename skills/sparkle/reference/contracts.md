@@ -80,7 +80,38 @@ main.spk:5:20: receiver type is not a subtype of target type
                    ^
 ```
 
-An `iso` argument or result cannot be read in a clause: seen as `box`, it is a `tag`.
+An `iso` argument or result cannot be read in a clause: seen as `box`, it is a `tag`. The exception is an `expects` that asks an `iso` argument for its `size` or `empty?`:
+
+```crystal
+class Grid
+  maintains @cells.size == @rows * @width
+
+  @cells : Array(Float64)
+  @rows : USize
+  @width : USize
+
+  def self.new(rows : USize, width : USize, cells : iso Array(Float64))
+    expects rows <= 1_000 && width <= 1_000 && cells.size == rows * width
+    @rows = rows
+    @width = width
+    @cells = consume cells
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    cells = recover iso do
+      [1.0, 2.0] of Float64
+    end
+    grid = Grid.new(1, 2, consume cells)
+    env.out <~ print("made")
+  end
+end
+```
+
+```text
+made
+```
 
 ## Where each applies
 

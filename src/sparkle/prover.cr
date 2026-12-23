@@ -447,7 +447,7 @@ module Sparkle
       when IntLit, BoolLit  then literal(e)
       when Ident            then @vars[e.name]? || bare_call(e)
       when IVarRef          then @vars["@#{e.name}"]? || unknown(e)
-      when Paren            then term(e.expr)
+      when Paren, Consume   then term(e.expr)
       when Binary           then binary(e)
       when Unary            then unary(e)
       when Call             then call(e)
@@ -777,7 +777,7 @@ module Sparkle
       unless name
         arr = target.is_a?(Index) ? array_value(target.recv) : nil
         @stirred ||= arr.nil?
-        Walk.map_children(target) { |child| value(child); child }
+        write_place(target, arr)
         arr.try(&.array).try do |id|
           changed(id, :replaced, [v])
           written(id)
@@ -818,7 +818,7 @@ module Sparkle
       @stirred ||= Smt.integer(e.checked).nil? && !e.op.starts_with?('&')
       unless name
         @stirred = true
-        Walk.map_children(target) { |child| value(child); child }
+        write_place(target, target.is_a?(Index) ? array_value(target.recv) : nil)
         havoc if !renew_index(target) && changes_self?(target)
         return
       end
@@ -2147,13 +2147,32 @@ module Sparkle
         return Term.new(found.text, found.int, present: "(< #{int(args[0])} #{@vars[id].text})")
       end
       return fresh("value") unless e.bang
+      out_of_range(id, args)
+      id && args.size == 1 ? element(id) : fresh("value")
+    end
+
+    # Walks the parts of a place that is written, other than a variable;
+    # `arr` is the array it is an element of, when known. `a[i]! = v`
+    # raises when `i` is out of range, as reading it does.
+    @[Raises]
+    private def write_place(target : Expr, arr : Term?) : Nil
+      unless target.is_a?(Index)
+        Walk.map_children(target) { |child| value(child); child }
+        return
+      end
+      value(target.recv) unless arr
+      args = target.args.map { |arg| value(arg) }
+      out_of_range(arr.try(&.array), args) if target.bang
+    end
+
+    # The failure of a `!` index of `args` into the array `id`, if known.
+    private def out_of_range(id : String?, args : Array(Term)) : Nil
       if id && args.size == 1
         may_raise("(< #{int(args[0])} #{@vars[id].text})")
-        return element(id)
+      else
+        @unknown_failures << "[…]!"
+        may_raise(bool(fresh("ok", type: NamedType.new(0, 0, "Bool"))))
       end
-      @unknown_failures << "[…]!"
-      may_raise(bool(fresh("ok", type: NamedType.new(0, 0, "Bool"))))
-      fresh("value")
     end
 
     # A point where the walk may raise when `cond` is false: inside a

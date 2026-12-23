@@ -1036,6 +1036,61 @@ describe "sparkle prove" do
     ]
   end
 
+  it "knows that a write to an index may fail, and what its `rescue` then does" do
+    _, lines = prove(<<-SPK)
+      primitive P
+        def divide(xs : Array(USize)) : USize
+          n : USize = 1
+          begin
+            xs[9]! = 5
+          rescue
+            n = 0
+          end
+          10 / n
+        end
+
+        def zero(xs : Array(USize), i : USize)
+          expects i < xs.size
+          xs[i]! = 0 rescue unreachable
+          xs[i + 1]! = 0 rescue unreachable
+        end
+      end
+      SPK
+    lines.select(&.matches?(/zero|unreachable/)).map(&.sub(/, when.*/, "")).should eq [
+      "p.spk:9:5: division by zero: counterexample",
+      "p.spk:14:23: unreachable: proved",
+      "p.spk:15:27: unreachable: counterexample",
+    ]
+  end
+
+  it "keeps what it knows of an array through consume" do
+    _, lines = prove(<<-SPK)
+      class Bag
+        maintains @items.size == @n
+
+        @items : Array(Int64)
+        @n : USize
+
+        def self.new(n : USize, items : iso Array(Int64))
+          expects items.size == n
+          @n = n
+          @items = consume items
+        end
+
+        def ref clear(i : USize)
+          expects i < @n
+          @items[i]! = 0 rescue unreachable
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @items.size == @n after Bag.new: proved",
+      "p.spk:2:13: maintains @items.size == @n after Bag.clear: proved",
+      "p.spk:15:27: unreachable: proved",
+      "3 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+  end
+
   it "follows an array's size through push and pop!, and reads a one-line getter" do
     _, lines = prove(<<-SPK)
       class Stack
