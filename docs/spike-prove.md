@@ -208,7 +208,7 @@ flowchart TD
 
 1. **The stack is proved**: its `maintains` after each method, and `push`'s and `pop!`'s `guarantees`.
 2. **The buffer's `maintains @buffer.size + @promised <= @capacity` is proved** after every handler, and before each call to `release`. One hole remains: `release` is a loop, so its own proof is not covered, and the handlers rest on it.
-3. **What is left is loops, blocks and other objects.** The buffer's four "not covered" are a `while` (`release`) and three blocks (`each`, `times`). The stack's caller still cannot see another object's fields.
+3. **What is left is loops, blocks and other objects.** The buffer's four "not covered" are a `while` (`release`) and three blocks (`each`, `times`). The stack's caller could not yet see another object's fields; step 11 adds that.
 4. **Its 13 counterexamples** are 7 counters and sums, 2 `@promised -= 1` that the protocol keeps safe, and 4 in the producer's hash, which can overflow.
 5. **Aliasing is assumed away at entry.** Two fields are taken to hold different arrays. Within a method, an alias made there is followed.
 
@@ -387,6 +387,15 @@ The benchmarks have no such loops, so their numbers do not change.
 
 5. **A constant counts as fixed.** `N.to_usize.times`, with `N = 5` in the type, unrolls as `5.times` does, and so does `C::N` from elsewhere. `times` counts in `USize` and a constant is an `Int32`, so the conversion is part of the pattern; it is seen through when the value fits. The prover now reads such a constant as its value everywhere, which also proves the conversion's own check.
 
+### Step 11: a local object's state
+
+A caller could not prove `stack.pop` after `stack.push(1)`: the callee's fields were unknown outside it. The prover now follows an object while every reference to it is one the walk can see. The rules are in the spec, *Local objects*. Findings:
+
+1. **Walking beats summarising.** Most methods, like `push`, have no `guarantees`. Walking the callee's body at the call gives the exact state after it, at no cost in clauses, and the bounds (4 deep, 200 calls) keep it cheap: no example's `prove` takes noticeably longer.
+2. **One owner of the state.** The fields live under the object, not the name, so two names for one object need no aliasing rule. Two objects are never mistaken for one, as each construction has its own.
+3. **Losing track is the whole of soundness.** Any use the walk does not recognise ends the tracking. 420 random programs, about 30,000 calls with an `expects`, were compared with a model that ran them on every small input: no call proved could fail. With the losing step removed, the same test finds false proofs.
+4. **Results.** `examples/contracts` goes from 16 proved to 19, `examples/packages` from none to 4, and `examples/unreachable` is proved outright. No example lost a proof.
+
 ## Conclusions
 
 **Can Sparkle prove that its checks cannot fail?** For the code Sparkle compiles today, yes, with loops and blocks that state what they `maintain`. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
@@ -395,7 +404,7 @@ What stands between the benchmarks and a full proof, in order of what it would u
 
 1. **Missing contracts.** `Account.new` lacks `expects balance >= 0`, and the `deposit` handlers lack a ceiling. The prover finds these and the programmer adds them; that is the point of it.
 2. **Counters.** Grouped, they are no longer noise. Proving them needs a bound in `maintains`, or a rule that a counter of 64 bits does not overflow, which is an assumption to make in the open, if at all.
-3. **Other objects' fields.** `account.withdraw(30)` expects `amount <= @balance`, a field the caller cannot see. Following fields through calls needs aliasing ruled out; Pony's capabilities could do that, as an `iso` object has one name.
+3. **Objects a method did not make.** `account.withdraw(30)` is proved when the method made `account` (step 11). When it was passed in or read from a field, others may refer to it, and its state is unknown. Pony's capabilities could narrow this, as an `iso` object has one name.
 4. **Protocols between actors.** `@promised -= 1` is safe because producers only send `data` when promised. One handler's proof cannot see that.
 5. **Yielding methods that assign fields.** They are an error today, so neither run nor proved.
 

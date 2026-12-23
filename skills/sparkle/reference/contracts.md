@@ -293,4 +293,39 @@ class Grid
 end
 ```
 
+`sparkle prove` also follows an object your method makes, so it can prove that you use the object as its contracts ask:
+
+```crystal
+class Stack
+  @items : Array(Int32) = [] of Int32
+
+  def ref push(x : Int32)
+    @items.push(x)
+  end
+
+  def ref pop : Int32
+    expects @items.size > 0
+    @items.pop! rescue unreachable
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    stack = Stack.new
+    stack.push(5)
+    stack.pop
+    stack.pop
+  end
+end
+```
+
+```prove
+main.spk:18:5: expects @items.size > 0 of Stack.pop: proved
+main.spk:19:5: expects @items.size > 0 of Stack.pop: counterexample
+```
+
+- It follows an object of a `class` while only your locals refer to it. Store it in a field or an array, or send it to an actor, and the report says `not covered`, with the line where it lost track.
+- In a loop, say what stays true of the object: `maintains stack.size == i`, where `size` is a getter.
+- To prove a call on an object you were given, state what you need in your own `expects`, through a getter, or test it first and handle the other case. The prover does not know that object's state, so the call itself stays `not covered`.
+
 Clauses on a method that yields, an abstract method or a `tag` method are not supported yet. See [limits](limits.md).

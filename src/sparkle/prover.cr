@@ -54,8 +54,9 @@ module Sparkle
 
     # A value: its SMT-LIB text, and whether it is an integer. An array
     # names the variable `#k` that holds its size, shared by every alias;
-    # an optional may say when it is present.
-    private record Term, text : String, int : Bool, array : String? = nil, present : String? = nil
+    # an optional may say when it is present; an object the prover follows
+    # is named by its variable `$k` (see `Objects` below).
+    private record Term, text : String, int : Bool, array : String? = nil, present : String? = nil, object : String? = nil
 
     # What `a.all? { |x| P }` in a clause says of each element: `P`'s
     # text with `ELEMENT` for `x`, for arrays of the element type `type`.
@@ -149,6 +150,17 @@ module Sparkle
 
     @path = ""
     @named = {} of String => TypeDecl
+    @homes = {} of UInt64 => String
+
+    @objects = {} of String => TypeDecl
+    @lost = {} of String => {String, Int32}
+    @leaky = {} of String => Bool
+    @self_object : String? = nil
+    @returns : Array(Arm)? = nil
+    @silent = false
+    @foreign = false
+    @walks = 0
+    @walking = [] of UInt64
 
     # `receivers` holds the printed receiver type of each call, by the
     # file, line and column of its method name, as a type-check round
@@ -157,6 +169,7 @@ module Sparkle
       @programs.each do |program|
         program.items.each { |item| @named[item.name] = item if item.is_a?(TypeDecl) }
       end
+      @programs.each_with_index { |program, i| program.items.each { |item| @homes[item.object_id] = @files[i] } }
     end
 
     # Collects the obligations of every method in the root package.
@@ -259,7 +272,7 @@ module Sparkle
       result = nil
       list.each_with_index do |stmt, i|
         if value && i == list.size - 1
-          result = value(stmt)
+          result = term(stmt)
         else
           statement(stmt)
         end
@@ -288,6 +301,13 @@ module Sparkle
       @holding = {} of String => String
       @contents = {} of String => Change
       @definitions = [] of String
+      @objects = {} of String => TypeDecl
+      @lost = {} of String => {String, Int32}
+      @self_object = nil
+      @returns = nil
+      @silent = false
+      @foreign = false
+      @walks = 0
     end
 
     # Whether `maintains` must hold after `m`, as Contracts checks it.
@@ -370,6 +390,7 @@ module Sparkle
     # would have stopped otherwise. `op` names the operation whose check
     # this is, if any.
     private def obligation(at : Node, what : String, claim : String, op : String = "") : Nil
+      return @facts << claim if @silent
       query = Smt::Query.new(@decls.dup, @definitions + @facts, claim, @inputs.keys)
       col, inlined = column(at)
       @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id, op: op, path: @path, at: {at.line, at.col}, sizes: @stirred ? @sizes.dup : [] of String)
@@ -379,6 +400,7 @@ module Sparkle
     # An obligation the prover cannot decide, for the check `op` names, if
     # any; `stops` when the walk of the method ends there.
     private def uncovered(at : Node, reason : String, op : String = "", stops : Bool = false) : Nil
+      return if @silent
       col, inlined = column(at)
       @obligations << Obligation.new(@file, at.line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"), method: @label, promise: @promising, node: at.object_id, op: op, path: @path, at: {at.line, at.col}, stops: stops)
     end
@@ -397,32 +419,45 @@ module Sparkle
       at.col < Inliner::SYNTHETIC_COLUMN ? {at.col, ""} : {1, " in an inlined method"}
     end
 
-    private def statement(e : Expr) : Nil
+    private def statement(e : Expr) : Term?
       case e
       when Assign   then assign(e)
       when OpAssign then op_assign(e)
-      else               value(e)
+      else               term(e)
       end
     end
 
-    # The term for `e`, recording the obligations of the checks inside it.
+    # The term for `e`, for a use that cannot follow an object: one that
+    # `e` gives is lost. `Raises` is stated, here and on `term`, as Crystal
+    # does not infer it for the two, which call each other, and would then
+    # skip the `rescue` of a caller.
+    @[Raises]
     private def value(e : Expr) : Term
+      found = term(e)
+      if (id = found.object) && !@clause
+        lose(id, e)
+      end
+      found
+    end
+
+    # The term for `e`, recording the obligations of the checks inside it.
+    @[Raises]
+    private def term(e : Expr) : Term
       case e
-      when IntLit, BoolLit then literal(e)
-      when Ident           then @vars[e.name]? || bare_call(e)
-      when IVarRef         then @vars["@#{e.name}"]? || unknown(e)
-      when Paren           then value(e.expr)
-      when Binary          then binary(e)
-      when Unary           then unary(e)
-      when Call            then call(e)
-      when Old             then old(e)
-      when ResultRef       then @vars["result"]? || unknown(e)
-      when Recover         then recovered(e)
-      when Sequence        then sequence(e)
-      when Assign          then assign(e) || unknown(e)
-      when OpAssign        then op_assign(e) || unknown(e)
-      when Checkpoint      then checkpoint_(e)
-      else                      other(e)
+      when IntLit, BoolLit  then literal(e)
+      when Ident            then @vars[e.name]? || bare_call(e)
+      when IVarRef          then @vars["@#{e.name}"]? || unknown(e)
+      when Paren            then term(e.expr)
+      when Binary           then binary(e)
+      when Unary            then unary(e)
+      when Call             then call(e)
+      when Old              then old(e)
+      when ResultRef        then @vars["result"]? || unknown(e)
+      when Recover          then recovered(e)
+      when Sequence         then sequence(e)
+      when Assign, OpAssign then statement(e) || unknown(e)
+      when Checkpoint       then checkpoint_(e)
+      else                       held(e) || other(e)
       end
     end
 
@@ -560,6 +595,7 @@ module Sparkle
       live = arms.compact_map { |guard, a| a ? {guard, a} : nil }
       raise PathEnd.new if live.empty?
       arms.each { |guard, a| @facts << "(not #{guard})" unless a }
+      split_objects(live.map(&.[1])) if live.size > 1
       if live.size == 1
         guard, only = live[0]
         @facts << guard
@@ -602,8 +638,12 @@ module Sparkle
 
     private def return_(e : Return) : Term
       raise Untranslatable.new if @clause
-      result = (v = e.value) ? value(v) : nil
-      finish(result, e)
+      result = (v = e.value) ? term(v) : nil
+      if returns = @returns
+        returns << Arm.new(@vars.dup, @facts.dup, result, @assumed.dup)
+      else
+        finish(result, e)
+      end
       raise PathEnd.new
     end
 
@@ -636,7 +676,7 @@ module Sparkle
       return run_(e) unless e.maintains.empty?
       return unknown(e) if e.body.empty?
       e.body[0...-1].each { |stmt| statement(stmt) }
-      value(e.body.last)
+      term(e.body.last)
     end
 
     private def old(e : Old) : Term
@@ -729,7 +769,7 @@ module Sparkle
         call(Call.new(e.line, e.col, recv, "#{target.name}=", [e.value], [] of NamedArg, nil, true, target.name_line, target.name_col))
         return
       end
-      v = value(e.value)
+      v = target.is_a?(Ident) ? term(e.value) : value(e.value)
       name = case target
              when Ident   then target.name
              when IVarRef then "@#{target.name}"
@@ -745,6 +785,7 @@ module Sparkle
         havoc if arr.nil? && changes_self?(target)
         return
       end
+      v = Term.new(v.text, v.int, v.array, v.present) unless target.is_a?(Ident)
       int = Smt.integer(e.type) || @types[name]? || value_type(e.value)
       if int && v.int
         @facts << Smt.in_range(v.text, int)
@@ -801,6 +842,9 @@ module Sparkle
         return id ? all_term(id, block) : nil
       end
       return if e.block
+      if @clause && recv && (read = object_read(e, recv))
+        return read
+      end
       if recv && (arr = array_value(recv))
         array_call(e, arr)
       elsif (recv.nil? || recv.is_a?(SelfRef)) && e.args.empty? && e.named.empty? && (body = getter(e.name))
@@ -810,10 +854,11 @@ module Sparkle
       end
     end
 
-    # `P.name` read in place, for a getter of the primitive `P`.
+    # `P.name` read in place, for a getter of the primitive `P`. One that
+    # returns an object is walked as a call, which can follow it.
     private def primitive_getter(e : Call) : Term?
-      decl = callee(e).try(&.[0]) || return
-      return unless decl.kind == "primitive"
+      decl, m = callee(e) || return
+      return if decl.kind != "primitive" || returns_object?(m)
       body = getter(e.name, decl) || return
       saved = @decl
       @decl = decl
@@ -844,18 +889,30 @@ module Sparkle
         v = value(recv)
         return plain?(recv) && v.int ? wrapped(v, PONY_TARGETS[e.name]) : fresh("value")
       end
-      value(recv) if recv
-      args = e.args.map { |arg| value(arg) }
-      named = e.named.to_h { |arg| {arg.name, value(arg.value)} }
-      @stirred = true if stirs?(e, args + named.values)
-      if target = callee(e)
-        contracted(e, target, args, named)
-      else
-        (args + named.values).each { |arg| passed(arg) }
-        havoc if !e.post && changes_self?(e)
-        partial(e)
-        fresh("value")
+      receiver = recv ? term(recv) : nil
+      if receiver && (id = receiver.array) && @vars.has_key?(id)
+        return array_call(e, receiver)
       end
+      reaching(e, receiver)
+    end
+
+    # A call that runs a method, on `receiver` when it names one.
+    private def reaching(e : Call, receiver : Term?) : Term
+      args = e.args.map { |arg| term(arg) }
+      named = e.named.to_h { |arg| {arg.name, term(arg.value)} }
+      @stirred = true if stirs?(e, args + named.values)
+      object = receiver.try { |found| tracked(found) }
+      if target = callee(e, object)
+        return contracted(e, target, args, named, object)
+      end
+      if made = default_object(e)
+        return made
+      end
+      lose(object, e) if object
+      (args + named.values).each { |arg| passed(arg, e) }
+      havoc if !e.post && changes_self?(e)
+      partial(e)
+      fresh("value")
     end
 
     # Whether the call `e` may run code that changes an array that exists:
@@ -901,7 +958,8 @@ module Sparkle
 
     # An array passed to a call: another reference may hold it from then
     # on, and it may come back changed (`forget`).
-    private def passed(arg : Term) : Nil
+    private def passed(arg : Term, at : Expr? = nil) : Nil
+      arg.object.try { |id| lose(id, at) }
       escaped(arg)
       forget(arg)
     end
@@ -1316,31 +1374,47 @@ module Sparkle
 
     # A call to a method the prover found: its `expects` are proved, and
     # unless it is a message, its `guarantees` are assumed for the result.
-    private def contracted(e : Call, target : {TypeDecl, Method, Bool}, args : Array(Term), named : Hash(String, Term)) : Term
+    private def contracted(e : Call, target : {TypeDecl, Method, Bool}, args : Array(Term), named : Hash(String, Term), object : String? = nil) : Term
       decl, m, own = target
       scope = bindings(m, args, named)
       @made[e.object_id] = made_fields(decl, m, scope) if m.self_recv
       if !own && (made = e.recv.try { |recv| @made[recv.object_id]? })
         scope = made.merge(scope)
       end
-      entry = own ? scope.merge(fields(@vars)) : scope
-      expects(e, decl, m, own, entry)
       terms = args + named.values
+      entry = own ? scope.merge(fields(@vars)) : scope
+      entry = shared_vars(@vars).merge(scope).merge(state(object)) if object
+      expects(e, decl, m, own, entry)
+      followed(e, target, terms, scope, entry, object) || unseen(e, target, terms, scope, entry, object)
+    end
+
+    # A call whose body the walk does not follow: what it may change is
+    # forgotten, and its promises are assumed.
+    private def unseen(e : Call, target : {TypeDecl, Method, Bool}, terms : Array(Term), scope : Hash(String, Term), entry : Hash(String, Term), object : String?) : Term
+      decl, m, own = target
       confined = confined?(e, decl, m, terms)
-      terms.each { |arg| confined ? forget(arg) : passed(arg) } unless confined && reads_only?(m)
+      terms.each { |arg| confined ? forget(arg) : passed(arg, e) } unless confined && reads_only?(m)
       havoc if !e.post && changes_self?(e) && (!own || mutates?(m))
       partial(e)
-      result = returned(e, decl, m)
+      made = m.self_recv && !e.post ? unseen_new(decl) : nil
+      result = made ? object_term(made) : returned(e, decl, m)
       return result if e.post
-      after = scope.merge({"result" => result})
-      after.merge!(fields(@vars)) if own
-      kept = own && maintained?(m)
+      id = after_unseen(object, decl, m, e) || made
+      after = after_call(scope, result, own, id)
+      kept = (own || !id.nil?) && maintained?(m)
       in_scope(after, entry, decl) do
         m.guarantees.each { |clause| assume(clause) }
         decl.maintains.each { |clause| assume(clause) } if kept
       end
       @assumed << "#{decl.name}.#{m.name}" if !m.guarantees.empty? || (kept && !decl.maintains.empty?)
       result
+    end
+
+    # What the clauses of a method see once a call of it has returned.
+    private def after_call(scope : Hash(String, Term), result : Term, own : Bool, id : String?) : Hash(String, Term)
+      after = scope.merge({"result" => result})
+      return after.merge(fields(@vars)) if own
+      id ? after.merge(state(id)) : after
     end
 
     # A call's result: a new array of unknown size and contents when `m`
@@ -1399,12 +1473,12 @@ module Sparkle
     # being proved, when the prover can tell: a call on `self`, on a named
     # type (a primitive's own methods among them), or on a receiver whose
     # type a round reported.
-    private def callee(e : Call) : {TypeDecl, Method, Bool}?
+    private def callee(e : Call, object : String? = nil) : {TypeDecl, Method, Bool}?
       recv = e.recv
       decl = case recv
              when Nil, SelfRef then @decl
              when TypeRef      then (type = recv.type).is_a?(NamedType) ? @named[type.name]? : nil
-             else                   receiver_decl(e)
+             else                   object ? @objects[object] : receiver_decl(e)
              end
       decl || return
       static = recv.is_a?(TypeRef)
@@ -1439,13 +1513,13 @@ module Sparkle
     private def expects(e : Call, decl : TypeDecl, m : Method, own : Bool, scope : Hash(String, Term)) : Nil
       label = "#{decl.name}.#{m.name}"
       clauses = m.expects.map { |clause| {clause, "expects #{clause.text} of #{label}"} }
-      if own && !e.post && maintained?(m)
+      if own && !e.post && !@silent && maintained?(m)
         decl.maintains.each { |clause| clauses << {clause, "maintains #{clause.text} before #{label}"} }
       end
       clauses.each do |clause, what|
         in_scope(scope, scope, decl) { obligation(e, what, bool(clause_term(clause.cond))) }
       rescue Untranslatable
-        why = !own && reads_state?(clause, m) ? "it reads the object's state, which the prover does not know here" : "it uses something the prover cannot model"
+        why = !own && reads_state?(clause, m) ? "it reads the object's state, which the prover does not know here#{lost_at(e)}" : "it uses something the prover cannot model"
         uncovered(e, "#{what}: #{why}")
       end
     end
@@ -1470,13 +1544,458 @@ module Sparkle
     # sizes and contents of arrays stay known.
     private def in_scope(vars : Hash(String, Term), entry : Hash(String, Term), decl : TypeDecl, &) : Nil
       saved = {@vars, @entry, @decl}
-      arrays = @vars.select { |name, _| name.starts_with?('#') || name.starts_with?('%') }
-      @vars, @entry, @decl = arrays.merge(vars), entry, decl
+      @vars, @entry, @decl = shared_vars(@vars).merge(vars), entry, decl
       begin
         yield
       ensure
         @vars, @entry, @decl = saved
       end
+    end
+
+    # Objects. A new object of a class is followed while every reference to
+    # it is one the walk knows: locals, and `self` in its own methods. Its
+    # variable `$k` is present while it is, and `$k@f` holds its field `@f`;
+    # while one of its methods is walked in place, `@f` does. A use the walk
+    # cannot follow loses it (`lose`), as another reference may change it
+    # from then on.
+
+    MAX_WALKS = 200
+    MAX_DEPTH =   4
+
+    # The followed object that `term` is, if any.
+    private def tracked(term : Term) : String?
+      term.object.try { |id| id if @vars.has_key?(id) }
+    end
+
+    # Whether the object whose method is being walked is followed, so that
+    # only its own methods can change it.
+    private def alone? : Bool
+      !!@self_object.try { |id| @vars.has_key?(id) }
+    end
+
+    private def self_term : Term?
+      @self_object.try { |id| Term.new(fresh("self").text, true, object: id) if @vars.has_key?(id) }
+    end
+
+    private def class_type?(decl : TypeDecl?) : Bool
+      !decl.nil? && decl.kind == "class" && !Rules.inline_only?(decl) && declarations(decl).size == 1
+    end
+
+    # The variables that no method's scope hides: arrays and objects.
+    private def shared_vars(vars : Hash(String, Term)) : Hash(String, Term)
+      vars.select { |name, _| name.starts_with?('#') || name.starts_with?('%') || name.starts_with?('$') }
+    end
+
+    # The fields of object `id`, as its methods name them.
+    private def state(id : String) : Hash(String, Term)
+      prefix = "#{id}@"
+      own = @self_object == id
+      @vars.compact_map do |name, term|
+        next own && name.starts_with?('@') ? {name, term} : nil unless name.starts_with?(prefix)
+        {name.lchop(id), term} unless own
+      end.to_h
+    end
+
+    # Stops following object `id`, which `at` used in a way the walk cannot
+    # follow. What it holds may change from now on.
+    private def lose(id : String, at : Expr? = nil) : Nil
+      return unless @vars.has_key?(id)
+      if at && !@silent
+        names = @vars.compact_map { |name, term| name if term.object == id }
+        @lost[id] = {names.first? || "it", at.line}
+      end
+      drop_arrays(@vars, state(id))
+      @vars.delete(id)
+      @vars.reject! { |name, _| name.starts_with?("#{id}@") }
+    end
+
+    # Forgets the sizes and contents of the arrays that `fields` hold.
+    private def drop_arrays(vars : Hash(String, Term), fields : Hash(String, Term)) : Nil
+      fields.each_value do |term|
+        array = term.array || next
+        @trusted.delete(array)
+        vars.delete(array)
+        vars.delete("%#{array}")
+      end
+    end
+
+    # Why the prover no longer knows the state of the call's receiver.
+    private def lost_at(e : Call) : String
+      recv = e.recv
+      id = recv.is_a?(Ident) ? @vars[recv.name]?.try(&.object) : nil
+      name, line = id.try { |object| @lost[object]? } || return ""
+      ": it lost track of `#{name}` on line #{line}, where something else may have kept it"
+    end
+
+    # Where branches give a name, or a value, different objects, none of
+    # them is followed after the join.
+    private def split_objects(arms : Array(Arm)) : Nil
+      names = arms.flat_map(&.vars.keys).to_set
+      mixed = names.compact_map { |name| arms.map { |a| a.vars[name]?.try(&.object) }.to_set }
+      mixed << arms.map(&.value.try(&.object)).to_set
+      gone = mixed.select { |ids| ids.size > 1 }.flat_map(&.to_a).compact.to_set
+      return if gone.empty?
+      arms.each do |a|
+        saved, @vars = @vars, a.vars
+        gone.each { |id| lose(id) }
+        @vars = saved
+      end
+    end
+
+    # `self`, or a field read from outside, where the object is followed.
+    private def held(e : Expr) : Term?
+      case e
+      when SelfRef   then self_term
+      when FieldRead then field_of(e)
+      end
+    end
+
+    # `x.@name` on a followed object.
+    private def field_of(e : FieldRead) : Term?
+      recv = e.recv
+      id = recv.is_a?(Ident) ? @vars[recv.name]?.try { |found| tracked(found) } : nil
+      id.try { |object| state(object)["@#{e.name.lchop('@')}"]? }
+    end
+
+    # In a clause, a getter of a followed object, read in place.
+    private def object_read(e : Call, recv : Expr) : Term?
+      return unless recv.is_a?(Ident) && e.args.empty? && e.named.empty?
+      id = @vars[recv.name]?.try { |found| tracked(found) } || return
+      decl = @objects[id]
+      body = getter(e.name, decl) || return
+      found = nil
+      scope = state(id)
+      in_scope(scope, scope, decl) { found = inline(body) }
+      found
+    end
+
+    # `Foo.new` where `Foo` declares no constructor: an object whose fields
+    # have their defaults.
+    private def default_object(e : Call) : Term?
+      type = e.recv.as?(TypeRef).try(&.type)
+      decl = type.is_a?(NamedType) ? @named[type.name]? : nil
+      return if decl.nil? || e.name != "new" || e.post || !class_type?(decl) || !Rules.implicit_constructor?(decl)
+      id = new_object(decl)
+      in_place_of(decl, nil, id, false, {} of String => Term, true) || return
+      object_term(id)
+    end
+
+    private def new_object(decl : TypeDecl) : String
+      id = "$" + symbol("object")
+      @objects[id] = decl
+      @vars[id] = Term.new("true", false)
+      id
+    end
+
+    private def object_term(id : String) : Term
+      Term.new(fresh("object").text, true, object: id)
+    end
+
+    # A new object whose constructor the walk could not follow, with
+    # unknown fields; nil when its methods may hand it to others.
+    private def unseen_new(decl : TypeDecl) : String?
+      return if !class_type?(decl) || leaks?(decl)
+      id = new_object(decl)
+      forget_fields(id)
+      id
+    end
+
+    # Whether the object `object`, after a call of `m` whose body the walk
+    # could not follow, is still followed: with unknown fields when `m`
+    # may change them, and not when its methods may hand it to others.
+    private def after_unseen(object : String?, decl : TypeDecl, m : Method, e : Call) : String?
+      id = object || return
+      return id if quiet?(m)
+      return lose(id, e) if leaks?(decl)
+      forget_fields(id)
+      id
+    end
+
+    # Whether a call of `m` leaves its object as it was, and gives nothing
+    # through which it could be changed.
+    private def quiet?(m : Method) : Bool
+      m.kind == "def" && !mutates?(m) && holds_no_array?(m.ret)
+    end
+
+    # Whether some method of `decl` uses `self` other than to call or read
+    # it, so that another reference to the object may come to exist.
+    private def leaks?(decl : TypeDecl) : Bool
+      known = @leaky[decl.name]?
+      return known unless known.nil?
+      safe = Set(UInt64).new
+      @leaky[decl.name] = decl.methods.any? do |method|
+        (method.body || [] of Expr).any? do |stmt|
+          Walk.find(stmt) do |e|
+            case e
+            when Call
+              e.recv.try { |recv| safe << recv.object_id }
+              block = e.block
+              !block.nil? && !Rules::LOOP_METHODS.includes?(e.name) && !Contracts.endless?(e)
+            when FieldRead
+              safe << e.recv.object_id
+              false
+            when Lambda  then true
+            when SelfRef then !safe.includes?(e.object_id)
+            else              false
+            end
+          end
+        end
+      end
+    end
+
+    # Gives the fields of object `id` that its methods may change unknown
+    # values. An array only those methods can reach is a new one.
+    private def forget_fields(id : String) : Nil
+      decl = @objects[id]
+      kept, own = fixed(decl), unshared(decl)
+      decl.fields.each do |field|
+        key = "#{id}@#{field.name}"
+        type = field.type
+        if array?(type)
+          old = @vars.delete(key)
+          drop_arrays(@vars, {key => old}) if old
+          @vars[key] = unknown_array(type) if own.includes?(field.name)
+        elsif !kept.includes?(field.name) || !@vars.has_key?(key)
+          @vars[key] = fresh("@#{field.name}", Smt.integer(type), type)
+        end
+      end
+    end
+
+    private def unknown_array(type : TypeNode?) : Term
+      term = new_array(element_type(type), fresh("size", "USize").text)
+      term.array.try { |id| @trusted << id }
+      term
+    end
+
+    # What a loop's body may do to each followed object: nothing, when it
+    # only calls quiet methods; change its fields, when it calls others,
+    # which keep its `maintains` if it holds now; else lose it.
+    private def forget_objects(body : Array(Expr), skip : Set(UInt64)?) : Nil
+      calls = {} of String => Array(Method?)
+      safe = Set(UInt64).new
+      gone = {} of String => Expr
+      body.each do |stmt|
+        Walk.find(stmt) do |e|
+          next false if skip.try(&.includes?(e.object_id))
+          case e
+          when Call
+            recv = e.recv
+            safe << recv.object_id if recv
+            id = recv.is_a?(Ident) ? @vars[recv.name]?.try { |found| tracked(found) } : nil
+            (calls[id] ||= [] of Method?) << @objects[id].methods.find { |each| each.name == e.name && !each.self_recv } if id
+          when FieldRead then safe << e.recv.object_id
+          when Ident     then @vars[e.name]?.try { |found| tracked(found) }.try { |id| gone[id] = e unless safe.includes?(e.object_id) }
+          when SelfRef   then @self_object.try { |id| gone[id] = e unless safe.includes?(e.object_id) }
+          end
+          false
+        end
+      end
+      gone.each { |id, use| lose(id, use) }
+      calls.each { |id, methods| after_passes(id, methods, body.first) if @vars.has_key?(id) }
+    end
+
+    private def after_passes(id : String, methods : Array(Method?), at : Expr) : Nil
+      known = methods.compact
+      return if known.size == methods.size && known.all? { |each| quiet?(each) }
+      decl = @objects[id]
+      return lose(id, at) if known.size < methods.size || leaks?(decl)
+      held = known.all? { |each| quiet?(each) || maintained?(each) } ? invariant(id, decl) : nil
+      forget_fields(id)
+      return unless held && (holds = invariant(id, decl))
+      @facts << "(=> #{held} #{holds})"
+      @assumed.concat(maintainers(decl))
+    end
+
+    # The `maintains` of object `id`, as a term, when it has any that the
+    # prover can model.
+    private def invariant(id : String, decl : TypeDecl) : String?
+      return if decl.maintains.empty?
+      scope = state(id)
+      terms = [] of String
+      in_scope(scope, scope, decl) { terms = decl.maintains.map { |clause| bool(clause_term(clause.cond)) } }
+      conjunction(terms)
+    rescue Untranslatable
+    end
+
+    # A call that the walk follows into the callee's body: a constructor of
+    # a class, a method of a followed object, or one, on `self` or on a
+    # primitive, that is given such an object or returns one. Its checks
+    # are taken as passed, since the program would have stopped, and its
+    # `guarantees` are assumed. nil when the walk cannot follow it.
+    private def followed(e : Call, target : {TypeDecl, Method, Bool}, terms : Array(Term), scope : Hash(String, Term), entry : Hash(String, Term), object : String?) : Term?
+      decl, m, own = target
+      return if e.post
+      makes = m.self_recv && class_type?(decl)
+      object ||= @self_object if own && alone?
+      return unless makes || object || helper?(decl, m, own, terms)
+      return if hands_itself?(e, terms, object)
+      id = makes ? new_object(decl) : object
+      result = in_place_of(decl, m, id, own, scope, makes) || return
+      result = object_term(id) if makes && id
+      unless m.guarantees.empty?
+        in_scope(after_call(scope, result, own, id), entry, decl) { m.guarantees.each { |clause| assume(clause) } }
+        @assumed << "#{decl.name}.#{m.name}"
+      end
+      result
+    end
+
+    # Whether a call, on `self` or on a primitive, is given a followed
+    # object or may return a new one.
+    private def helper?(decl : TypeDecl, m : Method, own : Bool, terms : Array(Term)) : Bool
+      return false unless own || decl.kind == "primitive"
+      returns_object?(m) || terms.any? { |arg| tracked(arg) }
+    end
+
+    # Whether the call gives an object to one of its own methods, or gives
+    # away the object whose method is being walked. Either is then lost.
+    private def hands_itself?(e : Call, terms : Array(Term), object : String?) : Bool
+      shared = terms.compact_map(&.object).select { |id| id == object || id == @self_object }
+      shared.each { |id| lose(id, e) }
+      !shared.empty?
+    end
+
+    private def returns_object?(m : Method) : Bool
+      type = m.ret
+      type.is_a?(NamedType) && class_type?(@named[type.name]?)
+    end
+
+    # What the walk of a method knows of the method itself, which a call
+    # walked in place sets aside.
+    private record Place, decl : TypeDecl?, method : Method?, types : Hash(String, String), raises : Array(Arm)?, loops : Array(LoopFrame), own : Set(String), kept : Set(String), path : String, file : String, opaque : String?, returns : Array(Arm)?, silent : Bool, self_object : String?, entry : Hash(String, Term), inputs : Hash(String, String), foreign : Bool
+
+    # What the walk knows, to go back to when a call cannot be walked.
+    private record Known, vars : Hash(String, Term), facts : Array(String), assumed : Set(String), sizes : Array(String), trusted : Set(String), kept_ids : Set(String), shared : Hash(String, Array(String))
+
+    # Walks the body of `m`, or with no `m` only the defaults of `decl`'s
+    # fields, as a call with the parameters in `scope` runs it: on the
+    # object `id`, on this object when `own`, or, when `makes`, on `id` as
+    # a new object. Its value; nil, with nothing changed, when the body
+    # holds something the walk cannot model.
+    private def in_place_of(decl : TypeDecl, m : Method?, id : String?, own : Bool, scope : Hash(String, Term), makes : Bool) : Term?
+      return unless walkable?(m)
+      @walks += 1
+      before = known
+      vars = before.vars
+      place = Place.new(@decl, @method, @types, @raises, @loops, @own, @kept, @path, @file, @opaque, @returns, @silent, @self_object, @entry, @inputs.dup, @foreign)
+      raises = place.raises ? [] of Arm : nil
+      result = nil
+      begin
+        @walking << (m ? m.object_id : 0_u64)
+        enter(decl, m, id, starting(vars, id, own, makes).merge(scope), raises)
+        new_fields(decl) if makes
+        result = m ? joined_returns(m) : fresh("value")
+      rescue PathEnd
+      rescue Uncovered | Untranslatable
+        go_back(before)
+        return
+      ensure
+        @walking.pop
+        foreign = @foreign
+        go_back(place)
+      end
+      raises.try &.each { |a| place.raises.try &.<<(Arm.new(outward(a.vars, vars, id, own), a.facts, nil, a.assumed)) }
+      raise PathEnd.new unless result
+      @vars = outward(@vars, vars, id, own)
+      havoc if foreign && !alone? && @decl.try(&.kind) != "actor"
+      result
+    end
+
+    private def walkable?(m : Method?) : Bool
+      return false if @walking.size >= MAX_DEPTH || @walks >= MAX_WALKS
+      m.nil? || !(m.body.nil? || m.block || @walking.includes?(m.object_id))
+    end
+
+    # The variables a method starts with, besides its parameters.
+    private def starting(vars : Hash(String, Term), id : String?, own : Bool, makes : Bool) : Hash(String, Term)
+      start = shared_vars(vars)
+      start.reject! { |name, _| name.starts_with?("#{id}@") } if id
+      return start.merge!(fields(vars)) if own
+      id && !makes ? start.merge!(state(id)) : start
+    end
+
+    private def known : Known
+      Known.new(@vars, @facts.dup, @assumed.dup, @sizes.dup, @trusted.dup, @kept_ids.dup, @shared.transform_values(&.dup))
+    end
+
+    private def go_back(before : Known) : Nil
+      @vars, @facts, @assumed = before.vars, before.facts, before.assumed
+      @sizes, @trusted, @kept_ids, @shared = before.sizes, before.trusted, before.kept_ids, before.shared
+    end
+
+    private def enter(decl : TypeDecl, m : Method?, id : String?, vars : Hash(String, Term), raises : Array(Arm)?) : Nil
+      @decl, @method, @self_object, @vars = decl, m, id, vars
+      @types = @types.select { |name, _| name.starts_with?('#') }
+      @raises, @returns, @loops, @opaque = raises, [] of Arm, [] of LoopFrame, nil
+      @own, @kept = unshared(decl), (m ? kept_locals(m) : Set(String).new)
+      @silent, @foreign = true, false
+      @homes[decl.object_id]?.try { |path| @path, @file = path, File.basename(path) }
+      decl.fields.each { |field| Smt.integer(field.type).try { |int| @types["@#{field.name}"] = int } }
+      return unless m
+      m.params.each do |param|
+        int = Smt.integer(param.type)
+        @types[param.name] = int if int
+        default = param.default
+        given = @vars[param.name]?
+        given = default ? value(default) : fresh(param.name, int, param.type) unless given
+        @facts << Smt.in_range(given.text, int) if int && given.int && given.present.nil?
+        @vars[param.name] = given
+      end
+    end
+
+    private def go_back(place : Place) : Nil
+      sizes = @types.select { |name, _| name.starts_with?('#') }
+      @decl, @method, @types, @raises, @loops = place.decl, place.method, place.types.merge(sizes), place.raises, place.loops
+      @own, @kept, @path, @file, @opaque = place.own, place.kept, place.path, place.file, place.opaque
+      @returns, @silent, @self_object, @entry, @inputs = place.returns, place.silent, place.self_object, place.entry, place.inputs
+      @foreign ||= place.foreign
+    end
+
+    # The fields of a new object of `decl`, before its constructor's body.
+    private def new_fields(decl : TypeDecl) : Nil
+      own = unshared(decl)
+      decl.fields.each do |field|
+        init = field.init
+        v = init ? value(init) : fresh("@#{field.name}", Smt.integer(field.type), field.type)
+        v.array.try { |array| @trusted << array } if own.includes?(field.name)
+        @vars["@#{field.name}"] = Term.new(v.text, v.int, v.array, v.present)
+      end
+    end
+
+    # The value of `m`'s body, joined from its end and each `return`.
+    private def joined_returns(m : Method) : Term
+      body = m.body || return fresh("value")
+      base = @facts.size
+      normal = arm("true") { block(body, !m.ret.nil?) }
+      ends = [normal].concat(@returns || [] of Arm).compact
+      raise PathEnd.new if ends.empty?
+      result = if ends.size == 1
+                 only = ends[0]
+                 @facts.concat(normal ? only.facts : only.facts[base..])
+                 @vars, @assumed = only.vars, only.assumed
+                 only.value || fresh("value")
+               else
+                 exit = fresh("exit", "USize").text
+                 merge_all(ends.map_with_index { |a, i| {"(= #{exit} #{i})", Arm.new(a.vars, normal && i == 0 ? a.facts : a.facts[base..], a.value, a.assumed).as(Arm?)} })
+               end
+      Smt.integer(m.ret).try { |int| @facts << Smt.in_range(result.text, int) if result.int }
+      result
+    end
+
+    # The caller's variables after a call walked in place left `after`:
+    # its own as they were in `before`, arrays and objects as they are now,
+    # and the fields of the object the call was on.
+    private def outward(after : Hash(String, Term), before : Hash(String, Term), id : String?, own : Bool) : Hash(String, Term)
+      shared = shared_vars(after)
+      kept = before.reject { |name, _| name.starts_with?('#') || name.starts_with?('%') || name.starts_with?('$') }.merge(shared)
+      fields = after.select { |name, _| name.starts_with?('@') }
+      if own
+        kept.merge!(fields)
+      elsif id && after.has_key?(id)
+        fields.each { |name, term| kept["#{id}#{name}"] = term }
+      else
+        drop_arrays(kept, fields)
+      end
+      kept
     end
 
     PONY_CONVERSIONS = Audit::CONVERSIONS
@@ -1505,7 +2024,8 @@ module Sparkle
              end
       return true if recv.nil? || recv.is_a?(SelfRef)
       return false if recv.is_a?(TypeRef)
-      @decl.try(&.kind) != "actor"
+      @foreign = true
+      @decl.try(&.kind) != "actor" && !alone?
     end
 
     # Forgets what is known about the fields, keeping their bounds.
@@ -1551,6 +2071,7 @@ module Sparkle
              when Ident     then @vars[e.name]?
              when IVarRef   then @vars["@#{e.name}"]?
              when ResultRef then @vars["result"]?
+             when FieldRead then field_of(e)
              end
       term if term && (id = term.array) && @vars.has_key?(id)
     end
@@ -2284,6 +2805,7 @@ module Sparkle
     # object, the fields. A forgotten integer keeps the bounds of its type,
     # known before the loop or from the body's arithmetic on it.
     private def forget_changes(body : Array(Expr), skip : Set(UInt64)? = nil) : Nil
+      forget_objects(body, skip)
       names = {} of String => String?
       fields = false
       body.each do |stmt|
