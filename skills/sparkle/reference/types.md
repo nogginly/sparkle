@@ -201,6 +201,29 @@ popped 0
 5 none
 ```
 
+A guard may test several, and may assign what it tests:
+
+```crystal
+class Pair
+  def gap(xs : Array(Int64)) : String
+    return "too short" unless (low = xs[0]?) && (high = xs[1]?)
+    "#{high - low}"
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    env.out <~ print("#{Pair.new.gap([2, 9])} #{Pair.new.gap([2])}")
+  end
+end
+```
+
+```text
+7 too short
+```
+
+`if low.nil? || high.nil?` with a body that returns does the same.
+
 A `while` narrows each turn, and an `&&` chain too: `x` is a `T` in the rest of the condition and in the body, up to the assignment that moves it on.
 
 ```crystal

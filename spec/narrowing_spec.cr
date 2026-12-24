@@ -60,7 +60,52 @@ describe Narrowing do
         env.out <~ print("never #{w}")
         SPK
       code.should eq(0), text
-      text.should eq "1.5 9 2.5 2.5\n1 7 7\n7 3 1 7\n{1, \"x\"} {0, \"none\"}\nv 2.5\n"
+      text.should eq "1.5 9.0 2.5 2.5\n1 7 7\n7 3 1 7\n{1, \"x\"} {0, \"none\"}\nv 2.5\n"
+    end
+
+    it "narrows after a guard with several tests" do
+      code, text = run_main(<<-'SPK')
+        xs = [1, 5] of UInt64
+        n = 3
+        lo = xs[0]?
+        hi = xs[1]?
+        q = xs[7]?
+        return unless lo && hi && hi > lo
+        env.out <~ print("#{hi - lo}")
+        if lo.nil? || n > 5 || xs[1]?.nil?
+          return
+        end
+        return unless (a = xs[0]?) && (b = xs[1]?)
+        return unless c = xs[1]?
+        env.out <~ print("#{b - a} #{c + lo}")
+        if q.nil? || hi.nil?
+          env.out <~ print("nil")
+        else
+          env.out <~ print("#{q + hi}")
+        end
+        return if !lo || q.nil?
+        env.out <~ print("never #{q + 1}")
+        SPK
+      code.should eq(0), text
+      text.should eq "4\n4 6\nnil\n"
+    end
+
+    it "narrows in a case without a subject" do
+      code, text = run_main(<<-'SPK')
+        ["+", "7", "x"].each do |word|
+          case
+          when word == "+", word == "-"
+            env.out <~ print("sign")
+          when n = (word.i64! rescue nil)
+            env.out <~ print("#{n + 1}")
+          else env.out <~ print("unknown")
+          end
+        end
+        k = 3
+        env.out <~ print(case when k > 2 then "big" else "small" end)
+        SPK
+      code.should eq(0), text
+      text.should eq "sign\n8\nunknown\nbig\n"
     end
 
     it "makes no optional for a default, when the elements are numbers that cannot be nil" do
