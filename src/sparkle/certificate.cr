@@ -18,6 +18,9 @@ module Sparkle
     # taken for a signature made for another purpose.
     NAMESPACE = "sparkle-cert"
 
+    # The version of the ponyc that is linked in.
+    PONYC = {{ read_file("#{__DIR__}/../../vendor/ponyc/VERSION").strip }}
+
     # How a source from the Sparkle library is recorded: by its path in
     # the library, after this prefix.
     LIBRARY = "@library/"
@@ -52,6 +55,10 @@ module Sparkle
     # Raised when a certificate is not an envelope holding a Sparkle
     # statement.
     class Unreadable < Exception
+    end
+
+    # Raised when the files that a step needs cannot be written.
+    class Unwritable < Exception
     end
 
     # Writes the certificate of `build` to `file`: its statement in an
@@ -219,7 +226,7 @@ module Sparkle
         File.write(file, envelope(Envelope.new(e.payload, e.signatures + [signature])))
         nil
       end
-    rescue e : Unreadable
+    rescue e : Unreadable | Unwritable
       "cannot sign: #{e.message}"
     rescue File::NotFoundError | IO::Error
       "ssh-keygen not found"
@@ -235,7 +242,11 @@ module Sparkle
     # Runs the block with a new temporary directory, removed after.
     private def self.scratch(& : String -> T) : T forall T
       dir = File.join(Dir.tempdir, "sparkle-cert-#{Process.pid}-#{Random::Secure.hex(6)}")
-      Dir.mkdir_p(dir)
+      begin
+        Dir.mkdir_p(dir)
+      rescue File::Error
+        raise Unwritable.new("no files can be written in #{Dir.tempdir}: set TMPDIR to a directory where they can")
+      end
       begin
         yield dir
       ensure
@@ -285,6 +296,9 @@ module Sparkle
         !File.exists?(binary) ? ["#{binary} not found"] : sha256(File.read(binary)) == expected ? [] of String : ["#{binary} is not the certified binary"]
       end
       proof && signed && built ? 0 : 1
+    rescue e : Unwritable
+      output.puts "stopped: #{e.message}"
+      1
     rescue e : Unreadable | JSON::ParseException | KeyError | TypeCastError | IndexError
       output.puts "statement: unreadable (#{e.message})"
       1

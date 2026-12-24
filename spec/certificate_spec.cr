@@ -23,6 +23,12 @@ private SOURCE = <<-'SPK'
 
 private DIR = File.join(Dir.tempdir, "sparkle-cert-#{Process.pid}")
 
+private def verify_in(temporary : String, cert : String, package : String) : {Int32, String}
+  output = IO::Memory.new
+  status = Process.run(File.join(ROOT, "bin", "sparkle"), ["verify-cert", cert, package], env: {"TMPDIR" => temporary}, output: output, error: output)
+  {status.exit_code, output.to_s}
+end
+
 Spec.after_suite { FileUtils.rm_rf(DIR) }
 
 # Builds `SOURCE` once with `--certificate`; returns the package's
@@ -76,6 +82,21 @@ private def ssh_key(name : String, principal : String) : {String, String}
 end
 
 describe "sparkle build --certificate" do
+  it "says so when it cannot write its files" do
+    package, cert, _ = certified
+    code, text = verify_in(File.join(cert, "none"), cert, package)
+    code.should eq 1
+    text.should contain "stopped: no files can be written in "
+    text.should contain "set TMPDIR to a directory where they can"
+    text.should_not contain "Unhandled"
+  end
+
+  it "names the ponyc that is linked in" do
+    _, cert, _ = certified
+    payload = Base64.decode_string(JSON.parse(File.read(cert))["payload"].as_s)
+    JSON.parse(payload)["predicate"]["tools"]["ponyc"].should eq File.read(File.join(ROOT, "vendor", "ponyc", "VERSION")).strip
+  end
+
   it "writes an in-toto statement in a DSSE envelope, with the binary as subject and the queries of each dropped check" do
     _, cert, binary = certified
     envelope = JSON.parse(File.read(cert))
