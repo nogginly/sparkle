@@ -423,6 +423,7 @@ A **literal expression** is an unsuffixed number, or one built from such numbers
 | first untyped assignment | `x = c ? 1 : -2` / `a = [1, 2]` / `f = [1, 2.5]` | `var x: I32 = if c then 1 else -2 end` / `var a: Array[I32] = [1; 2]` / `var f: Array[F64] = [1; 2.5]` |
 | first untyped assignment of an `if`, `case` or `begin` whose every branch ends in a literal expression, or never gets to its end | `x = if c … 1 … else … 2 … end` | `var x: I32 = if c then 1 else 2 end` |
 | first untyped assignment of a tuple of literal expressions, strings and booleans | `t = {1, "a", true}` | `var t: (I32, String, Bool) = (1, "a", true)` |
+| first untyped assignment of a tuple with some literal expressions | `t = {x, 1}` | `var t = (x, I32(1))` |
 | receiver of a call, field read or index | `7.string` / `-1.abs` / `[1, 2].size` | `I32(7).string()` / `I32(-1).abs()` / `[as I32: 1; 2].size()` |
 | interpolated | `"#{1 + 2}"` | `(I32(1) + I32(2)).string()` |
 
