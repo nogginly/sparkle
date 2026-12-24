@@ -1567,6 +1567,18 @@ describe "sparkle prove" do
     lines.should contain "p.spk:22:9: overflow: counterexample, when a.size = 1, b.size = 1"
   end
 
+  it "proves every check in the prelude's sort" do
+    _, lines = prove("primitive S\n  def go(xs : Array(Int64)) : Array(Int64)\n    xs.sort\n  end\nend\n")
+    lines.last.should match(/\A\d+ proved, 0 proved assuming, 0 unproved/)
+  end
+
+  it "knows what min and max give" do
+    _, lines = prove("primitive S\n  def go(a : USize, b : USize) : USize\n    b - a.min(b)\n  end\n\n  def up(a : USize, b : USize) : USize\n    a.max(b) - a\n  end\n\n  def off(a : USize, b : USize) : USize\n    a - a.max(b)\n  end\nend\n")
+    lines.should contain "p.spk:3:5: overflow: proved"
+    lines.should contain "p.spk:7:5: overflow: proved"
+    lines.count(&.includes?("counterexample, when")).should eq 1
+  end
+
   it "proves guarantees result.all? and assumes it for the caller's array" do
     _, lines = prove(<<-SPK)
       primitive Digits
