@@ -81,17 +81,16 @@ module Sparkle
       advance
       return if @tokens.empty? || @tokens.last.kind.newline?
       last = @tokens.last
-      return if last.kind.op? && CONTINUATION.includes?(last.text) && !nilable_index?
+      return if last.kind.op? && CONTINUATION.includes?(last.text) && !suffix?
       return if next_line_starts_with_dot?
       @tokens << Token.new(Kind::Newline, "\n", line, col)
     end
 
-    # Whether the last token is the `?` of `a[i]?`, which ends an expression
-    # rather than starting a ternary.
-    private def nilable_index? : Bool
+    # Whether the last token is the `?` of `a[i]?` or `Int32?`, which ends
+    # an expression; a ternary's has a space before it.
+    private def suffix? : Bool
       last = @tokens.last
-      before = @tokens[-2]?
-      last.text == "?" && !last.space_before? && !before.nil? && before.text == "]"
+      last.text == "?" && !last.space_before?
     end
 
     private def next_line_starts_with_dot? : Bool

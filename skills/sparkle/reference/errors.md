@@ -93,7 +93,7 @@ no 9
 [5, 2] 0
 ```
 
-The parentheses rescue the value alone. In a loop over numbers, prefer `xs[i]! rescue 0.0` to `xs[i]? || 0.0`: they give the same value, but the second first makes a number that may be `nil`, which was ten times slower when measured.
+The parentheses rescue the value alone.
 
 ## `unreachable`
 

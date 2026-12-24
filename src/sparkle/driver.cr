@@ -23,7 +23,7 @@ module Sparkle
     # Formats a parse error as `file:line:col: message`, the source line and a caret.
     def self.format_error(path : String, source : String, err : ParseError) : String
       line = source.lines(chomp: true)[err.line - 1]? || ""
-      "#{path}:#{err.line}:#{err.col}: #{err.message}\n#{line}\n#{Diagnostics.caret_padding(line, err.col)}^\n"
+      "#{path}:#{err.line}:#{err.col}: #{err.message}\n#{line}\n#{Diagnostics.caret_padding(line, Math.max(err.col, 1))}^\n"
     end
 
     # The Pony installation whose standard library and runtime `build` uses:

@@ -22,6 +22,12 @@ describe Lexer do
     toks[toks.index! { |token| token.text == "b" } - 1].kind.should eq Kind::Newline
   end
 
+  it "ends the line after an optional type" do
+    ["[1, nil] of Int32?", "{} of String => Array(Int32)?"].each do |line|
+      lex("x = #{line}\nb").count(&.kind.newline?).should eq 2
+    end
+  end
+
   it "continues the line after a ternary ?" do
     toks = lex("x = c ?\n  1 : 2")
     toks[toks.index! { |token| token.text == "1" } - 1].kind.should_not eq Kind::Newline
