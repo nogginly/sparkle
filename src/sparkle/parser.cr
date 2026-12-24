@@ -685,7 +685,7 @@ module Sparkle
       t = tok
       no_declarator(t)
       no_for(t)
-      error("`#{t.text}` must open a `def` or `be`, before its body") if t.kw?("expects") || t.kw?("guarantees")
+      error("`#{t.text}` must open a `def` or an `on`, before its body") if t.kw?("expects") || t.kw?("guarantees")
       return [checkpoint] of Expr if t.kw?("maintains") && @depth == @checkpoint_depth
       error("`maintains` must open a type, before its fields and methods, or stand at the top level of a loop's or block's body") if t.kw?("maintains")
       error("`#{t.text}` is a keyword and cannot be a name") if t.kind.kw? && (peek.op?("=") || peek.op?(":") || peek.op?(",") || (OP_ASSIGN.has_key?(peek.text) && peek.kind.op?))

@@ -61,7 +61,7 @@ describe Contracts do
 
     it "rejects clauses out of place" do
       bad = {
-        "class C\n  def f\n    x = 1\n    expects x > 0\n  end\nend\n"                                                                    => "4:5: `expects` must open a `def` or `be`, before its body",
+        "class C\n  def f\n    x = 1\n    expects x > 0\n  end\nend\n"                                                                    => "4:5: `expects` must open a `def` or an `on`, before its body",
         "class C\n  def f\n    guarantees true\n    expects true\n  end\nend\n"                                                           => "4:5: `expects` must come before `guarantees`",
         "class C\n  @a : U8 = 0\n  maintains @a == 0\nend\n"                                                                              => "3:3: `maintains` must come before the fields and methods of class C",
         "class C\n  def f(x : U8)\n    expects old(x) > 0\n  end\nend\n"                                                                  => "3:13: `old` is only allowed in `guarantees`",
