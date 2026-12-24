@@ -81,6 +81,7 @@ ada 1
 |---|---|
 | `if x` on any value | A condition is a `Bool` or an optional (`T?`); any other type is an error, and so is a `Bool?`: write `x == true` |
 | `"#{nil}"` prints nothing | `nil` prints `nil` |
+| `Array(Int64).new(5, 0)` | `Array(Int64).init(0, 5)`; `new(5)` is empty, with room for five |
 | `x && c` is `nil` when `x` is `nil` | `x && c` is a `Bool`, `false` when `x` is `nil` |
 | `if @v` narrows the field | It does not: write `if v = @v`, which narrows `v` |
 | Assigning a narrowed `x` retypes it | Not supported: write a new name |
@@ -137,7 +138,7 @@ The count of `times` is a `USize`. Any other block is a lambda, see [blocks](blo
 
 ## Strings and printing
 
-`"#{x}"` works as in Crystal and calls `string` on the value. `print` takes a `String`, not any value, and adds the newline.
+`"#{x}"` works as in Crystal and calls `string` on the value. `print` takes a `String`, not any value, and adds the newline. A float prints as in Crystal: `1.0`, `0.1`, `502579.5`.
 
 ## Types that differ
 

@@ -41,17 +41,17 @@ class Array(A)
     while width < count
       low : USize = 0
       while low < count
-        middle = (low + width).min(count)
-        high = (low + width + width).min(count)
+        middle = low + width.min(count - low)
+        high = middle + width.min(count - middle)
         left = low
         right = middle
         at = low
         while at < high
           begin
-            if right >= high || (left < middle && !(keys[from[right]!]! < keys[from[left]!]!))
+            if left < middle && (right >= high || !(keys[from[right]!]! < keys[from[left]!]!))
               into[at]! = from[left]!
               left += 1
-            else
+            elsif right < high
               into[at]! = from[right]!
               right += 1
             end
@@ -64,7 +64,7 @@ class Array(A)
       swap = from
       from = into
       into = swap
-      width = width + width
+      width = width + width.min(count - width)
     end
     result = [] of A
     from.each do |i|

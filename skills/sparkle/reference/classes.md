@@ -139,7 +139,7 @@ end
 ```
 
 ```text
-circle with 0 sides circle 3.14159
+circle with 0 sides circle 3.141592653589793
 ```
 
 - `NAME = value` in a type's body is a constant, its name in capitals, as in Crystal: `Circle::NAME` from anywhere, `NAME` inside the type.

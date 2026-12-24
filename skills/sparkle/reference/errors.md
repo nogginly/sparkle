@@ -206,4 +206,6 @@ flowchart TD
     A -- yes --> E["Return a union with a type that says why"]
 ```
 
+A program's input is never a bug: check it and report it. Do not write an `expects` that only some input meets, even if it lets `sparkle prove` drop a check, since it stops the program on the rest.
+
 Use `T?` where a missing value is ordinary, and `!` where it is a failure. See [types](types.md).

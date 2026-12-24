@@ -893,7 +893,15 @@ module Sparkle
       if receiver && (id = receiver.array) && @vars.has_key?(id)
         return array_call(e, receiver)
       end
-      reaching(e, receiver)
+      least_or_greatest(e, receiver) || reaching(e, receiver)
+    end
+
+    # `a.min(b)` and `a.max(b)`, `a` an integer; nil for any other call.
+    private def least_or_greatest(e : Call, a : Term?) : Term?
+      return unless a && a.int && e.args.size == 1 && {"min", "max"}.includes?(e.name)
+      b = value(e.args[0])
+      return fresh("value") unless b.int
+      Term.new("(ite (#{e.name == "min" ? "<" : ">"} #{a.text} #{b.text}) #{a.text} #{b.text})", true)
     end
 
     # A call that runs a method, on `receiver` when it names one.

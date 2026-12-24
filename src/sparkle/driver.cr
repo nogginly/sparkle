@@ -504,15 +504,14 @@ module Sparkle
     # The versions of the tools a build used: `sparkle`'s commit, ponyc's
     # and z3's.
     private def self.tools : Hash(String, String)
-      version = ->(command : String?) do
-        return "unknown" unless command
-        output = IO::Memory.new
-        Process.run(command, ["--version"], output: output, error: Process::Redirect::Close)
-        output.to_s[/\d+\.\d+\.\d+[^\s\[]*/]? || "unknown"
-    rescue File::NotFoundError | IO::Error
-      "unknown"
+      output = IO::Memory.new
+      z3 = begin
+        Process.run("z3", ["--version"], output: output, error: Process::Redirect::Close)
+        output.to_s[/\d+\.\d+\.\d+[^\s\[]*/]?
+      rescue File::NotFoundError | IO::Error
+        nil
       end
-      {"ponyc" => version.call(find_ponyc), "sparkle" => Certificate::SPARKLE, "z3" => version.call("z3")}
+      {"ponyc" => Certificate::PONYC, "sparkle" => Certificate::SPARKLE, "z3" => z3 || "unknown"}
     end
 
     # Adds to the certificate in `file` a signature by the SSH private key

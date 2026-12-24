@@ -18,7 +18,7 @@ module Sparkle
     # locations, excerpts and caret lines pass through untouched. A message
     # at a position in `notes` is followed by its note.
     def self.rewrite(output : String, names : Hash(String, String) = {} of String => String, origins : Hash({String, Int32, Int32}, Inliner::Origin) = {} of {String, Int32, Int32} => Inliner::Origin, sources : Hash(String, String) = {} of String => String, pony_dirs : Array(String) = [] of String, notes : Hash({String, Int32, Int32}, String) = {} of {String, Int32, Int32} => String) : String
-      lines = tidy(output.lines(chomp: true))
+      lines = tidy(isolated(output.lines(chomp: true), origins, sources))
       out = [] of String
       i = 0
       while i < lines.size
@@ -30,7 +30,7 @@ module Sparkle
         end
         excerpt = i + 2 < lines.size && CARET.matches?(lines[i + 2])
         indent = m[1]
-        if origin = origins[{m[2], m[3].to_i, m[4].to_i}]?
+        if origin = origin_of(m, origins)
           out << "#{indent}#{origin.file}:#{origin.line}:#{origin.col}: #{text(m[5], names)}"
           if excerpt
             src = sources[origin.file]?.try(&.lines(chomp: true)[origin.line - 1]?) || ""
@@ -48,6 +48,53 @@ module Sparkle
       end
       text = out.join('\n')
       output.ends_with?('\n') ? text + "\n" : text
+    end
+
+    # Where the code at the location `m` was written, with the call as the
+    # program has it when the copy was made inside another copy.
+    private def self.origin_of(m : Regex::MatchData, origins : Hash({String, Int32, Int32}, Inliner::Origin)) : Inliner::Origin?
+      origin = outer = origins[{m[2], m[3].to_i, m[4].to_i}]? || return
+      while further = origins[{outer.call_file, outer.call_line, outer.call_col}]?
+        outer = further
+      end
+      origin.copy_with(call_file: outer.call_file, call_line: outer.call_line, call_col: outer.call_col)
+    end
+
+    # ponyc's lines with one error for each call of an inlined method, such
+    # as `sort` or `each`, that reads an `iso` receiver, in place of the
+    # errors that it causes.
+    private def self.isolated(lines : Array(String), origins : Hash({String, Int32, Int32}, Inliner::Origin), sources : Hash(String, String)) : Array(String)
+      told = Set({String, Int32, Int32}).new
+      untyped = Set(String).new
+      errors = lines.slice_before(&.starts_with?("Error:")).map do |error|
+        m = error[1]?.try { |line| LOCATION.match(line) } || next error
+        next [] of String if UNTYPED.match(m[0]).try { |local| untyped.includes?(local[1]) }
+        origin = origin_of(m, origins)
+        call = origin ? {origin.call_file, origin.call_line, origin.call_col} : {m[2], m[3].to_i, m[4].to_i}
+        next [] of String if told.includes?(call)
+        held = error.compact_map { |line| FRESH.match(line) }.first?
+        source = sources[call[0]]?.try(&.lines(chomp: true)[call[1] - 1]?) || ""
+        each = origin ? nil : EACH.match(source)
+        next error unless held && m[5] == RECEIVER && (origin || each)
+        told << call
+        BLOCK_NAMES.match(source).try { |names| untyped.concat(names[1].split(',').map(&.strip)) }
+        col = each ? each.begin(2) + 1 : call[2]
+        ["Error:", "#{call[0]}:#{call[1]}:#{col}: #{frozen_first(source, col, held[1])}", source, caret_padding(source, col) + "^"]
+      end
+      errors.to_a.flatten
+    end
+
+    EACH        = /([a-z_]\w*)\.(each(?:_with_index)?)\b/
+    BLOCK_NAMES = /(?:\bdo|\{)\s*\|([^|]*)\|/
+
+    # How to call a method that reads an `iso` or `trn` value, of the Pony
+    # type `held`, from the call's `source` line and the column of its name.
+    private def self.frozen_first(source : String, col : Int32, held : String) : String
+      name = source[(col - 1)..]?.try { |rest| rest[/\A\w+[?!]?/]? } || "this method"
+      recv = source[0, col - 1]?.try { |before| before[/([a-z_]\w*)\.\z/, 1]? }
+      cap = held[/\w+\z/]
+      type = sparkle_type(held).lchop("#{cap} ").gsub(/\bval (?=U?Int|Float|Bool|String)/, "")
+      "`#{name}` reads #{recv ? "`#{recv}`" : "its receiver"} through a second reference, and `#{cap}` allows only one: freeze it first, as in `sealed : val #{type} = consume #{recv || "x"}`, then call `sealed.#{name}`"
     end
 
     UNTYPED = /: cannot infer type of (\w+)\z/
@@ -100,13 +147,9 @@ module Sparkle
       if excerpt && (missing = NO_BODY.match(m[5]))
         signature(lines[i + 1], missing[1], pony_dirs).try { |sig| out << "#{indent}    the type it includes requires it: write `#{sig}`" }
       end
-      if excerpt && (part = NO_PART.match(m[5])) && (params = BLOCK_PARAMS.match(lines[i + 1]))
-        count = params[1].split(',').size
-        given = text(part[1], names)
-        article = given.starts_with?(/[AEIOU]/) ? "an" : "a"
-        out << "#{indent}    the block names #{count} parameters, which take a tuple apart, and is given #{article} `#{given}`: name one parameter, or yield a tuple"
-      end
+      parts_note(m[5], lines[i + 1], names).try { |note| out << "#{indent}    #{note}" } if excerpt
       out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.to_usize.times`" if m[2].ends_with?("collections/range.pony")
+      filled_note(m[5], lines[i + 1]).try { |note| out << "#{indent}    #{note}" } if excerpt
       number_note(lines, i).try { |note| out << "#{indent}    #{note}" }
       receiver_note(lines, i, m[5]).try { |note| out << "#{indent}    #{note}" }
       if (bare = UNCONSTRAINED.match(m[5])) && lines.first(i).none? { |line| UNCONSTRAINED.matches?(line) }
@@ -118,8 +161,28 @@ module Sparkle
       out
     end
 
+    # For a block with several parameters given one value that is no tuple.
+    private def self.parts_note(message : String, source : String, names : Hash(String, String)) : String?
+      part = NO_PART.match(message) || return
+      params = BLOCK_PARAMS.match(source) || return
+      given = text(part[1], names)
+      article = given.starts_with?(/[AEIOU]/) ? "an" : "a"
+      "the block names #{params[1].split(',').size} parameters, which take a tuple apart, and is given #{article} `#{given}`: name one parameter, or yield a tuple"
+    end
+
+    # For Crystal's `Array(T).new(n, x)`.
+    private def self.filled_note(message : String, source : String) : String?
+      return unless message == "too many arguments"
+      filled = FILLED.match(source) || return
+      args = split_params(filled[2])
+      return unless args.size == 2
+      "`new` makes an empty array. For `#{args[0]}` elements that are each `#{args[1]}`, write `Array(#{filled[1]}).init(#{args[1]}, #{args[0]})`"
+    end
+
+    FILLED = /\bArray\((.+?)\)\.new\((.+)\)/
+
     RECEIVER   = "receiver type is not a subtype of target type"
-    FRESH      = /receiver type: .* (iso|trn)\z/
+    FRESH      = /receiver type: (.* (?:iso|trn))\z/
     FRESH_NOTE = "an `iso` value can be called only with arguments that can be sent (`val`, `iso` or `tag`), and read only through calls that give back such a value: build it from sendable values, or hold it as `ref` by giving the local a type, as in `xs : Array(Int64) = …`"
     READ_ONLY  = /: (box|val)\^? is not a subcap of ref\^?\z/
 

@@ -1184,7 +1184,14 @@
                           (let (id spk_s65_37) (nominal x (id String) x val x))
                           (call
                             (.
-                              (seq (+ (reference (id rate)) 1.0 x))
+                              (call
+                                (. (reference (id SpkFloat)) (id f64))
+                                (positionalargs
+                                  (seq (+ (reference (id rate)) 1.0 x))
+                                )
+                                x
+                                x
+                              )
                               (id string)
                             )
                             x

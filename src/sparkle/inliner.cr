@@ -54,6 +54,7 @@ module Sparkle
     @yielders = {} of {String, String} => Entry
     @inline_names = Set(String).new
     @probed = {} of {String, Int32, Int32} => Hash(String, TypeNode)
+    @asked = Set({String, Int32, Int32}).new
     @probe_names = {} of String => {String, Int32, Int32}
     @probe_outputs = {} of {String, Int32, Int32} => String
     @probe_receivers = {} of {String, Int32, Int32} => String
@@ -182,11 +183,15 @@ module Sparkle
       @probes.clear
     end
 
-    # Records the type ponyc gave each probe local, by its name.
+    # Records the type ponyc gave each probe local, by its name. A fresh
+    # `iso` or `trn` value, such as an interpolated string, is taken with
+    # its type's own capability, as a local takes it, unless the block ends
+    # with a `recover` or `consume`, which asks for one.
     def probed(types : Hash(String, String)) : Nil
       types.each do |name, printed|
         key = @probe_names[name]? || next
         found = PonyType.parse(printed) || next
+        found = NamedType.new(found.line, found.col, found.name, found.args) if found.is_a?(NamedType) && found.cap.in?("iso", "trn") && !@asked.includes?(key)
         @probed[key] = {@probe_outputs[key] => found}
       end
     end
@@ -217,6 +222,7 @@ module Sparkle
       at = {call.line, call.col}
       inputs = signature.inputs.map { |type| Types.substitute(type, types) }
       element = inputs.size == 1 ? inputs[0] : TupleType.new(*at, inputs).as(TypeNode)
+      @asked << key if block.body.last?.is_a?(Recover | Consume)
       name = "spk_probe_#{@probe_names.size + 1}"
       @probe_names[name] = key
       @probe_outputs[key] = output.name

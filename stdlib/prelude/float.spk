@@ -1,0 +1,81 @@
+# How Sparkle prints a float.
+
+primitive SpkFloat
+  # The shortest decimal that reads back as `x`, as Crystal prints it:
+  # `0.1`, `1.0`, `1.0e+16`.
+  def f64(x : Float64) : String
+    return special(x) if x.nan || x.infinite || x == 0.0
+    size = x.abs
+    from : USize = size < 2.2250738585072014e-308 ? 0 : 14
+    while from < 16
+      text = digits(size, from)
+      return decimal(text, x < 0.0) if (text.f64! rescue 0.0) == size
+      from = from &+ 1
+    end
+    decimal(digits(size, 16), x < 0.0)
+  end
+
+  def f32(x : Float32) : String
+    wide = x.to_f64
+    return special(wide) if x.nan || x.infinite || wide == 0.0
+    size = wide.abs
+    from : USize = size < 1.1754943508222875e-38 ? 0 : 5
+    while from < 8
+      text = digits(size, from)
+      return decimal(text, wide < 0.0) if (text.f64! rescue 0.0).to_f32 == x.abs
+      from = from &+ 1
+    end
+    decimal(digits(size, 8), wide < 0.0)
+  end
+
+  def special(x : Float64) : String
+    return "NaN" if x.nan
+    return x > 0.0 ? "Infinity" : "-Infinity" if x.infinite
+    1.0 / x < 0.0 ? "-0.0" : "0.0"
+  end
+
+  def digits(x : Float64, places : USize) : String
+    recover val do
+      text = String.new(32)
+      SpkFormat.exponent(text.cstring, text.space, places.to_i32, x)
+      text.recalc
+      text
+    end
+  end
+
+  # `d.ddde±xx` as a plain decimal, or with an exponent when the point
+  # would be more than 3 places before the digits or 15 after the first.
+  def decimal(text : String, negative : Bool) : String
+    parts = text.split("e")
+    figures : ref String = (parts[0]! rescue "0").clone
+    figures.remove(".")
+    figures.rstrip("0")
+    power : ref String = (parts[1]! rescue "0").clone
+    power.lstrip("+")
+    exponent : Int64 = power.i64!(10) rescue 0
+    count = figures.size.to_i64
+    point = exponent &+ 1
+    out : ref String = String.new
+    out.append("-") if negative
+    if point < -3 || point > 15
+      out.append(figures.substring(0, 1))
+      out.append(".")
+      out.append(count > 1 ? figures.substring(1) : "0")
+      out.append(exponent < 0 ? "e" : "e+")
+      out.append(exponent.string)
+    elsif point <= 0
+      out.append("0.")
+      out.append("0" * point.abs.to_usize)
+      out.append(figures)
+    elsif point >= count
+      out.append(figures)
+      out.append("0" * (point &- count).to_usize)
+      out.append(".0")
+    else
+      out.append(figures.substring(0, point.isize))
+      out.append(".")
+      out.append(figures.substring(point.isize))
+    end
+    out.clone
+  end
+end

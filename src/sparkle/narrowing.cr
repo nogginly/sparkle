@@ -126,6 +126,7 @@ module Sparkle
     private def stmts(list : Array(Expr)) : Array(Expr)
       result = [] of Expr
       list.each_with_index do |e, i|
+        opposite(e) if e.is_a?(If)
         hoist(e).each { |assign| result << expr(assign) }
         narrowed = guard_clause(e, list[(i + 1)..])
         if narrowed.is_a?(Expr)
@@ -141,13 +142,39 @@ module Sparkle
       result
     end
 
+    # `if a.nil? || b.nil?` as `unless !a.nil? && !b.nil?`, which tests the
+    # same in the same order: a chain that says, where it holds, that its
+    # subjects are not nil.
+    private def opposite(e : If) : Nil
+      return if e.negate
+      parts = [] of Expr
+      flatten(e.cond, parts, "||")
+      return if parts.size < 2 || parts.none? { |part| nil_test?(part) }
+      e.cond = parts.map { |part| inverse(part) }.reduce { |left, right| Binary.new(e.line, e.col, "&&", left, right).as(Expr) }
+      e.negate = true
+    end
+
+    private def nil_test?(e : Expr) : Bool
+      e = unwrapped(e)
+      (e.is_a?(Unary) && e.op == "!") || (e.is_a?(Call) && e.name == "nil?" && e.args.empty?)
+    end
+
+    private def inverse(e : Expr) : Expr
+      inner = unwrapped(e)
+      inner.is_a?(Unary) && inner.op == "!" ? inner.operand : Unary.new(e.line, e.col, "!", e)
+    end
+
     # The `v = expr` terms that lead an `if`'s `&&` chain, taken out of it
     # and replaced by `v`: `if (v = a) && v > 0` becomes `v = a` then
     # `if v && v > 0`, which runs in the same order. Pony cannot read `v`
     # in the rest of the chain, where it may not be assigned. The assignment
-    # takes the `if`'s position, which the narrowed subject reads from.
+    # takes the `if`'s position, which the narrowed subject reads from. In a
+    # guard, as `return unless v = a`, every such term is taken out, as the
+    # statements after the guard read `v`.
     private def hoist(e : Expr) : Array(Expr)
-      return [] of Expr unless e.is_a?(If) && conjunction?(e.cond)
+      return [] of Expr unless e.is_a?(If)
+      guard = e.negate && jumps?(e)
+      return [] of Expr unless guard || conjunction?(e.cond)
       misplaced_assignment(e.cond)
       parts = [] of Expr
       flatten(e.cond, parts)
@@ -156,7 +183,7 @@ module Sparkle
         assign = assignment(part) || break
         lead << assign
       end
-      return [] of Expr if lead.empty? || lead.size == parts.size
+      return [] of Expr if lead.empty? || (lead.size == parts.size && !guard)
       rest = lead.map { |assign| assign.target.as(Expr) } + parts[lead.size..]
       e.cond = rest.reduce { |left, right| Binary.new(e.line, e.col, "&&", left, right) }
       lead.map do |assign|
@@ -189,6 +216,12 @@ module Sparkle
       end
     end
 
+    # Whether `e` has no `else` and its body leaves the list of statements.
+    private def jumps?(e : If) : Bool
+      last = e.then_.last?
+      e.else_.nil? && !last.nil? && JUMPS.any? { |jump| last.class == jump }
+    end
+
     private def assignment(e : Expr) : Assign?
       while e.is_a?(Paren)
         e = e.expr
@@ -201,10 +234,13 @@ module Sparkle
     #
     # `:pending` while the guard's subject's type is unknown.
     private def guard_clause(e : Expr, rest : Array(Expr)) : (Expr | Symbol)?
-      return if !e.is_a?(If) || e.else_ || rest.empty?
-      last = e.then_.last?
-      return unless last && JUMPS.any? { |jump| last.class == jump }
-      return if conjunction?(e.cond)
+      return if !e.is_a?(If) || rest.empty? || !jumps?(e)
+      if conjunction?(e.cond)
+        return unless e.negate
+        terms = terms(e.cond) || return :pending
+        return unless terms.any? { |term| term.kind == :present && term.local } && leading_assigns?(terms)
+        return branch(e, terms, rest, e.then_)
+      end
       term = single_term(e.cond, e.negate) || return :pending
       return unless term.kind == :absent && (local = term.local) && (type = term.type)
       name = fresh(local)
@@ -334,10 +370,24 @@ module Sparkle
       e
     end
 
+    # A condition of which some term waits, with the parts of its `&&` chain
+    # rewritten but the chain itself kept, to narrow all its subjects at once.
+    private def pending_chain(cond : Expr) : Expr
+      if cond.is_a?(Paren) && conjunction?(cond.expr)
+        cond.expr = pending_chain(cond.expr)
+      elsif cond.is_a?(Binary) && cond.op == "&&"
+        cond.left = pending_chain(cond.left)
+        waiting(cond.left) { cond.right = pending_chain(cond.right) }
+      else
+        return expr(cond)
+      end
+      cond
+    end
+
     # An `if` whose condition waits: its branches wait too, for the locals
     # the condition may narrow.
     private def pending_if(e : If) : Expr
-      e.cond = expr(e.cond)
+      e.cond = pending_chain(e.cond)
       waiting(e.cond) do
         e.then_ = stmts(e.then_)
         e.else_ = e.else_.try { |list| stmts(list) }
@@ -428,7 +478,7 @@ module Sparkle
     private def ternary(e : Ternary) : Expr
       terms = terms(e.cond)
       unless terms
-        e.cond = expr(e.cond)
+        e.cond = pending_chain(e.cond)
         waiting(e.cond) do
           e.then_ = expr(e.then_)
           e.else_ = expr(e.else_)
@@ -669,6 +719,7 @@ module Sparkle
     # `x.try { |v| … }` runs the block when `x` is not nil, and is nil
     # otherwise.
     private def call(e : Call) : Expr
+      return BoolLit.new(e.line, e.col, false) if narrowed_nil?(e)
       recv = e.recv
       return conversion(e, recv) if recv && Rules::CONVERSIONS.has_key?(e.name) && e.args.empty? && e.named.empty? && !e.block
       if recv && e.name == "try" && e.args.size <= 1 && (e.block || e.args[0]?.is_a?(AmpMethod))
@@ -683,11 +734,10 @@ module Sparkle
       children(e)
     end
 
-    # `x.string` on an optional, an `Array`, a `Hash` or a tuple: printed
-    # as Crystal prints it.
+    # `x.string` on a float, an optional, an `Array`, a `Hash` or a tuple:
+    # printed as Crystal prints it.
     private def shown_nil(e : Expr, recv : Expr) : Expr?
-      printed = type_of(recv) || return
-      type = PonyType.parse(printed) || return
+      type = float_literal(recv) || type_of(recv).try { |printed| PonyType.parse(printed) } || return
       shown(recv, type, false)
     end
 
@@ -702,21 +752,28 @@ module Sparkle
       end
     end
 
+    private def float_literal(e : Expr) : TypeNode?
+      NamedType.new(e.line, e.col, e.suffix || "F64") if e.is_a?(FloatLit)
+    end
+
     # Each interpolated part prints as Crystal prints it: `nil` for nil,
-    # and an `Array`, a `Hash` or a tuple with its elements.
+    # a float with the digits that tell it from any other, and an `Array`, a `Hash` or a tuple with its elements.
     private def interpolation(e : StrLit) : Expr
       e.parts = e.parts.map do |part|
         next part unless part.is_a?(Expr)
         printed = literal?(part) ? nil : type_of(part)
-        type = printed.try { |text| PonyType.parse(text) }
+        type = float_literal(part) || printed.try { |text| PonyType.parse(text) }
         rewritten = type ? shown(part, type, false) : nil
         (rewritten || expr(part)).as(String | Expr)
       end
       e
     end
 
+    # The prelude's primitive that prints floats.
+    FLOAT_TEXT = "SpkFloat"
+
     # A `String` showing `e`, of type `type`, when it needs more than
-    # `string`: nil, or an `Array`, a `Hash` or a tuple; nil otherwise.
+    # `string`: nil, a float, an `Array`, a `Hash` or a tuple; nil otherwise.
     # `quoted` shows a `String` in quotes, as an element.
     private def shown(e : Expr, type : TypeNode, quoted : Bool) : Expr?
       if type.is_a?(UnionType) && (rest = without_none(type))
@@ -731,6 +788,9 @@ module Sparkle
         return tuple_shown(e, type)
       end
       case type.name
+      when "F32", "F64"
+        @decided = true
+        Call.new(e.line, e.col, TypeRef.new(e.line, e.col, NamedType.new(e.line, e.col, FLOAT_TEXT)), type.name.downcase, [expr(e)] of Expr, [] of NamedArg, nil, true, e.line, e.col)
       when "Array"   then (element = type.args[0]?) && sequence_shown(e, element)
       when "HashMap" then (key = type.args[0]?) && (value = type.args[1]?) && hash_shown(e, key, value)
       end
@@ -868,12 +928,12 @@ module Sparkle
       found.compact
     end
 
-    private def flatten(e : Expr, into : Array(Expr)) : Nil
-      if e.is_a?(Binary) && e.op == "&&"
-        flatten(e.left, into)
-        flatten(e.right, into)
-      elsif e.is_a?(Paren) && e.expr.is_a?(Binary) && e.expr.as(Binary).op == "&&"
-        flatten(e.expr, into)
+    private def flatten(e : Expr, into : Array(Expr), op : String = "&&") : Nil
+      if e.is_a?(Binary) && e.op == op
+        flatten(e.left, into, op)
+        flatten(e.right, into, op)
+      elsif e.is_a?(Paren) && e.expr.is_a?(Binary) && e.expr.as(Binary).op == op
+        flatten(e.expr, into, op)
       else
         into << e
       end
@@ -908,6 +968,7 @@ module Sparkle
         end
       when Call
         recv = e.recv
+        return Term.new(:plain, e) if narrowed_nil?(e)
         if e.name == "nil?" && e.args.empty? && recv
           type = optional(recv)
           return Term.new(:plain, e) if type.nil? && @known.has_key?(recv.object_id)
@@ -934,10 +995,20 @@ module Sparkle
         raise ParseError.new("a `Bool?` condition is ambiguous: compare it, as in `x == true`", subject.line, subject.col)
       end
       unless type
+        return Term.new(:plain, BoolLit.new(e.line, e.col, true)) if e.is_a?(Ident) && e.name.matches?(NARROWED)
         what = subject.is_a?(Ident) ? "`#{subject.name}`" : "this value"
         raise ParseError.new("a condition needs a `Bool` or an optional, and #{what} is `#{shown(printed)}`", subject.line, subject.col)
       end
       Term.new(:present, e, subject, local, type)
+    end
+
+    # The name of a local narrowed already, which is never nil.
+    NARROWED = /\Aspk_n\d+_/
+
+    # Whether `e` is `x.nil?` with `x` narrowed already.
+    private def narrowed_nil?(e : Call) : Bool
+      recv = e.recv
+      e.name == "nil?" && e.args.empty? && recv.is_a?(Ident) && recv.name.matches?(NARROWED)
     end
 
     private def local_name(e : Expr) : String?
@@ -962,7 +1033,7 @@ module Sparkle
 
     # A condition made a `Bool`: an optional becomes a test for nil.
     private def truth(cond : Expr) : Expr
-      found = terms(cond) || return expr(cond)
+      found = terms(cond) || return pending_chain(cond)
       conjunction(cond, found)
     end
 

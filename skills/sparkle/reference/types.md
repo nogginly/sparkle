@@ -9,7 +9,7 @@ env.out <~ print("#{wide} #{small.f64}")
 ```
 
 ```text
-300 200
+300 200.0
 ```
 
 | Type | Notes |
@@ -63,6 +63,18 @@ env.out <~ print("#{h} #{big &+ 2}")
 3826002220 1
 ```
 
+Overflow cannot be rescued. Where the numbers come from outside, and too large a result is an error to report, use `addc`, `subc`, `mulc` or `divc`: each gives the wrapped result and whether it overflowed. Test a divisor for zero first.
+
+```crystal
+a : Int64 = 9223372036854775807
+sum, over = a.addc(1)
+env.out <~ print(over ? "too large" : "#{sum}")
+```
+
+```text
+too large
+```
+
 Floats and strings keep their usual `+`. `<<` and `>>` are not checked, nor are Pony's conversions such as `n.u8`; `n.to_u8` is. The checks stay in `--release` builds. `--prove` leaves out the ones `sparkle prove` shows cannot fail, as when `i += 1` runs only while `i < n`.
 
 `sparkle check --wrapping PATH` lists every operation that wraps, for review. For the hash above:
@@ -83,8 +95,8 @@ env.out <~ print("#{Math.sin(Math::PI / 2.0)} #{Math.exp(1.0)} #{Math.atan2(1.0,
 ```
 
 ```text
-4 5 3.14159
-1 2.71828 0.785398
+4.0 5.0 3.141592653589793
+1.0 2.718281828459045 0.7853981633974483
 ```
 
 ## Unions and `?`
@@ -200,6 +212,29 @@ popped 0
 8 104 [nil]
 5 none
 ```
+
+A guard may test several, and may assign what it tests:
+
+```crystal
+class Pair
+  def gap(xs : Array(Int64)) : String
+    return "too short" unless (low = xs[0]?) && (high = xs[1]?)
+    "#{high - low}"
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    env.out <~ print("#{Pair.new.gap([2, 9])} #{Pair.new.gap([2])}")
+  end
+end
+```
+
+```text
+7 too short
+```
+
+`if low.nil? || high.nil?` with a body that returns does the same.
 
 A `while` narrows each turn, and an `&&` chain too: `x` is a `T` in the rest of the condition and in the body, up to the assignment that moves it on.
 

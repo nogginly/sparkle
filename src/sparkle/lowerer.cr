@@ -107,6 +107,7 @@ module Sparkle
         case item
         when TypeDecl
           @tree.add(entity(item)) unless Rules.inline_only?(item)
+          format_support(at(item)) if item.name == Narrowing::FLOAT_TEXT
           @tree.add(constants(item)) unless item.constants.empty?
         when EnumDecl        then enum_decl(item).each { |node| @tree.add(node) }
         when AliasDecl       then @tree.add(type_alias(item.name, type(item.type), at(item)))
@@ -118,6 +119,20 @@ module Sparkle
       uses = @implicit + program.items.select(RequireDecl).map { |item| @requires[item.path]? || item.path }
       uses << "collections" if @collections && !uses.includes?("collections")
       uses.reverse_each { |path| @tree.use(path) }
+    end
+
+    FORMAT = "SpkFormat"
+
+    # `primitive SpkFormat` with `exponent(to, size, places, x)`, which
+    # writes `x` as `d.ddde±xx` at `to`, through C's `snprintf`. Added
+    # beside the prelude's `SpkFloat`, which calls it.
+    private def format_support(pos : {Int32, Int32}) : Nil
+      bytes = -> { @tree.nominal("Pointer", pos, [nominal("U8", pos)], Tk::TAG) }
+      list = [{"to", bytes.call}, {"size", nominal("USize", pos)}, {"places", nominal("I32", pos)}, {"x", nominal("F64", pos)}]
+      args = [reference("to", pos), reference("size", pos), method_call_at(pos, @tree.named(Tk::STRING, "%.*e", pos), "cstring"), reference("places", pos), reference("x", pos)]
+      write = plain_fun("exponent", params(list, pos), [ffi_call("snprintf", pos, args)], pos)
+      @tree.add(@tree.node(Tk::PRIMITIVE, pos, [id(FORMAT, pos), none, none, none, @tree.node(Tk::MEMBERS, pos, [write]), none, none], scope: true))
+      @tree.use_ffi(ffi_decl("snprintf", nominal("I32", pos), pos, params([{"to", bytes.call}, {"size", nominal("USize", pos)}, {"fmt", bytes.call}], pos, variadic: true)))
     end
 
     # `primitive _SpkContract` with `fail(message)`, which prints `message`

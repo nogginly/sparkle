@@ -41,7 +41,7 @@ actor Master
       @env.out <~ print("no worker #{index}")
     end
     @reported += 1
-    @env.out <~ print("area: #{@areas.sum}") if @reported == @areas.size
+    @env.out <~ print("area: #{(@areas.sum * 10_000.0).round / 10_000.0}") if @reported == @areas.size
   end
 end
 

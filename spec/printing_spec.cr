@@ -37,6 +37,26 @@ describe "printing collections" do
       prints("xs = [1, 2]\nenv.out <~ print(\"\#{xs}\")\n", "[1, 2]\n")
     end
 
+    it "prints floats with the digits that tell them apart" do
+      prints(<<-'SPK', "502579.5 1060825464.0 1.0 0.1 0.3333333333333333\n0.1 1.0e+16 0.0001 1.0e-5 5.0e-324 1.7976931348623157e+308\n-0.0 Infinity -Infinity NaN -2.5\n1.5 nil 3.25 [1.0, 2.5] {\"a\" => 1.0} {1, 0.5}\n")
+        a = 502579.5
+        env.out <~ print("#{a} #{1060825464.0} #{1.0} #{0.1} #{1.0 / 3.0}")
+        f : Float32 = 0.1
+        env.out <~ print("#{f} #{1.0e16} #{0.0001} #{0.00001} #{5.0e-324} #{1.7976931348623157e308}")
+        env.out <~ print("#{-0.0} #{1.0 / 0.0} #{-1.0 / 0.0} #{0.0 / 0.0} #{(-2.5).string}")
+        none : Float64? = nil
+        some : Float64? = 3.25
+        xs = [1.0, 2.5] of Float64
+        h = {"a" => 1.0}
+        t : {Int32, Float64} = {1, 0.5}
+        env.out <~ print("#{1.5.string} #{none} #{some} #{xs} #{h} #{t}")
+        SPK
+    end
+
+    it "takes a block's interpolated string as a String" do
+      prints("xs = [1, 2] of Int32\nenv.out <~ print(xs.map { |x| \"<\#{x}>\" }.join(\",\"))\n", "<1>,<2>\n")
+    end
+
     it "prints an array of strings quoted" do
       prints("xs = [\"a\", \"b\"]\nenv.out <~ print(\"\#{xs}\")\n", "[\"a\", \"b\"]\n")
     end
