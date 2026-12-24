@@ -59,6 +59,7 @@ left 70
 - In `guarantees`, `result` is the return value and `old(expr)` is `expr` before the body ran. `old` needs a `val` value, such as a number or `Bool`: write `old(@items.size)`, not `old(@items)`.
 - A condition may call a method with a block. `expects cells.all? { |c| c < limit }` checks every element, so it costs a pass over the array each time it runs.
 - `expects` is for what the caller must get right, not for what a user may type. A bound added only to make a proof pass stops the program on input that worked before.
+- An unproved check is not a fault: it stays in the program and runs. Do not change what the program computes to be rid of one, as by wrapping with `&+` or by taking other bits of a random number.
 - A clause that the type already gives, such as `xs.size >= 0`, says nothing: a size is unsigned.
 - `expects`, `guarantees` and `maintains` are reserved words.
 

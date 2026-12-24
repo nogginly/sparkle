@@ -78,6 +78,18 @@ not a number
 
 Between number types, convert with `to_i32`, `to_usize` and the rest. They stop the program when the value does not fit, and a float is truncated: `3.7.to_i32` is `3`.
 
+`+ - * /` stop the program when the result does not fit. To carry on instead, `addc`, `subc`, `mulc` and `divc` give the result and whether it overflowed:
+
+```crystal
+a : Int64 = 9223372036854775807
+sum, over = a.addc(1)
+env.out <~ print(over ? "error: too large" : "#{sum}")
+```
+
+```text
+error: too large
+```
+
 ## Array
 
 Beyond the methods on [collections](collections.md):
