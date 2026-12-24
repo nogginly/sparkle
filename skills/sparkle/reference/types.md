@@ -63,6 +63,18 @@ env.out <~ print("#{h} #{big &+ 2}")
 3826002220 1
 ```
 
+Overflow cannot be rescued. Where the numbers come from outside, and too large a result is an error to report, use `addc`, `subc`, `mulc` or `divc`: each gives the wrapped result and whether it overflowed. Test a divisor for zero first.
+
+```crystal
+a : Int64 = 9223372036854775807
+sum, over = a.addc(1)
+env.out <~ print(over ? "too large" : "#{sum}")
+```
+
+```text
+too large
+```
+
 Floats and strings keep their usual `+`. `<<` and `>>` are not checked, nor are Pony's conversions such as `n.u8`; `n.to_u8` is. The checks stay in `--release` builds. `--prove` leaves out the ones `sparkle prove` shows cannot fail, as when `i += 1` runs only while `i < n`.
 
 `sparkle check --wrapping PATH` lists every operation that wraps, for review. For the hash above:
