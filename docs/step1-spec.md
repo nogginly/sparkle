@@ -15,7 +15,7 @@ flowchart LR
 
 - Comments run from `#` to end of line and are dropped. A line that starts with `//` is an error that says comments start with `#`.
 - Declarations from other languages are errors that name Sparkle's form: `var x = 1` and `let x = 1` (a first assignment declares a local), `const X = 1` or `X = 1` outside a type (a constant belongs to a type), `private def` (a name starting with `_`), and `State.Idle` (`State::Idle`). `var`, `let` and `const` stay ordinary names. So are `for x in xs` (`xs.each do |x| … end`), a tuple type `(A, B)` (`{A, B}`) and a tuple `(a, b)` (`{a, b}`); `for` stays an ordinary name too.
-- A newline ends a statement, except: after a binary operator, a comma, `.`, or an opening `(`/`[`/`{`; inside `(`…`)` and `[`…`]`; and when the next non-blank line starts with `.` (a method chain).
+- A newline ends a statement, except: after a binary operator (a ternary's `?` too, which has a space before it, as the one in `Int32?` does not), a comma, `.`, or an opening `(`/`[`/`{`; inside `(`…`)` and `[`…`]`; and when the next non-blank line starts with `.` (a method chain).
 - Identifiers: `[a-z_][A-Za-z0-9_]*`, optionally ending in `?` or `!` when that character follows immediately and is not itself followed by `=` (so `a != b` still lexes as `!=`). Constants: `[A-Z][A-Za-z0-9_]*` (never take a `?`/`!` suffix into the name).
 - Instance variables: `@name`.
 - Numbers: decimal, `0x`, `0b`, `_` separators, floats. A Crystal suffix (`1_u64`, `2.5_f32`, `7u8`) becomes a Pony conversion (`U64(1)`, `F32(2.5)`).
