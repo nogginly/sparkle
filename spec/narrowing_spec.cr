@@ -90,6 +90,44 @@ describe Narrowing do
       text.should eq "4\n4 6\nnil\n"
     end
 
+    it "gives a local assigned from a narrowed one its narrowed type" do
+      code, text = run_main(<<-'SPK')
+        xs = [0, 7] of Int64
+        2.times do
+          env.out <~ print("next")
+          b = xs.pop?
+          c = xs.first?
+          if b
+            top = b
+            pair = {top, 1}
+            if top == 0
+              env.out <~ print("zero")
+            else
+              env.out <~ print("#{top} #{pair}")
+            end
+          end
+          next unless c
+          low = c
+          env.out <~ print(low == 0 ? "last #{low}" : "more")
+        end
+        SPK
+      code.should eq(0), text
+      text.should eq "next\n7 {7, 1}\nlast 0\nnext\nzero\n"
+    end
+
+    it "gives the numbers of a mixed tuple their types" do
+      code, text = run_main(<<-'SPK')
+        x = "a"
+        t = {x, 1}
+        u = {x, 1 + 2, 2.5, {1, x}, -3}
+        t = {x, 9}
+        v : {String, UInt8} = {x, 7}
+        env.out <~ print("#{t} #{u} #{v}")
+        SPK
+      code.should eq(0), text
+      text.should eq "{\"a\", 9} {\"a\", 3, 2.5, {1, \"a\"}, -3} {\"a\", 7}\n"
+    end
+
     it "narrows in a case without a subject" do
       code, text = run_main(<<-'SPK')
         ["+", "7", "x"].each do |word|
