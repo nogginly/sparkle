@@ -209,6 +209,7 @@ Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]
 | `a.empty?`, `a.sort`, `a.sort_by { \|x\| key }` | from the prelude: `size == 0`; the elements in order, a stable merge sort comparing with `<` |
 | `Math.sqrt(x)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `cbrt`, `hypot`; `Math::PI`, `Math::E` | from the prelude, on `Float64`: Pony's methods, `x.sqrt()` and so on; the constants as above |
 | `a.shift?`, `a.pop?` | `try a.shift()? else None end` | from the prelude: the first or last element, removed, or `nil` when empty; `shift!` and `pop!` are Pony's partial `shift` and `pop` |
+| `a.last?` | the prelude's `last?` | the last element, or `nil` when empty |
 | `s.empty?`, on a `String` | `s.size() == 0` | from the prelude |
 | `x.name = v` | `x.set_name(v)` | |
 | `x.first!` / `x.parse!(s)` | `x.first()?` / `x.parse(s)?` | `!` is Pony's partial-call `?` |

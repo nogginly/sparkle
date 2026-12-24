@@ -13,7 +13,7 @@
 | `reduce(initial) { \|acc, x\| … }` | folds the elements into one value, starting at `initial` |
 | `includes?(value)` | whether an element `==` the value |
 | `index(value)` | the position of the first equal element, a `USize`, or `nil` |
-| `first?` | the first element, or `nil` when empty |
+| `first?`, `last?` | the first or last element, or `nil` when empty |
 | `min?`, `max?` | the smallest or largest element, or `nil` when empty |
 | `join(separator)` | each element's `string`, separated |
 | `empty?` | whether the array has no elements |

@@ -21,6 +21,10 @@ class Array(A)
     end
   end
 
+  def last? : A?
+    self[size &- 1]! rescue nil
+  end
+
   def empty? : Bool
     size == 0
   end
