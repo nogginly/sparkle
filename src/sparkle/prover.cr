@@ -711,10 +711,35 @@ module Sparkle
           @vars[id] = Term.new("(+ #{@vars[id].text} 1)", true)
           return arr
         end
-        value(e.left)
-        value(e.right)
-        unknown(e)
+        l, r = value(e.left), value(e.right)
+        bits(e, l, r) || unknown(e)
       end
+    end
+
+    # `a & m`, with `m` a literal, which lies from 0 to `m`, and `a >> n`,
+    # with `n` a literal below the width of `a`, which is `a` divided by a
+    # power of two and rounded down; nil for any other operation.
+    private def bits(e : Binary, l : Term, r : Term) : Term?
+      return if @clause || !l.int || !r.int
+      if e.op == "&" && (mask = natural(e.right) || natural(e.left))
+        masked = fresh("value")
+        @facts << "(and (<= 0 #{masked.text}) (<= #{masked.text} #{mask}))"
+        masked
+      elsif e.op == ">>" && (places = natural(e.right)) && (type = value_type(e.left)) && places < width(type)
+        Term.new("(div #{l.text} #{BigInt.new(2) ** places})", true)
+      end
+    end
+
+    private def width(type : String) : Int32
+      type[/\d+\z/]?.try(&.to_i) || 32
+    end
+
+    # The value of `e`, when it is a literal that is not negative.
+    private def natural(e : Expr) : BigInt?
+      e = e.expr if e.is_a?(Paren)
+      return unless e.is_a?(IntLit)
+      n = integer(e.text)
+      n unless n < 0
     end
 
     # `a && b` and `a || b`: the checks in `b` hold only where `b` runs, so
@@ -2956,13 +2981,16 @@ module Sparkle
       Smt.integer(pattern.type)
     end
 
-    # The integer type checked arithmetic shows `e` has: its own, or, for a
-    # ternary or parentheses, that of a part.
+    # The integer type checked arithmetic shows `e` has: its own, that
+    # of the local or field it reads, or, for a ternary or parentheses, that
+    # of a part.
     private def value_type(e : Expr) : String?
       case e
       when Binary, Unary then Smt.integer(e.checked)
       when Paren         then value_type(e.expr)
       when Ternary       then value_type(e.then_) || value_type(e.else_)
+      when Ident         then @types[e.name]?
+      when IVarRef       then @types["@#{e.name}"]?
       when Case          then narrowed_type(e)
       end
     end

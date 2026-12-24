@@ -1572,6 +1572,13 @@ describe "sparkle prove" do
     lines.last.should match(/\A\d+ proved, 0 proved assuming, 0 unproved/)
   end
 
+  it "bounds a mask and a shift, and types a local as the value it copies" do
+    _, lines = prove("actor S\n  on go(seed : UInt64, a : Int64, out : OutStream)\n    state = seed\n    x = (state % 4294967296).to_i64\n    y = (seed & 0xFF).to_i64 + 1\n    z = (seed >> 33).to_i64\n    w = (a >> 60) * 1000000000000000000\n    v = (seed >> 1).to_u32\n    out <~ print(\"\#{x} \#{y} \#{z} \#{w} \#{v}\")\n  end\nend\n")
+    lines.count(&.includes?("counterexample")).should eq 2
+    lines.should contain "p.spk:8:9: overflow: counterexample, when seed = 8589934592"
+    lines.last.should start_with "7 proved"
+  end
+
   it "knows what min and max give" do
     _, lines = prove("primitive S\n  def go(a : USize, b : USize) : USize\n    b - a.min(b)\n  end\n\n  def up(a : USize, b : USize) : USize\n    a.max(b) - a\n  end\n\n  def off(a : USize, b : USize) : USize\n    a - a.max(b)\n  end\nend\n")
     lines.should contain "p.spk:3:5: overflow: proved"
