@@ -137,7 +137,7 @@ The count of `times` is a `USize`. Any other block is a lambda, see [blocks](blo
 
 ## Strings and printing
 
-`"#{x}"` works as in Crystal and calls `string` on the value. `print` takes a `String`, not any value, and adds the newline.
+`"#{x}"` works as in Crystal and calls `string` on the value. `print` takes a `String`, not any value, and adds the newline. A float prints as in Crystal: `1.0`, `0.1`, `502579.5`.
 
 ## Types that differ
 

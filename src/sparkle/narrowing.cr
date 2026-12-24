@@ -683,11 +683,10 @@ module Sparkle
       children(e)
     end
 
-    # `x.string` on an optional, an `Array`, a `Hash` or a tuple: printed
-    # as Crystal prints it.
+    # `x.string` on a float, an optional, an `Array`, a `Hash` or a tuple:
+    # printed as Crystal prints it.
     private def shown_nil(e : Expr, recv : Expr) : Expr?
-      printed = type_of(recv) || return
-      type = PonyType.parse(printed) || return
+      type = float_literal(recv) || type_of(recv).try { |printed| PonyType.parse(printed) } || return
       shown(recv, type, false)
     end
 
@@ -702,21 +701,28 @@ module Sparkle
       end
     end
 
+    private def float_literal(e : Expr) : TypeNode?
+      NamedType.new(e.line, e.col, e.suffix || "F64") if e.is_a?(FloatLit)
+    end
+
     # Each interpolated part prints as Crystal prints it: `nil` for nil,
-    # and an `Array`, a `Hash` or a tuple with its elements.
+    # a float with the digits that tell it from any other, and an `Array`, a `Hash` or a tuple with its elements.
     private def interpolation(e : StrLit) : Expr
       e.parts = e.parts.map do |part|
         next part unless part.is_a?(Expr)
         printed = literal?(part) ? nil : type_of(part)
-        type = printed.try { |text| PonyType.parse(text) }
+        type = float_literal(part) || printed.try { |text| PonyType.parse(text) }
         rewritten = type ? shown(part, type, false) : nil
         (rewritten || expr(part)).as(String | Expr)
       end
       e
     end
 
+    # The prelude's primitive that prints floats.
+    FLOAT_TEXT = "SpkFloat"
+
     # A `String` showing `e`, of type `type`, when it needs more than
-    # `string`: nil, or an `Array`, a `Hash` or a tuple; nil otherwise.
+    # `string`: nil, a float, an `Array`, a `Hash` or a tuple; nil otherwise.
     # `quoted` shows a `String` in quotes, as an element.
     private def shown(e : Expr, type : TypeNode, quoted : Bool) : Expr?
       if type.is_a?(UnionType) && (rest = without_none(type))
@@ -731,6 +737,9 @@ module Sparkle
         return tuple_shown(e, type)
       end
       case type.name
+      when "F32", "F64"
+        @decided = true
+        Call.new(e.line, e.col, TypeRef.new(e.line, e.col, NamedType.new(e.line, e.col, FLOAT_TEXT)), type.name.downcase, [expr(e)] of Expr, [] of NamedArg, nil, true, e.line, e.col)
       when "Array"   then (element = type.args[0]?) && sequence_shown(e, element)
       when "HashMap" then (key = type.args[0]?) && (value = type.args[1]?) && hash_shown(e, key, value)
       end

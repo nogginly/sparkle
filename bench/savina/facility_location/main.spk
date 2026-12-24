@@ -107,7 +107,7 @@ actor Collector
   end
 
   on report(facilities : USize, cost : Float64)
-    @env.out <~ print("facilities: #{facilities} cost: #{cost}")
+    @env.out <~ print("facilities: #{facilities} cost: #{(cost * 1000.0).round / 1000.0}")
   end
 end
 

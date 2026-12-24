@@ -13,7 +13,7 @@ flowchart TD
 
 - **Actors.** A tree of `Quadrant`s, which grows as it runs, and a `Collector`.
 - **Ends** when a `finish` message has reached every leaf and the totals have come back to the root.
-- **Prints** `facilities: F cost: C`. Customers travel down the tree in the order they were sent, so the result is the same on every run. Defaults: 20,000 customers from a fixed seed.
+- **Prints** `facilities: F cost: C`, the cost to three decimals. Customers travel down the tree in the order they were sent, so the result is the same on every run; the quadrants' costs are added as they arrive, which changes only the digits rounded away. Defaults: 20,000 customers from a fixed seed.
 
 ## What it exercises
 

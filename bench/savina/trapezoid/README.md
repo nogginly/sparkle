@@ -13,7 +13,7 @@ flowchart LR
 - **Actors.** One `Master` and W `Worker`s.
 - **The curve** is (x + 1) · √(1 + x²) / (1 + sin² x), from 1 to 5.
 - **Ends** when every worker has reported. The master stores each share in its own slot and adds them in order, so the sum is the same on every run, whatever order the shares arrive in.
-- **Prints** `area: A`. Defaults: 10 workers, 1,000,000 trapezoids.
+- **Prints** `area: A`, to four decimals, as the last digits of `sin` differ between systems. Defaults: 10 workers, 1,000,000 trapezoids.
 
 ## What it exercises
 
