@@ -22,6 +22,10 @@
 | `shift?`, `pop?` | removes and returns the first or last element, or `nil` when empty |
 | `delete_at!(i)` | removes and returns the element at `i`; partial, fails past the end |
 
+`Array(Int64).init(0, 5)` is an array of five zeros: the value first, then the size. Every element is the same object, so give it a number or a `val`. `Array(T).new(5)` is an **empty** array with room for five.
+
+`sort`, `map`, `each` and the others need an array that can be read freely. On an `iso` array, freeze it first: `sealed : val Array(Int64) = consume data`, then `sealed.sort`.
+
 `shift!` and `pop!` are the partial forms: they fail when the array is empty. `a[i] = v` can fail too, so write `a[i]! = v`.
 
 ```crystal

@@ -328,6 +328,20 @@ describe Diagnostics do
       text.should contain "the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`"
     end
 
+    it "says to freeze an iso array before reading it, in one error" do
+      code, text = check_source("actor S\n  on go(data : iso Array(UInt64), out : OutStream)\n    s = data.sort\n    out <~ print(\"\#{s[0]?}\")\n  end\n  on all(data : iso Array(UInt64), out : OutStream)\n    data.each { |x| out <~ print(\"\#{x}\") }\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+      code.should eq 1
+      text.should contain "DIR/main.spk:3:14: `sort` reads `data` through a second reference, and `iso` allows only one: freeze it first, as in `sealed : val Array(UInt64) = consume data`, then call `sealed.sort`"
+      text.should contain "DIR/main.spk:7:10: `each` reads `data`"
+      text.scan("Error:").size.should eq 2
+    end
+
+    it "names init for Crystal's filled array" do
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    a = Array(Int64).new(3, 0)\n  end\nend\n")
+      code.should eq 1
+      text.should contain "`new` makes an empty array. For `3` elements that are each `0`, write `Array(Int64).init(0, 3)`"
+    end
+
     it "says to give a literal a type before calling each on it" do
       code, text = check_source("actor Main\n  def self.new(env : Env)\n    [{1, 2}, {3, 4}].each do |p|\n      env.out <~ print(\"\#{p}\")\n    end\n  end\nend\n")
       code.should eq 1
