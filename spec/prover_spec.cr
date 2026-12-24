@@ -1564,7 +1564,7 @@ describe "sparkle prove" do
       SPK
     lines.should contain "p.spk:6:17: maintains a.all? { |limb| limb < 1000 } after a pass of the loop at 5:5: proved"
     lines.should contain "p.spk:8:11: overflow: proved"
-    lines.should contain "p.spk:22:9: overflow: counterexample, when b.size = 1"
+    lines.should contain "p.spk:22:9: overflow: counterexample, when a.size = 1, b.size = 1"
   end
 
   it "proves guarantees result.all? and assumes it for the caller's array" do
