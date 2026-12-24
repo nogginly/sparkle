@@ -68,7 +68,7 @@ Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes 
 | matrix_multiplication | 0.79 s | 0.70 s |
 | quicksort, astar, facility_location | 0.90 s, 0.47 s, 0.64 s | no change |
 
-`x[i]? || 0.0` makes a number that may be `nil`, which Pony allocates; `x[i]! rescue …` does not.
+`x[i]? || 0.0` made a number that may be `nil`, which Pony allocates; `x[i]! rescue …` does not. Sparkle now compiles the first as the second.
 
 **Batch 3 is the first where threads pay.** With real work in each message, trapezoid, quicksort, N-Queens and the filter bank halve their wall time on four threads at about the same CPU, and the sieve and matrix multiplication do better still (1.28 s to 0.31 s wall). Trapezoid in Sparkle and in hand-written Pony are level. The benchmarks that exchange many small messages in lockstep (radix sort, all-pairs shortest path, SOR, A*) still gain nothing.
 

@@ -485,7 +485,7 @@ module Sparkle
         e = Binary.new(e.line, e.col, e.op, e.right, e.left)
       end
       printed = type_of(e.left)
-      type = printed && without_nil(printed)
+      type = printed && without_nil(printed, e.left)
       e.left = expr(e.left)
       e.right = expr(e.right)
       return e unless type
@@ -568,6 +568,10 @@ module Sparkle
       return shift(e) if e.op == "<<"
       return equality(e) if e.op == "==" || e.op == "!="
       return children(e) unless e.op == "&&" || e.op == "||"
+      if chained = right_grouped(e)
+        return logical(chained)
+      end
+      element = element_type(e)
       term = single_term(e.left, false)
       unless term
         e.left = expr(e.left)
@@ -581,12 +585,69 @@ module Sparkle
       elsif e.op == "||" && term.kind == :absent && local && type
         return narrowed_value(e, local, type, e.right, BoolLit.new(e.line, e.col, true))
       elsif e.op == "||" && term.kind == :present && (subject = term.subject) && type
-        name = fresh(local || "value")
-        @decided = true
-        return Case.new(e.line, e.col, expr(subject), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type, narrows: true).as(Expr)], [Ident.new(e.line, e.col, name).as(Expr)])], [expr(e.right)])
+        return defaulted(e, subject, local, type, element)
       end
       e.left = truth(e.left)
       e.right = truth(e.right)
+      e
+    end
+
+    # `(a[i]? || b) || c` as `a[i]? || (b || c)`, which is the same value,
+    # so that no part but `a[i]?` is held as an optional.
+    private def right_grouped(e : Binary) : Binary?
+      left = e.left
+      return unless e.op == "||" && left.is_a?(Binary) && left.op == "||"
+      first = left.left
+      while first.is_a?(Binary) && first.op == "||"
+        first = first.left
+      end
+      return unless first.is_a?(Index) && first.nilable
+      Binary.new(e.line, e.col, "||", left.left, Binary.new(e.line, e.col, "||", left.right, e.right))
+    end
+
+    # `x || d`: the value of `x`, or `d` when it is nil. A lookup of a
+    # number or a tuple is `a[i]! rescue d`, which needs no optional.
+    private def defaulted(e : Binary, subject : Expr, local : String?, type : TypeNode, element : TypeNode?) : Expr
+      @decided = true
+      if element && unboxed?(element)
+        index = unwrapped(subject).as(Index)
+        index.nilable = false
+        index.bang = true
+        return Begin.new(e.line, e.col, [expr(index)], [expr(e.right)], nil)
+      end
+      name = fresh(local || "value")
+      Case.new(e.line, e.col, expr(subject), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, type, narrows: true).as(Expr)], [Ident.new(e.line, e.col, name).as(Expr)])], [expr(e.right)])
+    end
+
+    # The type of the elements that `e`, `a[i]? || d` or `h[k]? || d`, looks
+    # up in an `Array` or a `Hash`; nil for anything else, or while it is
+    # unknown.
+    private def element_type(e : Binary) : TypeNode?
+      return unless e.op == "||"
+      index = unwrapped(e.left)
+      return unless index.is_a?(Index) && index.nilable
+      type = type_of(index.recv).try { |printed| PonyType.parse(printed) }
+      return unless type.is_a?(NamedType)
+      case type.name
+      when "Array"   then type.args[0]?
+      when "HashMap" then type.args[1]?
+      end
+    end
+
+    # Whether Pony holds a value of `type` in place, and must allocate one
+    # to hold it as an optional: a number or a tuple.
+    private def unboxed?(type : TypeNode) : Bool
+      case type
+      when TupleType then true
+      when NamedType then type.args.empty? && (INTEGER.matches?(type.name) || FLOAT.matches?(type.name))
+      else                false
+      end
+    end
+
+    private def unwrapped(e : Expr) : Expr
+      while e.is_a?(Paren)
+        e = e.expr
+      end
       e
     end
 
@@ -659,6 +720,7 @@ module Sparkle
     # `quoted` shows a `String` in quotes, as an element.
     private def shown(e : Expr, type : TypeNode, quoted : Bool) : Expr?
       if type.is_a?(UnionType) && (rest = without_none(type))
+        own_nil(type, e)
         name = fresh("s")
         @decided = true
         return Case.new(e.line, e.col, expr(e), [When.new(e.line, e.col, [TypePattern.new(e.line, e.col, name, rest).as(Expr)], [piece(Ident.new(e.line, e.col, name), rest, quoted)] of Expr)], [StrLit.new(e.line, e.col, ["nil"] of String | Expr).as(Expr)])
@@ -857,9 +919,9 @@ module Sparkle
         target = e.target
         return Term.new(:plain, e) unless target.is_a?(Ident)
         maybe(e, e.value, target.name)
-      when Ident                                              then maybe(e, e, local_name(e))
-      when IVarRef, FieldRead, Index, Sequence, RunOnce, Case then maybe(e, e, nil)
-      else                                                         Term.new(:plain, e)
+      when Ident                                                     then maybe(e, e, local_name(e))
+      when IVarRef, FieldRead, Index, Sequence, RunOnce, Case, Begin then maybe(e, e, nil)
+      else                                                                Term.new(:plain, e)
       end
     end
 
@@ -867,7 +929,7 @@ module Sparkle
     private def maybe(e : Expr, subject : Expr, local : String?) : Term?
       printed = type_of(subject) || return
       return Term.new(:plain, e) if bool?(printed)
-      type = without_nil(printed)
+      type = without_nil(printed, subject)
       if type.is_a?(NamedType) && type.name == "Bool"
         raise ParseError.new("a `Bool?` condition is ambiguous: compare it, as in `x == true`", subject.line, subject.col)
       end
@@ -908,7 +970,7 @@ module Sparkle
     # not, or while its type is unknown.
     private def optional(e : Expr) : TypeNode?
       printed = type_of(e) || return
-      without_nil(printed)
+      without_nil(printed, e)
     end
 
     # The printed type of `e`, from a round; nil, with a probe asked for,
@@ -937,14 +999,28 @@ module Sparkle
       printed.starts_with?("Bool ") || printed == "Bool"
     end
 
-    private def without_nil(printed : String) : TypeNode?
+    # The type printed as `printed`, of `at`, without `Nil`; nil when it has
+    # none.
+    private def without_nil(printed : String, at : Expr) : TypeNode?
       type = PonyType.parse(printed)
       return unless type.is_a?(UnionType)
       rest = type.types.reject { |each| each.is_a?(NamedType) && each.name == "None" }.map do |each|
         each.is_a?(NamedType) ? NamedType.new(each.line, each.col, each.name, each.args, each.cap, nil).as(TypeNode) : each
       end
       return if rest.size == type.types.size || rest.empty?
+      own_nil(type, at)
       rest.size == 1 ? rest[0] : UnionType.new(type.line, type.col, rest)
+    end
+
+    # Raises when a member of the optional `type`, of `at`, is a type
+    # parameter that may stand for an optional: its `nil` and a missing
+    # value could not be told apart.
+    private def own_nil(type : UnionType, at : Expr) : Nil
+      type.types.each do |each|
+        member = each.is_a?(ArrowType) ? each.right : each
+        next unless member.is_a?(NamedType) && member.cap.try(&.starts_with?('#'))
+        raise ParseError.new("`#{member.name}` may itself be an optional, so a missing value cannot be told from a `nil` one here: use the form that fails, as in `a[i]! rescue d`", at.line, at.col)
+      end
     end
 
     private def shown(printed : String) : String

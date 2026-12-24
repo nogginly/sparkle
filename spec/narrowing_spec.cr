@@ -41,6 +41,50 @@ describe Narrowing do
       text.should contain "a condition needs a `Bool` or an optional, and `n` is `Int64`"
     end
 
+    it "gives a missing or nil element its default, in chains and with jumps" do
+      code, text = run_main(<<-'SPK')
+        xs = [1.5, 2.5]
+        env.out <~ print("#{xs[0]? || 9.0} #{xs[5]? || 9.0} #{xs[5]? || xs[6]? || xs[1]? || 4.0} #{(xs[5]? || xs[1]?) || 4.0}")
+        ns = [1, nil] of Int32?
+        env.out <~ print("#{ns[0]? || 7} #{ns[1]? || 7} #{ns[2]? || 7}")
+        h = {"a" => nil, "b" => 3} of String => Int32?
+        k = {"a" => 1_i64}
+        env.out <~ print("#{h["a"]? || 7} #{h["b"]? || 7} #{k["a"]? || 7} #{k["b"]? || 7}")
+        ts = [{1, "x"}] of {Int32, String}
+        env.out <~ print("#{ts[0]? || {0, "none"}} #{ts[1]? || {0, "none"}}")
+        xs.size.times do |i|
+          v = xs[i + 1]? || next
+          env.out <~ print("v #{v}")
+        end
+        w = xs[7]? || return
+        env.out <~ print("never #{w}")
+        SPK
+      code.should eq(0), text
+      text.should eq "1.5 9 2.5 2.5\n1 7 7\n7 3 1 7\n{1, \"x\"} {0, \"none\"}\nv 2.5\n"
+    end
+
+    it "makes no optional for a default, when the elements are numbers that cannot be nil" do
+      {"Int64" => false, "Int64?" => true, "String" => true}.each do |element, optional|
+        dir = File.tempname("narrowing")
+        Dir.mkdir_p(dir)
+        begin
+          File.write(File.join(dir, "main.spk"), "primitive P\n  def f(xs : Array(#{element}), d : #{element.rchop('?')}) : #{element.rchop('?')}\n    xs[0]? || d\n  end\nend\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+          err = IO::Memory.new
+          _, tree = Driver.tree_text(dir, err)
+          err.to_s.should eq ""
+          (tree || "").includes?("(match").should eq optional
+        ensure
+          FileUtils.rm_rf(dir)
+        end
+      end
+    end
+
+    it "rejects a default where the element is a type parameter that may be an optional" do
+      code, text = check_main("n = Cell(Int32?).new([nil]).first(8)\n", "class Cell(A)\n  @xs : Array(A)\n\n  def self.new(xs : Array(A))\n    @xs = xs\n  end\n\n  def ref first(d : A) : A\n    @xs[0]? || d\n  end\nend\n\n")
+      code.should eq 1
+      text.should contain "main.spk:9:5: `A` may itself be an optional, so a missing value cannot be told from a `nil` one here: use the form that fails, as in `a[i]! rescue d`"
+    end
+
     it "rejects a Bool? condition as ambiguous" do
       code, text = check_main("n : Bool? = true\nif n\n  env.out <~ print(\"x\")\nend\n")
       code.should eq 1
