@@ -108,6 +108,7 @@ module Sparkle
     @unshared = {} of String => Set(String)
     @confining : Set({String, String})? = nil
     @fixed = {} of String => Set(String)
+    @defaults = {} of String => Hash(String, BigInt)
     @made = {} of UInt64 => Hash(String, Term)
     @templates = [] of Template
     @holding = {} of String => String
@@ -230,6 +231,10 @@ module Sparkle
       else
         own = unshared(decl)
         fields.each { |field| input("@#{field.name}", "f_#{field.name}", field.type, own.includes?(field.name)) }
+        defaults(decl).each do |name, value|
+          term = @vars["@#{name}"]?
+          @facts << "(= #{term.text} #{Smt.number(value)})" if term && term.int
+        end
         decl.maintains.each { |clause| assume(clause) }
         @assumed.concat(maintainers(decl)) unless decl.maintains.empty?
       end
@@ -1320,6 +1325,24 @@ module Sparkle
           end
         end
         declarations(decl).flat_map(&.fields).map(&.name).reject { |name| written.includes?(name) }.to_set
+      end
+    end
+
+    # The fields of `decl` that nothing assigns and that start as an integer
+    # literal, with its value.
+    private def defaults(decl : TypeDecl) : Hash(String, BigInt)
+      @defaults[decl.name] ||= begin
+        written = Set(String).new
+        declarations(decl).flat_map(&.methods).select(&.self_recv).each do |method|
+          (method.body || next).each { |stmt| Walk.find(stmt) { |e| assigned_fields(e, true, written) } }
+        end
+        kept = fixed(decl)
+        found = {} of String => BigInt
+        declarations(decl).flat_map(&.fields).each do |field|
+          init = field.init
+          found[field.name] = integer(init.text) if init.is_a?(IntLit) && kept.includes?(field.name) && !written.includes?(field.name)
+        end
+        found
       end
     end
 
