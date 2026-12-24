@@ -44,7 +44,7 @@ medium medium
 
 `rescue "?"` makes no claim. It says "this may fail, and then use `?`", so a missing name is an ordinary result. `rescue unreachable` claims that the lookup never fails: whoever keeps `n < 3` always gets a name.
 
-With 2, `guess` returns `"?"` and the program carries on. The mistake turns up later, as a `?` on a page, far from its cause. `claim` stops the program and names the line:
+With 2, `guess` returns `"?"` and the program carries on. The mistake turns up later, as a `?` on a page, far from its cause. `claim` stops the program and names the line. It stops at once, so the `?` that `guess` sent to be printed may be lost:
 
 ```crystal
 primitive Sizes
@@ -71,7 +71,6 @@ end
 
 ```console
 $ sparkle run .
-?
 main.spk:11:22: unreachable code was reached
 $ sparkle prove .
 main.spk:11:22: unreachable: counterexample
