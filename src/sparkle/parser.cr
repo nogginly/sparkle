@@ -1395,6 +1395,8 @@ module Sparkle
     # on every branch.
     private def parse_case : Expr
       t = advance
+      skip_separators
+      return parse_conditions(t) if tok.kw?("when")
       subject = parse_expr
       error("write `in` on each branch, as Crystal does: `case x`, then `in Red`") if tok.kw?("in")
       skip_separators
@@ -1422,6 +1424,27 @@ module Sparkle
       end
       expect_kw("end")
       Case.new(t.line, t.col, subject, whens, else_body, exhaustive)
+    end
+
+    # `case` with no subject, whose `when`s hold conditions: the first that
+    # is true runs, as in an `if` with `elsif`s.
+    private def parse_conditions(start : Token) : If
+      advance
+      cond = parse_expr
+      while accept_op(",")
+        skip_nl
+        cond = Binary.new(cond.line, cond.col, "||", cond, parse_expr)
+      end
+      accept_kw("then")
+      body = parse_stmts
+      else_body = nil
+      if tok.kw?("when")
+        else_body = [parse_conditions(tok).as(Expr)]
+        return If.new(start.line, start.col, cond, body, else_body, false, true)
+      end
+      else_body = parse_stmts if accept_kw("else")
+      expect_kw("end")
+      If.new(start.line, start.col, cond, body, else_body, false, true)
     end
 
     private def parse_pattern : Expr

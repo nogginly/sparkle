@@ -439,6 +439,7 @@ Everywhere else (arguments, typed assignments, return values, operands) Pony inf
 | `loop do … end` | `while true do … end` |
 | `break`, `next`, `return x` | `break`, `continue`, `return x` |
 | `case x when 1, 2 … when s : String … when {a, b} … else … end` | `match x \| 1 \| 2 => … \| let s: String => … \| (a, b) => … else … end` |
+| `case` / `when cond` / `when c, d` … `else` … `end` | `if cond … elseif c or d … else … end` | no subject: each `when` holds conditions, which narrow as an `if`'s do |
 | `case x` / `in A` / `in B, C` … `end` | `match \exhaustive\ x …` | Crystal's exhaustive form: `in` on every branch instead of `when`, and no `else`. Mixing `in` and `when` is an error, as is the old `case x in` with `when` branches, which says to write `in` on each branch |
 | `when Colour::Red` / `in Colour::Red` | `\| let _: ColourRed =>` | matched by type, because Pony does not count a primitive with its own `eq` towards exhaustiveness |
 | `when .red?` | `\| let _: ColourRed =>` | an enum predicate as a pattern, as Crystal writes it. It names the one member of an enum in the package whose predicate is `red?`, so an exhaustive `case` with `in` branches stays exhaustive. It is an error when no enum, or more than one, has such a member (write `when Colour::Red`), and for any other `when .name` |

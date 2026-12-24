@@ -132,6 +132,26 @@ end
 
 `when name : Type` matches by type and binds the value under that type inside the branch. A `case` over a union that names every member has no `else`; Pony reports an `else` there as unreachable.
 
+### Conditions
+
+With nothing after `case`, each `when` is a condition, and the first that is true runs. A condition narrows, as in an `if`:
+
+```crystal
+word = "12"
+case
+when word == "+"
+  env.out <~ print("plus")
+when n = (word.i64! rescue nil)
+  env.out <~ print("number #{n + 1}")
+else
+  env.out <~ print("unknown")
+end
+```
+
+```text
+number 13
+```
+
 ### Matching tuples
 
 ```crystal
