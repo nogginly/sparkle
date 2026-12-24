@@ -18,6 +18,7 @@ What posting a message promises, and what order messages arrive in.
 1. [Posting a message, or holding a lambda](actors/posting-or-a-lambda.md): what `<~` leaves you.
 2. [Two senders, one order](actors/causal-order.md): causal order.
 3. [A count that reaches zero twice](actors/counted-twice.md): a race that depends on the thread count.
+4. [Replies in any order](actors/replies-in-any-order.md): a sum doesn't care who answers first, and a list does.
 
 ## Blocks, control flow and narrowing
 
@@ -27,6 +28,7 @@ How a block is copied into its caller, and how a condition narrows an optional.
 2. [A call that a `break` can end](blocks/break-ends-the-call.md): the type of a call's value.
 3. [An assignment that must come first](blocks/assignment-first.md): narrowing and the order of evaluation.
 4. [Two block parameters, one value](blocks/two-parameters-one-value.md): taking a tuple apart.
+5. [Missing, or there and `nil`](blocks/missing-or-nil.md): `x[i]? || d` against `x[i]! rescue d`.
 
 ## Integers and conversions
 
@@ -44,6 +46,7 @@ What a contract can state, and who answers for it when it fails.
 1. [One rule across three fields](contracts/three-fields-one-rule.md): a type's rule against a field's.
 2. [A `property` under `maintains`](contracts/property-and-maintains.md): a setter is a public method.
 3. [A range on a type](contracts/range-on-a-type.md): constrained types and the prover.
+4. [`rescue unreachable`, or a default](contracts/unreachable-or-a-default.md): a claim against a decision.
 
 ## Capabilities and classes
 
