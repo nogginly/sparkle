@@ -81,6 +81,7 @@ ada 1
 |---|---|
 | `if x` on any value | A condition is a `Bool` or an optional (`T?`); any other type is an error, and so is a `Bool?`: write `x == true` |
 | `"#{nil}"` prints nothing | `nil` prints `nil` |
+| `x.as(Int64)` | `x.as!(Int64)`, which can fail; or `case x`, then `when n : Int64` |
 | `Array(Int64).new(5, 0)` | `Array(Int64).init(0, 5)`; `new(5)` is empty, with room for five |
 | `x && c` is `nil` when `x` is `nil` | `x && c` is a `Bool`, `false` when `x` is `nil` |
 | `if @v` narrows the field | It does not: write `if v = @v`, which narrows `v` |

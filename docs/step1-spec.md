@@ -96,7 +96,7 @@ primitive SpkSelfStack[T: Any val]
 
 - The getter returns `this->T`: the caller gets the field with the access it has to the object, so a getter on a field holding a `ref` object compiles in a `def` without `ref`.
 - `setter` and `property` in a `class val` are an error: its fields cannot change.
-- An accessor with no type, `getter name`, needs the field to be declared above it, and is an error otherwise. A typed accessor for a field already declared is an error, as a second `@name` would be.
+- An accessor with no type, `getter name`, needs the field to be declared above it, and is an error otherwise. A field may be declared again with the same type, as `@a : T` and `getter a : T`, in either order, and is one field, as in Crystal; a second declaration with another type, or with a second value, is an error.
 - `getter!` and `property!` are not supported: in Sparkle a `!` means a method can fail.
 
 ### Enums
