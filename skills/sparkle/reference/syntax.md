@@ -132,7 +132,7 @@ env.out <~ print("#{bytes.size} #{names.size}")
 3 1
 ```
 
-An array of numbers needs `of Type`; there is no default element type. `a << b` pushes onto an array; see *Operators* for integers. A tuple's parts are `t[0]`, `t[1]`, as in Crystal, with a literal index.
+An array of bare numbers holds `Int32`, or `Float64` if one has a decimal point, also inside another literal: `[[1, 2.5], [3, 4]]` is an `Array(Array(Float64))` and `{"a" => [1]}` a `Hash(String, Array(Int32))`. Write `of Type` for another element type: `[1, 2] of Int64`. `a << b` pushes onto an array; see *Operators* for integers. A tuple's parts are `t[0]`, `t[1]`, as in Crystal, with a literal index.
 
 ## Operators
 

@@ -49,6 +49,8 @@
     fun program_load(path : LibC::Char*, opt : PassOpt) : Ast
     fun generate_passes(program : Ast, opt : PassOpt) : Bool
     fun ast_free(ast : Ast)
+    fun ast_free_unattached(ast : Ast)
+    fun typealias_unfold(typealiasref : Ast) : Ast
 
     struct LexInt
       low : UInt64

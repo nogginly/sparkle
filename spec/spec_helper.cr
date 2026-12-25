@@ -18,6 +18,11 @@ def rule(sparkle : String, pony : String, calls : Set({Int32, Int32}) = Set({Int
   lowers_as(program, sparkle, pony, calls, primed, predicates)
 end
 
+# The paths `program` requires.
+private def requires(program : Sparkle::Program) : Array(String)
+  program.items.select(Sparkle::RequireDecl).map(&.path)
+end
+
 # Lowers `sparkle` and returns the tree text. Pending when ponyc is not found.
 def lower(sparkle : String) : String
   home = RULE_HOME || pending!("ponyc not found")
@@ -25,7 +30,7 @@ def lower(sparkle : String) : String
   Sparkle::ClassMethods.point(program, Sparkle::ClassMethods.split(program))
   primed = Sparkle::Rules.primed_params([program])
   predicates = Sparkle::Rules.enum_predicates([program])
-  Sparkle::Ponyc.tree_text(home) { |packages| Sparkle::Lowerer.new(packages.root, Set({Int32, Int32}).new, primed, predicates).lower(program, "main.spk", sparkle) }
+  Sparkle::Ponyc.tree_text(home) { |packages| Sparkle::Lowerer.new(packages.root, Set({Int32, Int32}).new, primed, predicates).packages(requires(program)).lower(program, "main.spk", sparkle) }
 end
 
 # Asserts that the lowerer builds the tree ponyc parses from `pony`.
@@ -36,7 +41,7 @@ def lowers_as(program : Sparkle::Program, sparkle : String, pony : String, calls
   Dir.mkdir_p(dir)
   begin
     File.write(File.join(dir, "main.pony"), pony)
-    lowered = Sparkle::Ponyc.tree_text(home) { |packages| Sparkle::Lowerer.new(packages.root, calls, primed, predicates).lower(program, "main.spk", sparkle) }
+    lowered = Sparkle::Ponyc.tree_text(home) { |packages| Sparkle::Lowerer.new(packages.root, calls, primed, predicates).packages(requires(program)).lower(program, "main.spk", sparkle) }
     lowered.should eq Sparkle::Ponyc.parse_text(dir, home)
   ensure
     FileUtils.rm_rf(dir)

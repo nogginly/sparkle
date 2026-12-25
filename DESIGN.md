@@ -36,7 +36,7 @@ Each layer is one file in `src/sparkle/`, or a directory for the compiler, and d
 | Compiler | `ponyc/lib_ponyc.cr`, `ponyc/shim.c`, `ponyc/compiler.cr`, `ponyc/session.cr`, `ponyc/tree.cr`, `ponyc/token_ids.cr` | An AST built node by node is type-checked or compiled in-process by the linked-in `libponyc`, and its errors come back as data and as text |
 | Contracts | `contracts.cr` | `expects`, `guarantees` and `maintains` become plain methods: a wrapper that checks around the renamed body |
 | Class methods | `class_methods.cr` | `def self.name` moves into a primitive beside its type, and `Foo.name(…)` calls it there |
-| Packages | `packages.cr`, `ponyc/packages.cr` | The packages a build requires are found, parsed and ordered, and each is added to the program as an in-memory Pony package |
+| Packages | `packages.cr`, `ponyc/packages.cr` | The files and library packages a build requires are found, parsed and ordered; the program's files become one in-memory Pony package, and each library package another |
 | Inlining | `inliner.cr` | Each call with a block to a yielding method, and each call to an inline-only method of a module or a reopened Pony type, is replaced by a copy of its body, its types written out |
 | Lowering | `lowerer.cr` | The AST becomes ponyc AST nodes with Sparkle positions |
 | Driver | `driver.cr`, `src/sparkle.cr` | A Pony installation is found, fields are told from methods, the package is compiled, and the CLI is exposed |
@@ -89,7 +89,7 @@ The rewriter is a pure function of `ponyc`'s output and the enum names, so it ca
 
 ### Driver
 
-`sparkle build` treats a directory of `.spk` files as one Pony package. It lowers every file into one in-memory package, settles fields and methods by type-checking (see below), and compiles the result in-process. `sparkle translate` prints the same tree, as `ponyc --astmodule` would. The code is unoptimised unless `--release` is given, as with `crystal build`: LLVM's optimiser is most of a build's time, so a debug build of hello world takes about 1.4 s and an optimised one about 3 s. The standard library comes from the Pony installation holding the first `ponyc` found in `$SPARKLE_PONYC`, then `.tools/ponyc`, then the vendored build, then `PATH`; it should be the release whose `libponyc` was linked in, which `make ponyc` installs.
+`sparkle build` takes the file a program starts in, and lowers it and every file it requires into one in-memory Pony package, settles fields and methods by type-checking (see below), and compiles the result in-process. `sparkle translate` prints the same tree, as `ponyc --astmodule` would. The code is unoptimised unless `--release` is given, as with `crystal build`: LLVM's optimiser is most of a build's time, so a debug build of hello world takes about 1.4 s and an optimised one about 3 s. The standard library comes from the Pony installation holding the first `ponyc` found in `$SPARKLE_PONYC`, then `.tools/ponyc`, then the vendored build, then `PATH`; it should be the release whose `libponyc` was linked in, which `make ponyc` installs.
 
 The compiler is linked from `.tools/ponyc/lib/<arch>/libponyc-standalone.a`, with LLVM, lld and clang inside, so `bin/sparkle` is about 160 MB. The archive's `libponyc` and runtime objects are LLVM bitcode, so on Linux it is linked with `lld`, and on macOS it needs an Xcode whose `libLTO` is at least as new as the clang that built the release. A C shim compiled from `vendor/ponyc`'s headers sets the options that live in `pass_opt_t` and collects the errors as text. Each compile, and each run of the field-or-method loop, runs `ponyc_init` and `ponyc_shutdown` once: one initialisation cannot be shared between option sets, and repeating the pair in one process works. `ponyc_init` installs LLVM's crash handlers, which on Linux include `SIGXCPU`, one of the two signals Crystal's garbage collector uses to pause and resume threads; the shim saves the collector's two handlers before `ponyc_init` and restores them after, so LLVM never sees them.
 
@@ -118,6 +118,10 @@ Step 1 changes nothing in Pony: it builds the AST Pony's parser would build, and
 ### The translator is written in Crystal
 
 It is the syntax being imitated, and Crystal calls C libraries without glue code. The second point matters for the next step: see [One binary](#one-binary).
+
+### A program's files share one namespace
+
+`require` names files, as in Crystal, and a file nothing requires is not compiled. Sparkle first took Pony's rule, that a directory is a package with names of its own. That gave a program's directories a wall between them, but it surprised Crystal programmers: a file joined a build by lying in the directory, and `require "./stack"` could not name `stack.spk`. Only the library is made of packages now, so `_` hides a library's helpers and not a program's own.
 
 ### Fields are private
 
@@ -244,7 +248,7 @@ A spike has shown it works, on Linux with the unmodified 0.78.2 release: Crystal
 - FFI
 - `let` and `embed` fields
 - Generic method calls
-- Qualified names across packages (`Geometry::Point`), and two packages defining the same type name
+- Qualified names across library packages (`Geometry::Point`), and two of them defining the same type name
 - Ranges and `times` over anything but `USize`
 - Narrowing an `iso` or `trn` optional, and narrowing again after assigning a narrowed local
 - Field-level invariants and constrained types

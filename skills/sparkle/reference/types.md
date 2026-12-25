@@ -294,6 +294,8 @@ env.out <~ print("#{x == "hi"} #{x != "hi"} #{x == nil} #{flag == false} #{3 == 
 false true true true true
 ```
 
+`==` also compares two arrays, two hashes or two tuples by value; see [collections](collections.md#equality).
+
 `x.try { … } || default` narrows the block's value like any optional. A `return`, `next` or `break` with no value is a jump that ends at a closing bracket or a comma, so it can sit inside parentheses:
 
 ```crystal

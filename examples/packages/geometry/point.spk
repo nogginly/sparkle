@@ -1,5 +1,3 @@
-# A package of its own: required by ../main.spk as "./geometry".
-
 class Point
   @x : Int32
   @y : Int32

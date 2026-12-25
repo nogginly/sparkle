@@ -52,12 +52,12 @@ describe Driver do
     end
   end
 
-  it "primes named arguments across the files of a package" do
+  it "primes named arguments across the files of a program" do
     RULE_HOME || pending!("ponyc not found")
     dir = File.join(Dir.tempdir, "sparkle-spec-#{Process.pid}-#{Random.rand(1_000_000)}")
     Dir.mkdir_p(dir)
     File.write(File.join(dir, "job.spk"), "class val Job\n  @payload : UInt32\n  def self.new(payload : UInt32)\n    @payload = payload\n  end\n  def payload : UInt32\n    @payload\n  end\nend\n")
-    File.write(File.join(dir, "main.spk"), "actor Main\n  def self.new(env : Env)\n    j = Job.new(payload: 1)\n  end\nend\n")
+    File.write(File.join(dir, "main.spk"), "require \"./job\"\nactor Main\n  def self.new(env : Env)\n    j = Job.new(payload: 1)\n  end\nend\n")
     begin
       code, tree = Driver.tree_text(dir, IO::Memory.new)
       code.should eq 0
@@ -126,8 +126,8 @@ describe Driver do
     end
   end
 
-  it "derives the package from a file or directory" do
-    Driver.sources_for("examples/counter/main.spk").should eq({["examples/counter/main.spk"], "counter"})
-    Driver.sources_for("examples/counter")[1].should eq "counter"
+  it "starts in the file given, or the main.spk of a directory" do
+    Driver.entry("examples/counter/main.spk").should eq "examples/counter/main.spk"
+    Dir.cd(ROOT) { Driver.entry("examples/counter") }.should eq "examples/counter/main.spk"
   end
 end

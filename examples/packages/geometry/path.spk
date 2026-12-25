@@ -1,4 +1,5 @@
-require "../shared"
+require "./point"
+require "../shared/labels"
 
 class Path
   maintains @points.size <= 10

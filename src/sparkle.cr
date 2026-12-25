@@ -20,6 +20,7 @@ module Sparkle
                                                at PATH (default .), with z3 or CMD
       sparkle sign-cert FILE KEY               add a signature by the SSH key KEY
       sparkle caps PATH...                     capability statistics
+    PATH is a .spk file, or a directory holding main.spk; caps reads every .spk there
     translate, check, build and run take -D NAME, a build flag for ponyc,
     as `-D openssl_3.0.x` for the net package
     TXT

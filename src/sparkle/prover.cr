@@ -120,6 +120,9 @@ module Sparkle
     @contents = {} of String => Change
     @definitions = [] of String
 
+    # The variables made for values whose type is not known.
+    @untyped = Set(String).new
+
     # A loop being walked: its clauses, how the report names it, and the
     # state at each `break` in it.
     # A loop or block being walked; `step` names one pass or run of it.
@@ -306,6 +309,7 @@ module Sparkle
       @holding = {} of String => String
       @contents = {} of String => Change
       @definitions = [] of String
+      @untyped = Set(String).new
       @objects = {} of String => TypeDecl
       @lost = {} of String => {String, Int32}
       @self_object = nil
@@ -363,6 +367,7 @@ module Sparkle
       sym = symbol("u_#{base}")
       @decls << "(declare-const #{sym} #{bool ? "Bool" : "Int"})"
       @facts << Smt.in_range(sym, int) if int
+      @untyped << sym unless int || bool
       Term.new(sym, !bool)
     end
 
@@ -696,15 +701,8 @@ module Sparkle
 
     private def binary(e : Binary) : Term
       case e.op
-      when "&&", "||" then logical(e)
-      when "==", "!=", "<", "<=", ">", ">="
-        @stirred ||= !plain?(e.left) || !plain?(e.right)
-        l, r = value(e.left), value(e.right)
-        optional = {l, r}.any? { |side| side.present.try { |present| present != "true" } }
-        return Term.new(bool(fresh("flag", type: NamedType.new(0, 0, "Bool"))), false) if optional || l.int != r.int
-        same_type(e, l, r) if l.int && !@clause
-        compared = "(#{COMPARE[e.op]? || "="} #{l.text} #{r.text})"
-        Term.new(e.op == "!=" ? "(not #{compared})" : compared, false)
+      when "&&", "||"                       then logical(e)
+      when "==", "!=", "<", "<=", ">", ">=" then comparison(e)
       when "+", "-", "*", "/", "%"
         @stirred ||= Smt.integer(e.checked).nil?
         arithmetic(e, e.op, value(e.left), value(e.right), Smt.integer(e.checked))
@@ -720,6 +718,26 @@ module Sparkle
         l, r = value(e.left), value(e.right)
         bits(e, l, r) || unknown(e)
       end
+    end
+
+    private def comparison(e : Binary) : Term
+      @stirred ||= !plain?(e.left) || !plain?(e.right)
+      l, r = value(e.left), value(e.right)
+      optional = {l, r}.any? { |side| side.present.try { |present| present != "true" } }
+      if optional || l.int != r.int || (e.op.in?("==", "!=") && contents?(l) && contents?(r))
+        raise Untranslatable.new if @clause && !optional
+        return Term.new(bool(fresh("flag", type: NamedType.new(0, 0, "Bool"))), false)
+      end
+      same_type(e, l, r) if l.int && !@clause
+      compared = "(#{COMPARE[e.op]? || "="} #{l.text} #{r.text})"
+      Term.new(e.op == "!=" ? "(not #{compared})" : compared, false)
+    end
+
+    # Whether `t` may stand for a value with contents, as an array or an
+    # object: `==` says its contents are equal now, which one variable for
+    # both would make true for good.
+    private def contents?(t : Term) : Bool
+      !t.array.nil? || !t.object.nil? || @untyped.any? { |sym| t.text.includes?(sym) }
     end
 
     # Bounds each side of a comparison by the type of the other, which is

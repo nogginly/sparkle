@@ -146,19 +146,24 @@ A `class` or `struct` with no `def self.new` and every field initialised gets an
 
 Instance variables map to **private** Pony fields (`@n` → `_n`). This gives Crystal's rule that fields are private, and lets a field and a method share a name (`@count` and `def count`), which Pony otherwise forbids. A field whose Pony name is a method's, as `@listener` beside the `_listener` that Pony's `TCPListenerActor` requires, is primed: `_listener'`.
 
-### Packages
+### Files and libraries
 
-A package is a directory of `.spk` files. `require` names one, at the top of a file:
+A program is the file it is built from and every file that one reaches by `require`, as in Crystal. No file joins it for being in the same directory.
 
 | Sparkle | Meaning |
 |---|---|
-| `require "./geometry"`, `require "../shared"` | the Sparkle package in that directory, relative to the file's own |
-| `require "json"` | the Sparkle library's package `json` if it has one, else Pony's package `json` |
+| `require "./stack"`, `require "../src/stack"` | the file `stack.spk`, relative to the file's own directory, else `stack/stack.spk` |
+| `require "./shapes/*"` | every `.spk` file in `shapes/`, sorted |
+| `require "./shapes/**"` | the same, and those in directories below it |
+| `require "json"` | the Sparkle library's package `json` if it has one, else Pony's; an error if neither has one |
 | `use "collections"` | an error: "`use` is written `require` in Sparkle" |
 
-- **Building.** `sparkle build app` parses `app`, then each Sparkle package it requires, and theirs, depth first. Each becomes an in-memory Pony package registered under a key, `spk_<directory name>` (numbered if two directories share a name), and the lowered `use` names that key. The packages are type-checked together, in one compiler session, and compiled into one binary.
-- **Scope.** Every public name of a required package comes into scope; there are no qualified names yet. A name starting with `_` is private to its package, and a field to its type, as in Pony.
-- **Errors.** A relative path with no `.spk` files is an error at the `require`, and so is a cycle, which is named. Errors inside a required package are reported at its own files.
+- **One namespace.** A program's own files share their names, `_` methods included, wherever they are. A file is read once however often it is required, so files may require each other, and a wildcard may match its own file. They are lowered into one Pony package.
+- **A library is required for the whole program.** `require "random"` in one file brings `Rand` into every file, as in Crystal; Pony's `use` is per file, so each file is lowered with the `use`s of all.
+- **A directory given to the CLI** means its `main.spk`: `sparkle run app` is `sparkle run app/main.spk`. With no such file it is an error.
+- **Library packages.** A package of the library is a directory, with every `.spk` file directly in it. Each becomes an in-memory Pony package of its own, registered under a key, `spk_<directory name>` (numbered if two share a name), and the lowered `use` names that key. Its public names come into scope unqualified; a name starting with `_` is private to it. Packages are type-checked with the program, in one compiler session, and compiled into one binary. Library packages that require each other are an error, which names the cycle.
+- **Reopening a Pony type** in several files is allowed, as each adds inline-only methods. Class methods go to a primitive per file, `SpkSelfString`, then `Spk2SelfString`; defining one twice in the program is an error.
+- **Errors** are at the `require`, when a path matches no file: "can't find file "./stack"", with the wildcard to write when it names a directory. Errors inside a required file are reported at that file. A type that is not found, and that a file nearby declares, gets a note with the `require` that is missing; nearby is the directory of any of the program's files, and the directories in it.
 - **The library** is the directory named by `$SPARKLE_LIB`, else `share/sparkle/stdlib` beside an installed `bin/sparkle`, else `stdlib/` found upward from the executable or the working directory. Its package `prelude`, if present, is required by every package outside the prelude's own requirements, without a `require`.
 - **Reserved names.** An identifier starting with `spk_`, a local, method, field or parameter, is an error: Sparkle generates such names (`spk_view`, `spk_r1`, `spk_yf_items`).
 
@@ -254,6 +259,11 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 - **Type parameters.** An optional of a type parameter that may stand for an optional, `A | Nil` with `A` unconstrained, is not narrowed or printed, as a stored `nil` would pass for a value. It is an error that says to use the form that fails, `a[i]! rescue d`.
 - **Rounds.** A narrowing waits for its subject's type. Until it is known, the subject is lowered inside a sequence at a position of its own, column 900000 up, whose type the round reports; the condition is left as written meanwhile. A subject that is itself narrowed, or copied out of a yielding method, waits one more round. A local assigned from a call to a yielding method waits until the call is copied: until then a round types the call by the method's declared return type, but a `break` in its block can also make it `nil`. A subject never typed is left as written, and `ponyc` reports it.
 - **Printing floats.** `"#{x}"`, `x.string` and a collection's elements print a `Float64` or `Float32` as Crystal does: the shortest decimal that reads back as the same number, with a point (`0.1`, `1.0`, `502579.5`), and with an exponent from 1e15 up and below 0.0001 (`1.0e+16`). Pony's own `string` keeps six digits. The value goes to the prelude's `SpkFloat.f64` or `.f32`, once a round has given its type. At a few powers of two one more digit is printed than Crystal prints. Not covered: a float printed where its type is a type parameter or a union with other numbers, which prints as Pony's.
+- **Comparing optionals.** `==` and `!=` work with an optional on either side or both: two `nil`s are equal, and a `nil` and a value are not.
+- **Comparing collections.** `==` and `!=` compare two `Array`s, two `Hash`es or two tuples by value, as Crystal does; Pony has no `eq` on them. Arrays are equal when they have one size and equal elements in order; hashes when they have one size and each key of one has an equal value in the other; tuples when their members are equal. Elements are compared by these same rules, so `[[1], nil] == [[1], nil]` is `true`, and a class of the program needs a `==` of its own. The comparison becomes a sequence that binds each side once and stops at the first difference; `is` still compares identity. A class of the program that defines `==` and not `!=` gets `x != y` as `!(x == y)`. `prove` reports a clause that compares two arrays, objects or other values with contents as `not covered`: the contents may change after they were equal.
+  - A literal on one side takes the other's type: `xs == [1, 2]` and `h == {"a" => 1}` work for an `Array(Int64)` and a `Hash(String, Int64)`, and so does an empty `[]`.
+  - Two kinds that can never be equal are an error, as `==` between two number types is: "`Array(Int64)` and `Int32` are never equal".
+  - `case xs when [1, 2]` still matches with Pony's `eq`, and is an error.
 - **Printing collections.** `"#{x}"` and `x.string` show an `Array`, a `Hash` and a tuple as Crystal does: `[1, 2]`, `["a", "b"]`, `[1, nil]`, `[[1], [2, 3]]`, `{"a" => 1}`, `{1, "x"}`, `[]`, `{}`. Each element is shown the same way, a `String` element in quotes. The part becomes a sequence that binds the value once and builds the text with `each_with_index`; its type comes from the round, as for nil. Not yet: escaping a quote or backslash inside a quoted element (Crystal shows `["q\"t"]`).
 - **Not narrowed:** an `iso` or `trn` optional (matching aliases it; `consume` it first), and narrowing by type (`is_a?`): use `case x when s : String`.
 
@@ -362,7 +372,7 @@ Pony has no operator precedence, so every nested binary expression is grouped, a
 | `&&`, `\|\|`, `!x` | `and`, `or`, `not x` |
 | `+ - * / % == != < <= > >=`, `>>`, `is`, `isnt` | unchanged |
 | `a & b`, `a \| b`, `a ^ b` | `a and b`, `a or b`, `a xor b`: bitwise on integers. Crystal's precedence: `<< >>`, then `&`, then `\| ^`, all above comparisons, so `a & b == 0` is `(a & b) == 0` |
-| `x == v`, `x != v`, `x` optional | a `match`: `v` compared with the value, `false` for `==` (`true` for `!=`) when `x` is nil; `3 == x` is turned around. See *Nil* |
+| `x == v`, `x != v`, `x` optional | a `match`: `v` compared with the value, `false` for `==` (`true` for `!=`) when `x` is nil; `3 == x` is turned around. See *Nil*, also for `Array`, `Hash` and tuples |
 | `x == nil`, `x != nil` | `x is None`, `x isnt None` |
 | `a << b` | `a.shl(b)` when `a` is an integer, by its type from a round, as narrowing reads a subject's, or a bare integer literal; otherwise `a.push(b)` |
 | `a += b` (also `-= *= /= %=`) | `a = a + b`, checked on integers (see *Checked arithmetic*) |
@@ -426,6 +436,8 @@ A **literal expression** is an unsuffixed number, or one built from such numbers
 | first untyped assignment of an `if`, `case` or `begin` whose every branch ends in a literal expression, or never gets to its end | `x = if c … 1 … else … 2 … end` | `var x: I32 = if c then 1 else 2 end` |
 | first untyped assignment of a tuple of literal expressions, strings and booleans | `t = {1, "a", true}` | `var t: (I32, String, Bool) = (1, "a", true)` |
 | first untyped assignment of a tuple with some literal expressions | `t = {x, 1}` | `var t = (x, I32(1))` |
+| first untyped assignment of an array, tuple or hash of literals that holds another | `m = [[1, 2.5], [3, 4]]` / `t = {[1], "a"}` | `var m: Array[Array[F64]] = …` / `var t: (Array[I32], String) = …` |
+| a hash literal's value that is a collection of literals | `{"a" => [1]}` | a `Map[String, Array[I32]]` |
 | receiver of a call, field read or index | `7.string` / `-1.abs` / `[1, 2].size` | `I32(7).string()` / `I32(-1).abs()` / `[as I32: 1; 2].size()` |
 | interpolated | `"#{1 + 2}"` | `(I32(1) + I32(2)).string()` |
 
@@ -817,7 +829,7 @@ new create(count: USize) =>
 ```
 sparkle translate PATH              # print the lowered tree, in ponyc's AST notation
 sparkle check PATH [--wrapping]     # type-check only, no code generation; list wrapping operations
-sparkle build PATH [-o DIR] [--release [--contracts=all]] [--prove]  # PATH is a .spk file or a directory (one Pony package)
+sparkle build PATH [-o DIR] [--release [--contracts=all]] [--prove]  # PATH is a .spk file, or a directory holding main.spk
 sparkle run PATH [--release [--contracts=all]] [--prove] [-- args]   # build, then run the binary
 sparkle build PATH --certificate FILE [--sign KEY]                 # as --prove, and record what it relied on
 sparkle verify-cert FILE [PATH] [--binary FILE] [--solver CMD] [--signers FILE]  # re-check a certificate
@@ -925,7 +937,7 @@ binary: not checked (give --binary PATH)
 ```
 
 1. **statement**: the envelope's `payloadType`, and the statement's `_type` and `predicateType`, are the ones above. Anything else, or JSON that does not parse, fails as `statement: unreadable`.
-2. **sources**: each source matches its hash, and every `.spk` in `PATH` is listed. A changed comment fails.
+2. **sources**: each source matches its hash, and every file that the program at `PATH` requires is listed, so a file that a wildcard newly matches fails. A changed comment fails.
 3. **queries**: the solver answers `unsat` to each, run as `CMD FILE` (default `z3`) on the query written to a temporary file, reading its first line. A failure names the check and the query's place in it, `OpAssign + main.spk:7:7, query 1`.
 4. **derived**: this `sparkle` proves the sources again, with z3, and finds each listed check droppable with the same queries. This ties the queries to the sources: a query that is unsat but not the sources' own, such as `(assert false)`, fails here. It runs only when the statement names this `sparkle`'s commit, as the queries' text depends on the prover; otherwise it says `not checked` and does not fail.
 5. **proof**: `these sources carry the certificate's proof` when steps 1 to 4 pass; `the queries are unsat and the sources match; not derived` when step 4 did not run; else `not shown`.

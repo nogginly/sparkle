@@ -42,6 +42,7 @@ module Sparkle
           out << "#{indent}#{m[2]}:#{m[3]}:#{m[4]}: #{message}"
           out << lines[i + 1] << lines[i + 2] if excerpt
           out.concat(notes(lines, i, m, excerpt, names, pony_dirs))
+          unrequired(lines, i, m, sources.keys).try { |note| out << "#{indent}    #{note}" }
           notes[{m[2], m[3].to_i, m[4].to_i}]?.try { |note| out << "#{indent}    #{note}" } if indent.empty?
         end
         i += excerpt ? 3 : 1
@@ -159,6 +160,23 @@ module Sparkle
         out << "#{indent}    `#{query[1]}?` calls Pony's `is_#{query[1]}`; if the method is Pony's `#{query[1]}`, call it without `?`, as in `s.#{query[1]}(…)`"
       end
       out
+    end
+
+    UNDECLARED = /\Acan't find (?:declaration|definition) of '([A-Z][A-Za-z0-9_]*)'\z/
+
+    # For the first mention of a type that is not found: the `require` of the
+    # file that declares it, if one of the program's directories, or a
+    # directory in one, has such a file and `files` lacks it.
+    private def self.unrequired(lines : Array(String), i : Int32, m : Regex::MatchData, files : Array(String)) : String?
+      name = UNDECLARED.match(m[5]).try(&.[1]) || return
+      return if lines.first(i).any?(&.ends_with?(m[5]))
+      loaded = files.map { |file| File.expand_path(file) }.to_set
+      declares = /^(?:class|actor|module|primitive|struct|interface|trait|enum|alias)(?: (?:val|ref|iso|box|tag|trn))? #{name}\b/m
+      near = loaded.map { |file| File.dirname(file) }.uniq!.flat_map { |dir| Dir.glob(File.join(dir, "*.spk"), File.join(dir, "*", "*.spk")) }.uniq!.sort!
+      found = near.find { |file| !loaded.includes?(file) && declares.matches?(File.read(file)) } || return
+      path = Path[found].relative_to(File.dirname(File.expand_path(m[2]))).to_s.rchop(".spk")
+      path = "./#{path}" unless path.starts_with?("../")
+      "`#{name}` is in a file this program does not require: add `require \"#{path}\"`"
     end
 
     # For a block with several parameters given one value that is no tuple.
@@ -336,6 +354,7 @@ module Sparkle
       "match marked \\exhaustive\\ is not exhaustive"                                                          => "this `case` has `in` branches, so they must cover every case, and they do not",
     }
 
+    NO_EQUALITY    = /\Acouldn't find '(?:eq|ne)' in '(\w+)'\z/
     LITERAL_MEMBER = /\ACannot look up member (\w+) on a literal\z/
 
     private def self.text(s : String, names : Hash(String, String)) : String
@@ -343,6 +362,14 @@ module Sparkle
       s = s.sub(LITERAL_MEMBER) do
         name = $~[1] == "values" ? "each" : $~[1]
         "this literal's type is not known when `#{name}` is looked up: give it a type first, as in `xs = [1, 2] of Int64` or `n : Int64 = 1`, then call `xs.#{name}`"
+      end
+      s = s.sub(NO_EQUALITY) do
+        type = PonyType::TO_SPARKLE[$~[1]]? || $~[1]
+        if {"Array", "Hash", "HashMap"}.includes?(type)
+          "`when` cannot compare an `Array` or a `Hash`: write `if xs == [1, 2]`"
+        else
+          "`#{type}` has no `==`: define `def ==(other : box #{type}) : Bool` in it, or test for the same object with `is`"
+        end
       end
       PonyType.rewrite(s).gsub(PRIMED, "'\\1'").gsub(INLINED, "").gsub(QUERY, "\\1?").gsub(/\b[A-Z][A-Za-z0-9_]*\b/) { |word| names[word]? || word }
     end

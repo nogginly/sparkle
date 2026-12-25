@@ -57,8 +57,7 @@ module Sparkle
     end
 
     @file = ""
-    @requires = {} of String => String
-    @implicit = [] of String
+    @uses = [] of String
     @stub_names = Set(String).new
     @plain = Set({String, Int32, Int32}).new
     @probes = {} of {String, Int32, Int32} => Expr
@@ -88,12 +87,9 @@ module Sparkle
       self
     end
 
-    # Lowers `require` paths that name Sparkle packages to those packages'
-    # keys (`requires` maps a path, as written, to its key), and adds a `use`
-    # of each key in `implicit`.
-    def packages(requires : Hash(String, String), implicit : Array(String)) : self
-      @requires = requires
-      @implicit = implicit
+    # The packages every file has a `use` of, by path or key.
+    def packages(uses : Array(String)) : self
+      @uses = uses
       self
     end
 
@@ -116,7 +112,7 @@ module Sparkle
         else                      unsupported(item, "this declaration")
         end
       end
-      uses = @implicit + program.items.select(RequireDecl).map { |item| @requires[item.path]? || item.path }
+      uses = @uses.dup
       uses << "collections" if @collections && !uses.includes?("collections")
       uses.reverse_each { |path| @tree.use(path) }
     end
@@ -1545,7 +1541,7 @@ module Sparkle
 
     private def array(e : ArrayLit) : Node
       of_type = e.of_type
-      return empty_array(e, of_type || unsupported(e, "an empty array literal")) if e.elems.empty?
+      return of_type ? empty_array(e, of_type) : reference("None", at(e)) if e.elems.empty?
       # The parser keeps each `;` between elements as a leaf, which the sugar pass removes.
       elems = e.elems.flat_map { |elem| [@tree.node(Tk::SEMI, at(elem)), expr(elem)] }.skip(1)
       @tree.node(Tk::ARRAY, at(e), [of_type ? type(of_type) : none, @tree.node(Tk::SEQ, at(e), elems)])

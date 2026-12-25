@@ -1,7 +1,7 @@
-# Packages: this directory requires ./geometry, which requires ./shared.
+# A program of several files: every file of geometry/, and shared/labels.spk.
 
-require "./geometry"
-require "./shared"
+require "./geometry/*"
+require "./shared/labels"
 
 actor Main
   def self.new(env : Env)
