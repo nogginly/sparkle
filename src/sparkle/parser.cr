@@ -299,15 +299,21 @@ module Sparkle
         add_field(decl, parse_field)
       elsif t.kind.ident? && ACCESSORS.includes?(t.text) && peek.kind.ident?
         parse_accessors(decl)
-      elsif t.kind.const? && peek.op?("=")
+      elsif t.kind.const? && (peek.op?("=") || peek.op?(":"))
         error("write a constant's name in capitals, as Crystal does: `#{t.text.upcase}`", t) unless Rules.constant_name?(t.text)
-        advance
-        advance
-        decl.constants << Constant.new(t.line, t.col, t.text, parse_expr)
+        decl.constants << parse_constant
       else
         return false
       end
       true
+    end
+
+    # `NAME = value` or `NAME : T = value`.
+    private def parse_constant : Constant
+      t = advance
+      type = accept_op(":") ? parse_type : nil
+      error("a constant needs a value: `#{t.text} : T = value`", t) unless accept_op("=")
+      Constant.new(t.line, t.col, t.text, parse_expr, type)
     end
 
     ACCESSORS = {"getter", "getter?", "setter", "property", "property?"}

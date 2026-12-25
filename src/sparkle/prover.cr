@@ -2751,7 +2751,7 @@ module Sparkle
       end
     end
 
-    # The value of a constant whose value is an integer literal: `N` in
+    # The value of an integer constant whose value is a literal: `N` in
     # the type that declares it, or `C::N`.
     private def constant_ref(e : TypeRef | EnumRef) : BigInt?
       case e
@@ -2767,8 +2767,9 @@ module Sparkle
     end
 
     private def constant(decl : TypeDecl?, name : String) : BigInt?
-      value = decl.try(&.constants.find { |constant| constant.name == name }).try(&.value)
-      integer(value.text) if value.is_a?(IntLit)
+      found = decl.try(&.constants.find { |constant| constant.name == name }) || return
+      value = found.value
+      integer(value.text) if value.is_a?(IntLit) && (found.type.nil? || Smt.integer(found.type))
     end
 
     # Walks a block once per run, with its parameter bound to each of

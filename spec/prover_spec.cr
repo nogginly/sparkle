@@ -286,6 +286,27 @@ describe "sparkle prove" do
     ]
   end
 
+  it "knows a typed constant's value only when its type is an integer" do
+    _, lines = prove(<<-SPK)
+      class C
+        MOST : USize = 100
+        RATE : Float64 = 5
+
+        def room(n : USize) : USize
+          expects n <= MOST
+          MOST - n
+        end
+
+        def half : Bool
+          guarantees result
+          RATE / 2 == 2.0
+        end
+      end
+      SPK
+    lines[0].should eq "p.spk:7:5: overflow: proved"
+    lines[1].should contain "guarantees result: counterexample"
+  end
+
   it "unrolls a count or range bound given by a constant" do
     _, lines = prove(<<-SPK)
       class Limits
