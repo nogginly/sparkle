@@ -396,8 +396,21 @@ describe Parser do
       expect_raises(ParseError, "`getter w` needs a type, `getter w : Type`, or a field @w declared above it") { body.call("  getter w") }
     end
 
-    it "rejects a typed accessor for a declared field" do
-      expect_raises(ParseError, "@w is already declared") { body.call("  @w : Float64\n  getter w : Float64") }
+    it "takes a field declared twice with one type as one field" do
+      ["  @w : Float64 = 1.5\n  getter w : Float64", "  getter w : Float64\n  @w : Float64 = 1.5"].each do |text|
+        fields = body.call(text).fields.select { |field| field.name == "w" }
+        fields.size.should eq 1
+        fields[0].init.should be_a FloatLit
+      end
+    end
+
+    it "rejects a field declared twice with two types or two values" do
+      expect_raises(ParseError, "@w is already declared, as `Float64`") { body.call("  @w : Float64\n  getter w : Float32") }
+      expect_raises(ParseError, "@w is given a value twice") { body.call("  @w : Float64 = 1.0\n  getter w : Float64 = 2.0") }
+    end
+
+    it "names as! for as" do
+      expect_raises(ParseError, "`x.as(T)` can fail, so write `x.as!(T)`") { body.call("  def f(x : Int32?)\n    x.as(Int32)\n  end") }
     end
 
     it "rejects a name ending in ? or !" do

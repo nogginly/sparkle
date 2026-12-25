@@ -59,6 +59,9 @@ left 70
 - In `guarantees`, `result` is the return value and `old(expr)` is `expr` before the body ran. `old` needs a `val` value, such as a number or `Bool`: write `old(@items.size)`, not `old(@items)`.
 - A condition may call a method with a block. `expects cells.all? { |c| c < limit }` checks every element, so it costs a pass over the array each time it runs.
 - `expects` is for what the caller must get right, not for what a user may type. A bound added only to make a proof pass stops the program on input that worked before.
+- An unproved check is not a fault: it stays in the program and runs. Do not change what the program computes to be rid of one, as by wrapping with `&+` or by taking other bits of a random number.
+- Between a program's own actors, `expects` is the right tool: `on square(n : USize)` with `expects n <= 100` is a promise the sender's code must keep, and `sparkle prove` checks it at each `<~`. Give the next actor the same clause, and the bound travels down the pipeline.
+- Do not turn an impossible state into a silent skip, as `if @in_flight > 0` around `@in_flight -= 1` does: a stray message then goes unnoticed. Write `expects @in_flight > 0`.
 - A clause that the type already gives, such as `xs.size >= 0`, says nothing: a size is unsigned.
 - `expects`, `guarantees` and `maintains` are reserved words.
 

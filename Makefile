@@ -20,8 +20,12 @@ build:
 # specs keeps what each build allocates, and one process for the whole
 # suite outgrows a 16 GB runner. Some specs run `bin/sparkle`, so it is
 # built first.
+# Built to `bin/spec`, as `crystal spec` uses one path for every run on the
+# machine, and two at once can break each other.
+SPECS = $(wildcard spec/*_spec.cr)
+
 test: build
-	@status=0; for f in spec/*_spec.cr; do echo "== $$f"; crystal spec $$f || status=1; done; exit $$status
+	@status=0; for f in $(SPECS); do echo "== $$f"; crystal build $$f -o bin/spec && bin/spec || status=1; done; exit $$status
 
 lint:
 	bin/ameba src spec

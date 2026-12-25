@@ -901,7 +901,7 @@ module Sparkle
         return value ? with_value(e, result, reference(name, at(target))) : result
       end
       return other_assign(e, target, value) unless target.is_a?(Ident)
-      rhs = expr(e.value)
+      rhs = assigned(e, target)
       name = local(target.name)
       left = if @scope.includes?(target.name)
                reference(name, at(target))
@@ -928,6 +928,12 @@ module Sparkle
              end
       result = @tree.node(Tk::ASSIGN, at(e), [left, rhs])
       value ? with_value(e, result, reference(name, at(target))) : result
+    end
+
+    # The value `e` gives to the local `target`.
+    private def assigned(e : Assign, target : Ident) : Node
+      tuple = mixed_tuple(e.value) unless e.type || @scope.includes?(target.name)
+      tuple || expr(e.value)
     end
 
     # An assignment to an index, a setter or a field of another object; it has no value.
@@ -1134,6 +1140,23 @@ module Sparkle
         nominal(name, at(item))
       end
       types.size == 1 ? types[0] : @tree.node(Tk::TUPLETYPE, at(e), types)
+    end
+
+    # `{x, 1}` as `(x, I32(1))`: a tuple literal of which some items are
+    # literal expressions, each given its type, as nothing else gives it
+    # one; nil when none or all of them are.
+    private def mixed_tuple(e : Expr) : Node?
+      return if !e.is_a?(TupleLit) || e.items.size == 1 || tuple_default(e)
+      nested = [] of Node?
+      e.items.each { |item| nested << mixed_tuple(item) }
+      return if nested.none? && e.items.none? { |item| literal_default(item) }
+      items = e.items.map_with_index do |item, i|
+        default = item.is_a?(ArrayLit) ? nil : literal_default(item)
+        inner = nested[i]
+        next @tree.node(Tk::SEQ, at(item), [inner]) if inner
+        default ? with_literal_default(default) { single(item) } : single(item)
+      end
+      @tree.node(Tk::TUPLE, at(e), items)
     end
 
     # The enum whose member `e` is, or whose members a ternary or an array

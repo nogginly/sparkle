@@ -274,6 +274,7 @@ module Sparkle
     # keep the capability they ask for.
     private def opened(e : Assign) : Expr
       target = e.target
+      @waiting << target.name if target.is_a?(Ident) && Walk.find(e.value) { |x| x.is_a?(Ident) && @waiting.includes?(x.name) }
       if !e.type && !e.multiple && target.is_a?(Ident) && @declared.add?(target.name) && fresh_value?(e.value)
         if (printed = type_of(e.value)) && (type = PonyType.parse(printed)) && type.is_a?(NamedType) && {"iso", "trn"}.includes?(type.cap)
           e.type = NamedType.new(type.line, type.col, type.name, type.args)
@@ -396,7 +397,8 @@ module Sparkle
     end
 
     # Runs the block with the locals that `cond` tests or assigns marked as
-    # waiting: no rewrite inside reads their type until `cond` is decided.
+    # waiting: no rewrite inside reads their type until `cond` is decided,
+    # nor that of a local assigned from one of them.
     private def waiting(cond : Expr, &) : Nil
       names = [] of String
       Walk.find(cond) do |x|
@@ -405,12 +407,12 @@ module Sparkle
         names << target.name if target.is_a?(Ident)
         false
       end
-      added = names.uniq.reject { |name| @waiting.includes?(name) }
-      @waiting.concat(added)
+      before = @waiting
+      @waiting = before | names.to_set
       begin
         yield
       ensure
-        added.each { |name| @waiting.delete(name) }
+        @waiting = before
       end
     end
 

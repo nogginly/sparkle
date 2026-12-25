@@ -1122,7 +1122,7 @@ describe "sparkle prove" do
     lines.should eq [
       "p.spk:2:13: maintains @items.size <= @limit after Stack.new: proved",
       "p.spk:2:13: maintains @items.size <= @limit after Stack.push: proved, assuming Stack.add",
-      "p.spk:2:13: maintains @items.size <= @limit after Stack.add: counterexample, when @items.size = 0, @limit = 0",
+      "p.spk:2:13: maintains @items.size <= @limit after Stack.add: counterexample, when @items.size = 4, @limit = 4",
       "p.spk:2:13: maintains @items.size <= @limit after Stack.pop!: proved, assuming Stack.add",
       "p.spk:9:16: guarantees size == old(size) + 1: proved, assuming Stack.add",
       "p.spk:18:16: guarantees size == old(size) - 1: proved, assuming Stack.add",
@@ -1570,6 +1570,74 @@ describe "sparkle prove" do
   it "proves every check in the prelude's sort" do
     _, lines = prove("primitive S\n  def go(xs : Array(Int64)) : Array(Int64)\n    xs.sort\n  end\nend\n")
     lines.last.should match(/\A\d+ proved, 0 proved assuming, 0 unproved/)
+  end
+
+  it "gives a field that nothing assigns its default, from actor to actor" do
+    _, lines = prove(<<-SPK)
+      actor Producer
+        @squarer : Squarer
+        @total : USize = 100
+        @sent : USize = 0
+
+        def self.new(squarer : Squarer)
+          @squarer = squarer
+        end
+
+        on start
+          while @sent < @total
+            @squarer <~ square(@sent + 1)
+            @sent += 1
+          end
+        end
+      end
+
+      actor Squarer
+        on square(n : USize)
+          expects n <= 100
+          n * n
+        end
+      end
+      SPK
+    lines.should contain "p.spk:12:7: expects n <= 100 of Squarer.square: proved"
+    lines.last.should contain " 0 unproved"
+  end
+
+  it "keeps a field unknown that a method, a constructor or a setter assigns" do
+    _, lines = prove(<<-SPK)
+      class A
+        @a : USize = 100
+        @b : USize = 100
+        property c : USize = 100
+        @d : USize = 100
+
+        def self.new
+          @a = 1
+        end
+
+        def ref set
+          @b = 1
+        end
+
+        def f(n : USize) : Bool
+          expects n <= 100
+          @a - n == @b - n
+        end
+
+        def g(n : USize) : Bool
+          expects n <= 100
+          @c - n == @d - n
+        end
+      end
+      SPK
+    lines.count(&.includes?("counterexample, when")).should eq 3
+    lines.last.should start_with "1 proved"
+  end
+
+  it "bounds a mask and a shift, and types a local as the value it copies" do
+    _, lines = prove("actor S\n  on go(seed : UInt64, a : Int64, out : OutStream)\n    state = seed\n    x = (state % 4294967296).to_i64\n    y = (seed & 0xFF).to_i64 + 1\n    z = (seed >> 33).to_i64\n    w = (a >> 60) * 1000000000000000000\n    v = (seed >> 1).to_u32\n    out <~ print(\"\#{x} \#{y} \#{z} \#{w} \#{v}\")\n  end\nend\n")
+    lines.count(&.includes?("counterexample")).should eq 2
+    lines.should contain "p.spk:8:9: overflow: counterexample, when seed = 8589934592"
+    lines.last.should start_with "7 proved"
   end
 
   it "knows what min and max give" do

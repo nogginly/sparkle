@@ -24,7 +24,7 @@ What Sparkle does not do, and what to write instead.
 
 | Gap | Instead |
 |---|---|
-| Overflow and division by zero stop the program; there is no `OverflowError` to `rescue` | Test the operands first, or use `&+ &- &*` to wrap |
+| Overflow and division by zero stop the program; there is no `OverflowError` to `rescue` | To report it, use `addc`, `subc`, `mulc` or `divc`, which say whether the result fitted (see [checked arithmetic](types.md#checked-arithmetic)). `&+ &- &*` wrap, which gives a wrong number and no error |
 | A float within rounding of the largest `Int64` or `UInt64` converts without failing | Compare against the range before converting |
 
 ## Typeless translation

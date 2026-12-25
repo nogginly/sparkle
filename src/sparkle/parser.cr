@@ -279,12 +279,24 @@ module Sparkle
       Field.new(t.line, t.col, t.text, type, init)
     end
 
+    # Adds `field` to `decl`. A field may be declared again with the same
+    # type, as `@a : T` and `getter a : T`, and is one field, which starts
+    # as the declaration that has a value says.
+    private def add_field(decl : TypeDecl, field : Field) : Nil
+      i = decl.fields.index { |each| each.name == field.name } || return decl.fields << field
+      first = decl.fields[i]
+      type, again = {first, field}.map { |each| each.type.try { |declared| PonyType.to_sparkle(declared) } }
+      raise ParseError.new("@#{field.name} is already declared, as `#{type}`", field.line, field.col) if type != again
+      raise ParseError.new("@#{field.name} is given a value twice", field.line, field.col) if first.init && field.init
+      decl.fields[i] = Field.new(first.line, first.col, first.name, first.type, first.init || field.init)
+    end
+
     # A field, accessor or constant at the current token, added to `decl`;
     # false when the token starts none of them.
     private def parse_data_member(decl : TypeDecl) : Bool
       t = tok
       if t.kind.inst_var?
-        decl.fields << parse_field
+        add_field(decl, parse_field)
       elsif t.kind.ident? && ACCESSORS.includes?(t.text) && peek.kind.ident?
         parse_accessors(decl)
       elsif t.kind.const? && peek.op?("=")
@@ -312,8 +324,7 @@ module Sparkle
         type = if accept_op(":")
                  declared = parse_type
                  init = accept_op("=") ? parse_expr : nil
-                 error("@#{n.text} is already declared", n) if decl.fields.any? { |field| field.name == n.text }
-                 decl.fields << Field.new(n.line, n.col, n.text, declared, init)
+                 add_field(decl, Field.new(n.line, n.col, n.text, declared, init))
                  declared
                else
                  decl.fields.find { |field| field.name == n.text }.try(&.type) ||
@@ -914,6 +925,7 @@ module Sparkle
       if n.kind.const? && e.is_a?(TypeRef) && (type = e.type).is_a?(NamedType)
         error("a type's member or constant is read with `::`: `#{type.name}::#{n.text}`, not `#{type.name}.#{n.text}`", n)
       end
+      error("`x.as(T)` can fail, so write `x.as!(T)`; to test the type first, use `case x`, then `when y : T`", n) if n.text == "as" && tok.op?("(") && !tok.space_before?
       parse_call_rest(e, n)
     end
 

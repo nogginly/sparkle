@@ -5,7 +5,7 @@ Sparkle reads like Crystal, but it has no type inference across methods and no m
 | Crystal | Sparkle |
 |---|---|
 | `x = 0` is `Int32`, and mixes with other integers | `x = 0` is `Int32`, and mixes with nothing. Convert with `.to_u64`, `.to_usize`; or write `x : USize = 0` |
-| `+ - *` on integers raise `OverflowError`; `&+ &- &*` wrap | The same operators and the same rule, but the program stops with `main.spk:L:C: arithmetic overflow` and status 1: `rescue OverflowError` is not possible. Division by zero stops likewise |
+| `+ - *` on integers raise `OverflowError`; `&+ &- &*` wrap | The same operators and the same rule, but the program stops with `main.spk:L:C: arithmetic overflow` and status 1: `rescue OverflowError` is not possible. To report it and go on, `sum, over = a.addc(b)`; also `subc`, `mulc`, `divc`. Division by zero stops likewise |
 | `x.to_u8` raises when out of range; `x.to_u8!` wraps | `x.to_u8` stops the program likewise; the wrapping form is Pony's `x.u8`, since a trailing `!` means a call can fail |
 | `def foo(x)` infers its types | Every parameter has a type: `def foo(x : String)` |
 | `def initialize(x)` and `Foo.new(x)` | `def self.new(x : T)` and `Foo.new(x)` |
@@ -81,6 +81,7 @@ ada 1
 |---|---|
 | `if x` on any value | A condition is a `Bool` or an optional (`T?`); any other type is an error, and so is a `Bool?`: write `x == true` |
 | `"#{nil}"` prints nothing | `nil` prints `nil` |
+| `x.as(Int64)` | `x.as!(Int64)`, which can fail; or `case x`, then `when n : Int64` |
 | `Array(Int64).new(5, 0)` | `Array(Int64).init(0, 5)`; `new(5)` is empty, with room for five |
 | `x && c` is `nil` when `x` is `nil` | `x && c` is a `Bool`, `false` when `x` is `nil` |
 | `if @v` narrows the field | It does not: write `if v = @v`, which narrows `v` |
