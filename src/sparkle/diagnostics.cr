@@ -354,6 +354,7 @@ module Sparkle
       "match marked \\exhaustive\\ is not exhaustive"                                                          => "this `case` has `in` branches, so they must cover every case, and they do not",
     }
 
+    NO_EQUALITY    = /\Acouldn't find '(?:eq|ne)' in '(\w+)'\z/
     LITERAL_MEMBER = /\ACannot look up member (\w+) on a literal\z/
 
     private def self.text(s : String, names : Hash(String, String)) : String
@@ -361,6 +362,14 @@ module Sparkle
       s = s.sub(LITERAL_MEMBER) do
         name = $~[1] == "values" ? "each" : $~[1]
         "this literal's type is not known when `#{name}` is looked up: give it a type first, as in `xs = [1, 2] of Int64` or `n : Int64 = 1`, then call `xs.#{name}`"
+      end
+      s = s.sub(NO_EQUALITY) do
+        type = PonyType::TO_SPARKLE[$~[1]]? || $~[1]
+        if {"Array", "Hash", "HashMap"}.includes?(type)
+          "`when` cannot compare an `Array` or a `Hash`: write `if xs == [1, 2]`"
+        else
+          "`#{type}` has no `==`: define `def ==(other : box #{type}) : Bool` in it, or test for the same object with `is`"
+        end
       end
       PonyType.rewrite(s).gsub(PRIMED, "'\\1'").gsub(INLINED, "").gsub(QUERY, "\\1?").gsub(/\b[A-Z][A-Za-z0-9_]*\b/) { |word| names[word]? || word }
     end

@@ -98,6 +98,30 @@ env.out <~ print("#{xs.reduce(10) { |acc, x| acc + x }}")
 16
 ```
 
+## Equality
+
+`==` and `!=` compare two arrays, two hashes or two tuples by value, and what they hold by the same rules. The order of an array's elements matters; a hash's does not. A literal takes the other side's type.
+
+```crystal
+xs = [3, 1, 2]
+h = {"a" => [1, 2]}
+pair = {1, "one"}
+env.out <~ print("#{xs.sort == [1, 2, 3]} #{xs == [1, 2, 3]} #{h == {"a" => [1, 2]}} #{pair != {1, "two"}}")
+env.out <~ print("#{xs is xs} #{xs.map { |x| x } is xs}")
+```
+
+```text
+true false true true
+true false
+```
+
+- `is` asks whether both are the same object.
+- A class needs a `==` of its own to be compared, alone or in an array: `def ==(other : box Point) : Bool`. That also gives it `!=`.
+- Comparing two kinds, such as an array with a number, is an error.
+- `when [1, 2]` in a `case` is an error: use `if xs == [1, 2]`.
+- `[1] == [1]`, with a literal on both sides, has no type to compare in: put one side in a local.
+- `sparkle prove` does not cover a clause that compares arrays, such as `guarantees result == ys`. It is still checked when the program runs.
+
 ## Hash
 
 `{k => v}` is a `Hash`, Pony's `Map`. It is **unordered**: iteration follows the map's slots, not insertion, so do not rely on the order. `{} of String => Int32` is an empty one.

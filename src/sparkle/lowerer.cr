@@ -1541,7 +1541,7 @@ module Sparkle
 
     private def array(e : ArrayLit) : Node
       of_type = e.of_type
-      return empty_array(e, of_type || unsupported(e, "an empty array literal")) if e.elems.empty?
+      return of_type ? empty_array(e, of_type) : reference("None", at(e)) if e.elems.empty?
       # The parser keeps each `;` between elements as a leaf, which the sugar pass removes.
       elems = e.elems.flat_map { |elem| [@tree.node(Tk::SEMI, at(elem)), expr(elem)] }.skip(1)
       @tree.node(Tk::ARRAY, at(e), [of_type ? type(of_type) : none, @tree.node(Tk::SEQ, at(e), elems)])

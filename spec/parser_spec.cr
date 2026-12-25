@@ -434,4 +434,10 @@ describe Parser do
     expect_raises(ParseError, "`next` is a keyword, so it cannot name a method: choose another name") { Parser.parse("actor A\n  on next\n  end\nend\n") }
     expect_raises(ParseError, "`end` is a keyword") { Parser.parse("class A\n  def end\n  end\nend\n") }
   end
+
+  it "takes an empty literal's type from a comparison, and asks for it elsewhere" do
+    Parser.parse("class A\n  def f(xs : Array(Int32)) : Bool\n    xs == [] || [] != xs || xs == {}\n  end\nend\n")
+    expect_raises(ParseError, "an empty array literal needs 'of Type'") { Parser.parse("class A\n  def f\n    xs = []\n  end\nend\n") }
+    expect_raises(ParseError, "an empty array literal needs 'of Type'") { Parser.parse("class A\n  def f\n    g([])\n  end\nend\n") }
+  end
 end
