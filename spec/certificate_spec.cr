@@ -152,6 +152,23 @@ describe "sparkle build --certificate" do
     code.should eq 1
   end
 
+  it "fails on a file that a wildcard newly matches" do
+    package, _, _ = certified
+    several, cert = File.join(DIR, "several"), File.join(DIR, "several.cert.json")
+    FileUtils.rm_rf(several)
+    Dir.mkdir_p(File.join(several, "parts"))
+    File.write(File.join(several, "main.spk"), "require \"./parts/*\"\n" + File.read(File.join(package, "main.spk")))
+    File.write(File.join(several, "parts", "a.spk"), "class PartA\nend\n")
+    err = IO::Memory.new
+    Sparkle::Driver.build(several, File.join(DIR, "bin"), err, certificate: cert)[0].should eq(0), err.to_s
+    File.write(File.join(several, "beside.spk"), "class Beside\nend\n")
+    verify(cert, several)[1].should contain "proof: these sources carry the certificate's proof"
+    File.write(File.join(several, "parts", "b.spk"), "class PartB\nend\n")
+    code, lines = verify(cert, several)
+    lines.should contain "sources: parts/b.spk is not in the certificate"
+    code.should eq 1
+  end
+
   it "fails on an envelope that does not hold a Sparkle statement" do
     package, cert, _ = certified
     copy = altered(cert, "other.cert.json", &.sub(Sparkle::Certificate::PREDICATE_TYPE, "https://example.com/other/v1"))

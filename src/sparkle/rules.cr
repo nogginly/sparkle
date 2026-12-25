@@ -81,16 +81,17 @@ module Sparkle
       name.matches?(/\A[A-Z][A-Z0-9_]*\z/)
     end
 
-    CLASS_METHODS = "SpkSelf"
+    CLASS_METHODS = /\bSpk\d*Self(?=[A-Z_])/
 
-    # The primitive that holds the class methods of type `name`.
-    def self.class_method_holder(name : String) : String
-      "#{CLASS_METHODS}#{name}"
+    # The primitive that holds the class methods of type `name`: the
+    # `number`th for that name, as several files may add some to `String`.
+    def self.class_method_holder(name : String, number : Int32 = 1) : String
+      "Spk#{number unless number == 1}Self#{name}"
     end
 
     # `text` with each such primitive named as its type.
     def self.without_holders(text : String) : String
-      text.gsub(/\b#{CLASS_METHODS}(?=[A-Z_])/, "")
+      text.gsub(CLASS_METHODS, "")
     end
 
     # The primitive that holds the constants of type `name`.

@@ -15,7 +15,7 @@ export PATH="$HOME/.local/sparkle/bin:$PATH"
 
 ## A program
 
-A program is one `.spk` file, or a directory of them that form one package. It starts in `Main`'s constructor, which receives the environment:
+A program is one `.spk` file and the files it requires. It starts in `Main`'s constructor, which receives the environment:
 
 ```crystal
 actor Main
@@ -29,7 +29,7 @@ end
 args: 1
 ```
 
-`sparkle run hello.spk` builds and runs it; `sparkle run app/` does the same for a directory. Arguments after `--` reach `env.args`, whose first element is the program's name.
+`sparkle run hello.spk` builds and runs it; `sparkle run app` does the same for `app/main.spk`. Arguments after `--` reach `env.args`, whose first element is the program's name.
 
 ## Printing
 
@@ -67,4 +67,4 @@ end
 
 `collections` is added for you when a range or `times` needs it.
 
-For your own packages, `require` names a directory of `.spk` files; see [packages](packages.md).
+For your own files, write `require "./stack"`; see [files and libraries](packages.md).

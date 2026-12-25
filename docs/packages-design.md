@@ -1,5 +1,7 @@
 # Packages: a design proposal
 
+> **Changed since.** A relative `require` now names files, which join one namespace, and packages are only the library's. The current rules are in [step1-spec.md](step1-spec.md), *Files and libraries*, and the reason in [DESIGN.md](../DESIGN.md).
+
 How one Sparkle package uses another, so that step 4's Enumerable and Array can live in a Sparkle library rather than in the translator. The decisions are settled; they are listed at the end. One fact was checked first, with the unmodified Pony 0.78.2 ([`spike/packages/two.cr`](../spike/packages/two.cr)): two Sparkle packages, each lowered into its own in-memory Pony package, one using the other, compile to one binary that runs.
 
 ## What it looks like
