@@ -42,7 +42,7 @@ You **call a method** and wait for its reply before going on. You **post a messa
 
 - `<~` is required for a message, and only for a message: `printer.say("one")` and `printer <~ size` are both errors that say which to write.
 
-- A handler has no return type and no value. To get an answer, pass the sender and have the handler post one back.
+- A handler has no return type and no value. To get an answer, pass `self` and have the handler post one back: `squarer <~ square(7, self)`.
 - Messages from one actor to another arrive in the order they were sent.
 - Messages from different senders arrive in no fixed order. Make one actor do all the printing, and do not depend on the order between actors.
 - A handler's parameters must be `iso`, `val` or `tag`, since they cross to another actor. A `String` literal is `val`, so it is fine. See [capabilities](capabilities.md).

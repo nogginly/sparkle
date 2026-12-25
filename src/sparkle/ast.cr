@@ -82,7 +82,9 @@ module Sparkle
   node TuplePattern, Expr, items : Array(Expr)
   # `guard`, made by `Narrowing`, is a condition the pattern must also meet.
   node When, Node, patterns : Array(Expr), body : Array(Expr), guard : Expr? = nil
-  node Case, Expr, subject : Expr, whens : Array(When), else_ : Array(Expr)?, exhaustive : Bool = false
+  # `chained`, set by `Narrowing`, marks `x && c` while the type of `c`, and
+  # so what the chain gives when `x` is nil, is unknown.
+  node Case, Expr, subject : Expr, whens : Array(When), else_ : Array(Expr)?, exhaustive : Bool = false, chained : Bool = false
   node Begin, Expr, body : Array(Expr), rescue_body : Array(Expr)?, ensure_body : Array(Expr)?
   node Raise, Expr
   # `yield a, b` in a yielding method; see `Inliner`.

@@ -2295,46 +2295,28 @@
                                       )
                                     )
                                     (seq
-                                      (if:scope
-                                        (seq
-                                          (not
+                                      (match:scope
+                                        (seq (reference (id y9_best)))
+                                        (cases:scope
+                                          (case:scope
+                                            (let
+                                              (id spk_n5_y9_best)
+                                              (nominal x (id I32) x val x)
+                                            )
                                             (seq
-                                              (match:scope
-                                                (seq (reference (id y9_best)))
-                                                (cases:scope
-                                                  (case:scope
-                                                    (let
+                                              (not
+                                                (seq
+                                                  (<
+                                                    (reference (id y9_x))
+                                                    (reference
                                                       (id spk_n5_y9_best)
-                                                      (nominal
-                                                        x
-                                                        (id I32)
-                                                        x
-                                                        val
-                                                        x
-                                                      )
                                                     )
                                                     x
-                                                    (seq
-                                                      (not
-                                                        (seq
-                                                          (<
-                                                            (reference
-                                                              (id y9_x)
-                                                            )
-                                                            (reference
-                                                              (id spk_n5_y9_best)
-
-                                                            )
-                                                            x
-                                                          )
-                                                        )
-                                                      )
-                                                    )
                                                   )
                                                 )
-                                                (seq:scope false)
                                               )
                                             )
+                                            (seq (reference (id None)))
                                           )
                                         )
                                         (seq:scope
@@ -2343,7 +2325,6 @@
                                             (reference (id y9_x))
                                           )
                                         )
-                                        x
                                       )
                                     )
                                     x
@@ -2422,46 +2403,28 @@
                                       )
                                     )
                                     (seq
-                                      (if:scope
-                                        (seq
-                                          (not
+                                      (match:scope
+                                        (seq (reference (id y8_best)))
+                                        (cases:scope
+                                          (case:scope
+                                            (let
+                                              (id spk_n6_y8_best)
+                                              (nominal x (id I32) x val x)
+                                            )
                                             (seq
-                                              (match:scope
-                                                (seq (reference (id y8_best)))
-                                                (cases:scope
-                                                  (case:scope
-                                                    (let
+                                              (not
+                                                (seq
+                                                  (>
+                                                    (reference (id y8_x))
+                                                    (reference
                                                       (id spk_n6_y8_best)
-                                                      (nominal
-                                                        x
-                                                        (id I32)
-                                                        x
-                                                        val
-                                                        x
-                                                      )
                                                     )
                                                     x
-                                                    (seq
-                                                      (not
-                                                        (seq
-                                                          (>
-                                                            (reference
-                                                              (id y8_x)
-                                                            )
-                                                            (reference
-                                                              (id spk_n6_y8_best)
-
-                                                            )
-                                                            x
-                                                          )
-                                                        )
-                                                      )
-                                                    )
                                                   )
                                                 )
-                                                (seq:scope false)
                                               )
                                             )
+                                            (seq (reference (id None)))
                                           )
                                         )
                                         (seq:scope
@@ -2470,7 +2433,6 @@
                                             (reference (id y8_x))
                                           )
                                         )
-                                        x
                                       )
                                     )
                                     x
@@ -2655,46 +2617,28 @@
                                       )
                                     )
                                     (seq
-                                      (if:scope
-                                        (seq
-                                          (not
+                                      (match:scope
+                                        (seq (reference (id y6_best)))
+                                        (cases:scope
+                                          (case:scope
+                                            (let
+                                              (id spk_n8_y6_best)
+                                              (nominal x (id I32) x val x)
+                                            )
                                             (seq
-                                              (match:scope
-                                                (seq (reference (id y6_best)))
-                                                (cases:scope
-                                                  (case:scope
-                                                    (let
+                                              (not
+                                                (seq
+                                                  (<
+                                                    (reference (id y6_x))
+                                                    (reference
                                                       (id spk_n8_y6_best)
-                                                      (nominal
-                                                        x
-                                                        (id I32)
-                                                        x
-                                                        val
-                                                        x
-                                                      )
                                                     )
                                                     x
-                                                    (seq
-                                                      (not
-                                                        (seq
-                                                          (<
-                                                            (reference
-                                                              (id y6_x)
-                                                            )
-                                                            (reference
-                                                              (id spk_n8_y6_best)
-
-                                                            )
-                                                            x
-                                                          )
-                                                        )
-                                                      )
-                                                    )
                                                   )
                                                 )
-                                                (seq:scope false)
                                               )
                                             )
+                                            (seq (reference (id None)))
                                           )
                                         )
                                         (seq:scope
@@ -2703,7 +2647,6 @@
                                             (reference (id y6_x))
                                           )
                                         )
-                                        x
                                       )
                                     )
                                     x
@@ -2785,46 +2728,28 @@
                                       )
                                     )
                                     (seq
-                                      (if:scope
-                                        (seq
-                                          (not
+                                      (match:scope
+                                        (seq (reference (id y5_best)))
+                                        (cases:scope
+                                          (case:scope
+                                            (let
+                                              (id spk_n9_y5_best)
+                                              (nominal x (id I32) x val x)
+                                            )
                                             (seq
-                                              (match:scope
-                                                (seq (reference (id y5_best)))
-                                                (cases:scope
-                                                  (case:scope
-                                                    (let
+                                              (not
+                                                (seq
+                                                  (>
+                                                    (reference (id y5_x))
+                                                    (reference
                                                       (id spk_n9_y5_best)
-                                                      (nominal
-                                                        x
-                                                        (id I32)
-                                                        x
-                                                        val
-                                                        x
-                                                      )
                                                     )
                                                     x
-                                                    (seq
-                                                      (not
-                                                        (seq
-                                                          (>
-                                                            (reference
-                                                              (id y5_x)
-                                                            )
-                                                            (reference
-                                                              (id spk_n9_y5_best)
-
-                                                            )
-                                                            x
-                                                          )
-                                                        )
-                                                      )
-                                                    )
                                                   )
                                                 )
-                                                (seq:scope false)
                                               )
                                             )
+                                            (seq (reference (id None)))
                                           )
                                         )
                                         (seq:scope
@@ -2833,7 +2758,6 @@
                                             (reference (id y5_x))
                                           )
                                         )
-                                        x
                                       )
                                     )
                                     x

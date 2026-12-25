@@ -702,6 +702,7 @@ module Sparkle
         l, r = value(e.left), value(e.right)
         optional = {l, r}.any? { |side| side.present.try { |present| present != "true" } }
         return Term.new(bool(fresh("flag", type: NamedType.new(0, 0, "Bool"))), false) if optional || l.int != r.int
+        same_type(e, l, r) if l.int && !@clause
         compared = "(#{COMPARE[e.op]? || "="} #{l.text} #{r.text})"
         Term.new(e.op == "!=" ? "(not #{compared})" : compared, false)
       when "+", "-", "*", "/", "%"
@@ -719,6 +720,14 @@ module Sparkle
         l, r = value(e.left), value(e.right)
         bits(e, l, r) || unknown(e)
       end
+    end
+
+    # Bounds each side of a comparison by the type of the other, which is
+    # its own: in `i < words.size`, with `i` a `USize`, the size is one.
+    private def same_type(e : Binary, l : Term, r : Term) : Nil
+      left, right = value_type(e.left), value_type(e.right)
+      @facts << Smt.in_range(r.text, left) if left && !right
+      @facts << Smt.in_range(l.text, right) if right && !left
     end
 
     # `a & m`, with `m` a literal, which lies from 0 to `m`, and `a >> n`,

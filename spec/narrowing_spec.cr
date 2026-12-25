@@ -128,6 +128,66 @@ describe Narrowing do
       text.should eq "{\"a\", 9} {\"a\", 3, 2.5, {1, \"a\"}, -3} {\"a\", 7}\n"
     end
 
+    it "narrows a local assigned inside a loop or a branch from what its condition reads" do
+      code, text = run_main(<<-'SPK')
+        xs = [5, 7]
+        i : USize = 0
+        while i < 2
+          n = xs[i]?
+          env.out <~ print("while #{n + 1}") if n
+          i += 1
+        end
+        until i == 0
+          i -= 1
+          n = xs[i]?
+          if n && n > 6
+            env.out <~ print("until #{n}")
+          end
+        end
+        unless i > 0 && i < 9
+          m = xs[i]?
+          if m
+            env.out <~ print("unless #{m * 2}")
+          end
+        end
+        if (i == 0 && xs.size > 1) || i == 5
+          m = xs[i]?
+          env.out <~ print("or #{m - 1}") if m
+        end
+        SPK
+      code.should eq(0), text
+      text.should eq "while 6\nwhile 8\nuntil 7\nunless 10\nor 4\n"
+    end
+
+    it "gives nil for a chain whose first part is nil, and tests it so" do
+      code, text = run_main(<<-'SPK')
+        xs = [5]
+        a = xs[1]?
+        b = xs[0]?
+        c = xs[0]?
+        x = a && b
+        y = b && c
+        env.out <~ print(x ? "bad" : "x")
+        env.out <~ print("y #{y + 1}") if y
+        env.out <~ print("unless") unless a && b
+        env.out <~ print("bad") unless b && c
+        env.out <~ print(!(a && b) ? "not" : "bad")
+        env.out <~ print(!(b && c) ? "bad" : "both")
+        if a && b || b && c
+          env.out <~ print("or")
+        end
+        env.out <~ print("#{a && 5} #{b && 7} #{(a && b) || 9} #{b && c && a} #{b && b > 3} #{a && a > 3}")
+        SPK
+      code.should eq(0), text
+      text.should eq "x\ny 6\nunless\nnot\nboth\nor\nnil 7 9 nil true false\n"
+    end
+
+    it "rejects a condition on a union that has Bool among other types" do
+      code, text = run_main("u : (Bool | Int64)? = false\nif u\n  env.out <~ print(\"bad\")\nend\n")
+      code.should_not eq(0)
+      text.should contain "a condition on `(Bool | Int64)?` is ambiguous"
+    end
+
     it "narrows in a case without a subject" do
       code, text = run_main(<<-'SPK')
         ["+", "7", "x"].each do |word|

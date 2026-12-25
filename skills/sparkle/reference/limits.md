@@ -58,7 +58,6 @@ Sparkle translates before it knows types. These follow, each with its way out.
 | Assigning a narrowed local ends its narrowing: after `if x` and `x = 10`, `x` is still optional | Write a new name: `y = 10` |
 | `if @field` does not narrow: a call could change the field | `if v = @field`, then use `v` |
 | An `iso` or `trn` optional does not narrow | `consume` it into a `val` or `ref` first |
-| `x && c` is a `Bool`, `false` when `x` is `nil`, where Crystal gives `nil` | Use `if x`, or `x.try { }` for a value |
 
 ## Order of evaluation
 
