@@ -33,6 +33,7 @@ module Sparkle
     @assigned = Hash(String, Int32).new(0)
     @provisional = Set(String).new
     @unsure = Set(UInt64).new
+    @asked = Set(UInt64).new
     @declared = Set(String).new
 
     # The names of the yielding methods whose calls are not yet copied. A
@@ -55,7 +56,8 @@ module Sparkle
 
     # Reads the types a round reported at the probe positions, rewrites
     # every site whose subject's type is known, and gives each other site a
-    # probe. Returns whether any site was rewritten.
+    # probe. Returns whether any site was rewritten or probed for the first
+    # time.
     def apply(types : Hash({String, Int32, Int32}, String), & : Int32 -> Nil) : Bool
       @subjects.each do |pos, id|
         type = types[pos]? || next
@@ -100,6 +102,7 @@ module Sparkle
     private record Term, kind : Symbol, expr : Expr, subject : Expr? = nil, local : String? = nil, type : TypeNode? = nil
 
     private def locals(m : Method) : Nil
+      @waiting = Set(String).new
       @locals = m.params.map(&.name).to_set
       @declared = @locals.dup
       @assigned = Hash(String, Int32).new(0)
@@ -282,6 +285,8 @@ module Sparkle
         end
       end
       children(e)
+      @waiting << target.name if target.is_a?(Ident) && unsettled_chain?(e.value)
+      e
     end
 
     private def leaves?(list : Array(Expr)?) : Bool
@@ -308,6 +313,7 @@ module Sparkle
         e.cond = expr(e.cond)
         e.body = stmts(e.body)
       when Case
+        settle(e)
         e.subject = expr(e.subject)
         e.whens.each do |branch|
           branch.body = stmts(branch.body)
@@ -354,20 +360,18 @@ module Sparkle
     end
 
     # `unless a && b`: the `else` branch, where the chain holds, narrowed as
-    # `if` narrows its `then`; the condition narrowed as a value, so that
-    # `b` reads `a` narrowed.
+    # `if` narrows its `then`; without one, the chain is only tested.
     private def negated_chain(e : If) : Expr
-      if else_ = e.else_
-        terms = terms(e.cond) || return pending_if(e)
-        if terms.any? { |term| term.kind == :present && term.local } && leading_assigns?(terms)
-          return branch(e, terms, else_, e.then_)
+      terms = terms(e.cond) || return pending_if(e)
+      if leading_assigns?(terms)
+        if terms.any? { |term| term.kind == :present && term.local }
+          return branch(e, terms, e.else_ || [NilLit.new(e.line, e.col).as(Expr)], e.then_)
         end
+        return plain_if(e, terms)
       end
       e.cond = expr(e.cond)
-      waiting(e.cond) do
-        e.then_ = stmts(e.then_)
-        e.else_ = e.else_.try { |list| stmts(list) }
-      end
+      e.then_ = stmts(e.then_)
+      e.else_ = e.else_.try { |list| stmts(list) }
       e
     end
 
@@ -504,7 +508,9 @@ module Sparkle
     # its subjects on every turn, and leaves when one is nil or a plain term
     # is false.
     private def while_(e : While) : Expr
-      unless e.inverted
+      if e.inverted
+        terms = terms(e.cond)
+      else
         if leading_assignment?(e.cond)
           inner = If.new(e.line, e.col, e.cond, e.body, [Break.new(e.line, e.col).as(Expr)])
           return expr(While.new(e.line, e.col, BoolLit.new(e.line, e.col, true), [inner] of Expr, false, e.maintains, e.checks))
@@ -517,8 +523,13 @@ module Sparkle
         end
       end
       e.checks = stmts(e.checks)
-      e.cond = truth(e.cond)
-      waiting(e.cond) { e.body = stmts(e.body) }
+      if terms
+        e.cond = conjunction(e.cond, terms)
+        e.body = stmts(e.body)
+      else
+        e.cond = pending_chain(e.cond)
+        waiting(e.cond) { e.body = stmts(e.body) }
+      end
       e
     end
 
@@ -618,22 +629,17 @@ module Sparkle
     # `x || d`, the value of `x` or else `d`.
     private def logical(e : Binary) : Expr
       return shift(e) if e.op == "<<"
-      return equality(e) if e.op == "==" || e.op == "!="
-      return children(e) unless e.op == "&&" || e.op == "||"
-      if chained = right_grouped(e)
+      return equality(e) if {"==", "!="}.includes?(e.op)
+      return children(e) unless {"&&", "||"}.includes?(e.op)
+      if chained = right_grouped(e) || chain_first(e)
         return logical(chained)
       end
       element = element_type(e)
-      term = single_term(e.left, false)
-      unless term
-        e.left = expr(e.left)
-        waiting(e.left) { e.right = expr(e.right) }
-        return e
-      end
+      term = single_term(e.left, false) || return unsettled(e)
       local = term.local
       type = term.type
       if e.op == "&&" && term.kind == :present && local && type
-        return narrowed_value(e, local, type, e.right, BoolLit.new(e.line, e.col, false))
+        return chain(e, local, type)
       elsif e.op == "||" && term.kind == :absent && local && type
         return narrowed_value(e, local, type, e.right, BoolLit.new(e.line, e.col, true))
       elsif e.op == "||" && term.kind == :present && (subject = term.subject) && type
@@ -641,6 +647,36 @@ module Sparkle
       end
       e.left = truth(e.left)
       e.right = truth(e.right)
+      e
+    end
+
+    # `a && b && c`, with `a` or `b` an optional local, as `a && (b && c)`,
+    # so that each part is narrowed in the next.
+    private def chain_first(e : Binary) : Binary?
+      left = unwrapped(e.left)
+      return unless left.is_a?(Binary) && left.op == "&&"
+      parts = terms(left)
+      return unless parts && parts.any? { |part| part.kind == :present && part.local }
+      e.left = left
+      return unless e.op == "&&"
+      Binary.new(e.line, e.col, "&&", left.left, Binary.new(e.line, e.col, "&&", left.right, e.right))
+    end
+
+    # `e`, whose left side is a chain or waits: two `Bool`s when the chain is
+    # one of plain terms, and otherwise each side a value.
+    private def unsettled(e : Binary) : Expr
+      parts = terms(e.left)
+      if parts && parts.all? { |part| part.kind == :plain }
+        e.left = truth(e.left)
+        e.right = truth(e.right)
+        return e
+      end
+      e.left = expr(e.left)
+      if parts
+        e.right = expr(e.right)
+      else
+        waiting(e.left) { e.right = expr(e.right) }
+      end
       e
     end
 
@@ -703,7 +739,67 @@ module Sparkle
       e
     end
 
-    private def narrowed_value(at : Expr, local : String, type : TypeNode, value : Expr, otherwise : Expr) : Expr
+    # `x && c`: `c` with `x` narrowed; when `x` is nil, `false` if `c` is a
+    # `Bool` and nil otherwise, which a round decides unless `c` shows it.
+    private def chain(e : Binary, local : String, type : TypeNode) : Case
+      shown = comparison?(e.right)
+      made = narrowed_value(e, local, type, e.right, BoolLit.new(e.line, e.col, false))
+      made.chained = !shown
+      made
+    end
+
+    private def comparison?(e : Expr) : Bool
+      case e
+      when Paren   then comparison?(e.expr)
+      when BoolLit then true
+      when Unary   then e.op == "!"
+      when Binary  then COMPARISONS.includes?(e.op)
+      when Call    then e.name == "nil?"
+      else              false
+      end
+    end
+
+    COMPARISONS = {"==", "!=", "<", ">", "<=", ">="}
+
+    # Gives a chain's `else` its value once the type of `c` is known.
+    private def settle(e : Case) : Nil
+      return unless e.chained
+      last = e.whens[0].body[0]
+      bool = last.is_a?(Case) && chain?(last) ? settled_bool?(last) : bool_value?(last)
+      return if bool.nil?
+      e.else_ = [NilLit.new(e.line, e.col).as(Expr)] unless bool
+      e.chained = false
+      @decided = true
+    end
+
+    # Whether the last part of a chain is a `Bool`; nil while it is unknown.
+    private def bool_value?(last : Expr) : Bool?
+      case last
+      when IntLit   then last.suffix ||= "I32"
+      when FloatLit then last.suffix ||= "F64"
+      end
+      return false if literal?(last)
+      type_of(last).try { |printed| bool?(printed) }
+    end
+
+    # As `bool_value?`, for a chain inside the chain.
+    private def settled_bool?(last : Case) : Bool?
+      settle(last)
+      last.else_.try(&.first?).is_a?(BoolLit) unless last.chained
+    end
+
+    # Whether `e` is what `chain` made: one branch, and a literal for nil.
+    private def chain?(e : Case) : Bool
+      other = e.else_.try(&.first?)
+      e.chained || (e.whens.size == 1 && (other.is_a?(BoolLit) || other.is_a?(NilLit)))
+    end
+
+    # Whether some chain in `e` has yet to be settled.
+    private def unsettled_chain?(e : Expr) : Bool
+      !Walk.find(e) { |x| x.is_a?(Case) && x.chained }.nil?
+    end
+
+    private def narrowed_value(at : Expr, local : String, type : TypeNode, value : Expr, otherwise : Expr) : Case
       name = fresh(local)
       @decided = true
       Case.new(at.line, at.col, Ident.new(at.line, at.col, local), [When.new(at.line, at.col, [TypePattern.new(at.line, at.col, name, type, narrows: true).as(Expr)], [expr(rename_expr(value, local, name))])], [otherwise] of Expr)
@@ -714,6 +810,11 @@ module Sparkle
       return checked(e) if e.op == "-"
       if e.op == "!" && (term = single_term(e.operand, false)) && term.kind == :present && (subject = term.subject)
         return Call.new(e.line, e.col, expr(subject), "nil?", [] of Expr, [] of NamedArg, nil, false, e.line, e.col)
+      end
+      inner = unwrapped(e.operand)
+      if inner.is_a?(Binary) && (inner.op == "&&" || inner.op == "||")
+        e.operand = Paren.new(e.line, e.col, truth(inner))
+        return e
       end
       children(e)
     end
@@ -990,11 +1091,19 @@ module Sparkle
 
     # A term whose `subject` may be a `Bool` or an optional, by its type.
     private def maybe(e : Expr, subject : Expr, local : String?) : Term?
+      Walk.find(subject) do |x|
+        settle(x) if x.is_a?(Case)
+        false
+      end
+      return if unsettled_chain?(subject)
       printed = type_of(subject) || return
       return Term.new(:plain, e) if bool?(printed)
       type = without_nil(printed, subject)
       if type.is_a?(NamedType) && type.name == "Bool"
         raise ParseError.new("a `Bool?` condition is ambiguous: compare it, as in `x == true`", subject.line, subject.col)
+      end
+      if type.is_a?(UnionType) && type.types.any? { |each| each.is_a?(NamedType) && each.name == "Bool" }
+        raise ParseError.new("a condition on `#{shown(printed)}` is ambiguous, as its `false` and its `nil` differ: compare it, or match it with `case`", subject.line, subject.col)
       end
       unless type
         return Term.new(:plain, BoolLit.new(e.line, e.col, true)) if e.is_a?(Ident) && e.name.matches?(NARROWED)
@@ -1056,6 +1165,7 @@ module Sparkle
       @column += 1
       pos = {e.line, @column}
       @probes[e.object_id] = pos
+      @decided = true if @asked.add?(e.object_id)
       @subjects[{@file, *pos}] = e.object_id
       @unsure << e.object_id if e.is_a?(Ident) && @provisional.includes?(e.name)
       nil

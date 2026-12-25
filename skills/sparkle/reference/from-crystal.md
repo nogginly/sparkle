@@ -83,7 +83,7 @@ ada 1
 | `"#{nil}"` prints nothing | `nil` prints `nil` |
 | `x.as(Int64)` | `x.as!(Int64)`, which can fail; or `case x`, then `when n : Int64` |
 | `Array(Int64).new(5, 0)` | `Array(Int64).init(0, 5)`; `new(5)` is empty, with room for five |
-| `x && c` is `nil` when `x` is `nil` | `x && c` is a `Bool`, `false` when `x` is `nil` |
+| `x && c` is `nil` when `x` is `nil` | The same, unless `c` is a `Bool`: then it is `false`, so that `x && x > 3` is a `Bool` |
 | `if @v` narrows the field | It does not: write `if v = @v`, which narrows `v` |
 | Assigning a narrowed `x` retypes it | Not supported: write a new name |
 | `x.not_nil!` | None: narrow with `if x`, `x || default` or `x.try { }` |
