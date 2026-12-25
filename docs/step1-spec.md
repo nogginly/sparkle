@@ -42,6 +42,7 @@ flowchart LR
 | `on name(a : A) … end` (actors) | `be name(a: A) => …` |
 | `abstract def name : R` (no body, no `end`) | `fun name(): R` |
 | `NAME = value` in a type's body, a constant, its name in capitals | `fun const_name(): T => value` in a primitive of its own, `SpkConstFoo`, so that classes and actors can have constants too. `T` is the literal's type, as a first assignment's would be: `Int32`, `Float64`, `String`, `Bool`, or a suffix's. A value that is not a literal is an error for now |
+| `NAME : T = value` | as above, with `T` as declared, as in Crystal 1.22: the literal takes that type, so `LIMIT : USize = 5` is a `USize`. A literal that does not fit `T` is an error |
 | `Foo::NAME`, and `NAME` inside `Foo` | `SpkConstFoo.const_name()`. `Foo::Red`, not in capitals, is an enum member, as is any member an enum lists; another name in capitals is a constant |
 | `abstract on name(args)` in an interface or trait | `be name(args)` with no body: a message handler that every actor of the type has |
 | `def first! : A` | `fun first(): A ?` |
@@ -381,7 +382,7 @@ Integer arithmetic stops the program on overflow, as Crystal's does; Pony's own 
 | `a &+ b`, `a &- b`, `a &* b` | `a + b`, `a - b`, `a * b`: wrapping | none |
 | `a &+= b` (also `&-= &*=`) | `a = a + b` | none |
 
-- **Which operators.** `T` is the type of the whole expression, read from a type-check round, as narrowing reads a subject's. An integer type, `Int8` to `UInt128`, `ISize`, `USize`, `ILong`, `ULong`, gets the check; anything else, a `Float64`, a `String`, a type with its own `def +`, keeps the plain operator. A negative literal, `-1`, is a literal, not a negation.
+- **Which operators.** `T` is the type of the whole expression, read from a type-check round, as narrowing reads a subject's. An integer type, `Int8` to `UInt128`, `ISize`, `USize`, `ILong`, `ULong`, gets the check; anything else, a `Float64`, a `String`, a type with its own `def +`, keeps the plain operator. A negative literal, `-1`, is a literal, not a negation, and one whose type is unsigned, as in `x : UInt8 = -1`, is an error, where Pony would wrap it to 255. The last round's types decide.
 - **The helpers** are generic functions of `_SpkContract`, which a package that needs them gains as it gains `fail`. Each calls Pony's `addc`, `subc`, `mulc`, `divc` or `remc`, which return the result and an overflow flag, and calls `fail` when the flag is set. Division checks for zero first, so the message says which. Their type parameters are `_SpkT`, `_SpkS` and `_SpkD`, which Sparkle code cannot write, so a program's own types may be named `T`, `S` or `D`.
 - **Stopping** prints the position and the cause to standard error and exits with status 1, as a broken contract does. It is not an error a `rescue` can catch, as Crystal's `OverflowError` is.
 - **Builds.** The checks stay in every build, `--release` too: a wrapped integer is a wrong answer, not a slow one.

@@ -254,6 +254,7 @@ describe Parser do
     ["const PRICE = 3\n", "PRICE = 3\n", "PRICE : Int32 = 3\n"].each do |source|
       expect_raises(ParseError, constant) { Parser.parse(source) }
     end
+    expect_raises(ParseError, "a constant needs a value: `LIMIT : T = value`") { Parser.parse("class A\n  LIMIT : USize\nend\n") }
     expect_raises(ParseError, "Sparkle has no `private`: a name that starts with `_`, as in `def _name`, is private to its package") do
       Parser.parse("class A\n  private def f\n  end\nend\n")
     end

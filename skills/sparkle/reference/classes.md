@@ -115,6 +115,7 @@ root 2 true
 ```crystal
 class Circle
   SIDES = 0
+  LIMIT : USize = 100
   NAME = "circle"
   @r : Float64
 
@@ -143,7 +144,8 @@ circle with 0 sides circle 3.141592653589793
 ```
 
 - `NAME = value` in a type's body is a constant, its name in capitals, as in Crystal: `Circle::NAME` from anywhere, `NAME` inside the type.
-- The value must be a literal for now: a number, a string or `true`/`false`. Its type is the literal's, `Int32` for `0` and `Float64` for `2.5`, unless a suffix says otherwise: `LIMIT = 100_u64`.
+- The value must be a literal for now: a number, a string or `true`/`false`. Its type is the literal's, `Int32` for `0` and `Float64` for `2.5`, unless a suffix, `BIG = 100_u64`, or a declared type says otherwise.
+- Declare a constant's type when it is not `Int32`: `LIMIT : USize = 100` compares with an array's `size` as it is, where `LIMIT = 100` needs `LIMIT.to_usize`.
 - `Foo::Red` is still an enum member when `Foo` is an enum.
 
 ## Constructors

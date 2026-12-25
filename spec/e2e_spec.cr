@@ -374,6 +374,67 @@ describe "end to end" do
       stdout.should eq "true circle 0 100 true false\n"
     end
 
+    it "gives a constant its declared type" do
+      source = <<-'SPK'
+        class Limits
+          MOST : USize = 5
+          RATE : Float64 = 5
+          LOW : Int64 = -7
+          SMALL : Float32 = 2.5
+          NAME : String = "hi"
+
+          def room?(xs : Array(Int32)) : Bool
+            xs.size < MOST
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            xs = [1, 2, 3]
+            env.out <~ print("#{Limits.new.room?(xs)} #{Limits::MOST - xs.size} #{Limits::RATE / 2} #{Limits::LOW} #{Limits::SMALL} #{Limits::NAME}")
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "true 2 2.5 -7 2.5 hi\n"
+    end
+
+    it "rejects a constant whose value does not fit its declared type" do
+      {"300"      => "main.spk:2:18: Literal value is out of range for type UInt8",
+       "2 * 3"    => "a constant's value must be a literal for now",
+       "\"text\"" => "function body isn't the result type"}.each do |value, message|
+        code, _, err = run_source("class Box\n  SIZE : UInt8 = #{value}\nend\n\nactor Main\n  def self.new(env : Env)\n    env.out <~ print(\"\#{Box::SIZE}\")\n  end\nend\n")
+        code.should_not eq(0)
+        err.should contain message
+      end
+    end
+
+    it "rejects a negative literal where the type is unsigned" do
+      source = <<-'SPK'
+        class Box
+          LOW : UInt8 = -1
+          @b : USize = - 1
+
+          def f(n : UInt8 = -2) : UInt8
+            n
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            signed = -1
+            env.out <~ print("#{Box.new.f(-3)} #{signed} #{-2_i64}")
+          end
+        end
+        SPK
+      code, _, err = run_source(source)
+      code.should_not eq(0)
+      ["2:17", "3:16", "5:21", "13:35"].each { |position| err.should contain "main.spk:#{position}: a negative number does not fit" }
+      err.scan("a negative number does not fit").size.should eq 4
+      err.should contain "does not fit `USize`, which holds none below zero"
+    end
+
     it "rejects a constant whose value is not a literal" do
       source = <<-'SPK'
         class Box

@@ -30,8 +30,9 @@ module Sparkle::Ponyc
     # As `check`, and also the printed type of the receiver of each call
     # whose method name is at one of `receivers` (file, line, column), such
     # as `Bag ref` or `Box[String val] ref`, the positions of the calls
-    # that reach a message handler (Pony's behaviour), and the printed type
-    # of each local whose name starts with `spk_probe_`.
+    # that reach a message handler (Pony's behaviour), the printed type
+    # of each local whose name starts with `spk_probe_`, and the type of each
+    # negated integer literal that is unsigned, by position.
     #
     # `expressions` are positions whose node's printed type is reported in
     # `Report#expressions`: the first node at each, outermost first.
@@ -48,6 +49,7 @@ module Sparkle::Ponyc
       getter types = {} of {String, Int32, Int32} => String
       getter handled = Set({String, Int32, Int32}).new
       getter probes = {} of String => String
+      getter negated = {} of {String, Int32, Int32} => String
       getter expressions = {} of {String, Int32, Int32} => String
     end
 
@@ -91,6 +93,7 @@ module Sparkle::Ponyc
           at = {file.null? ? "" : String.new(file), LibPonyc.ast_line(child).to_i32, LibPonyc.ast_pos(child).to_i32}
           callee = LibPonyc.ast_child(child)
           handled << at if !callee.null? && LibPonyc.ast_id(callee) == Tk::BEREF.value
+          unsigned_negation(callee).try { |unsigned| report.negated[at] = unsigned }
           if receivers.includes?(at) && !types.has_key?(at)
             receiver = callee.null? ? callee : LibPonyc.ast_child(callee)
             type = receiver.null? ? receiver : LibPonyc.ast_type(receiver)
@@ -100,6 +103,18 @@ module Sparkle::Ponyc
         inspect_calls(child, receivers, expressions, report)
         child = LibPonyc.ast_sibling(child)
       end
+    end
+
+    # The type of the integer literal that `callee` negates, `U8` in `-1`,
+    # when it is unsigned.
+    private def unsigned_negation(callee : LibPonyc::Ast) : String?
+      return if callee.null? || LibPonyc.ast_id(callee) != Tk::FUNREF.value
+      literal = LibPonyc.ast_child(callee)
+      return if literal.null? || LibPonyc.ast_id(literal) != Tk::INT.value
+      name = LibPonyc.ast_sibling(literal)
+      type = LibPonyc.ast_type(literal)
+      return if type.null? || String.new(LibPonyc.ast_name(name)) != "neg"
+      String.new(LibPonyc.ast_print_type(type, LibPonyc.spk_opt_strtab(@opt)))[/\AU(?:\d+|Size|Long)\b/]?
     end
 
     private def round(limit : LibC::Int, inspect : (LibPonyc::Ast -> Nil)? = nil, & : Packages -> Nil) : Bool

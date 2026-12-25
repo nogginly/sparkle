@@ -442,13 +442,14 @@ module Sparkle
     private def constants(d : TypeDecl) : Node
       members = d.constants.map do |constant|
         pos = at(constant)
-        ret = nominal(constant_type(constant), pos)
+        literal = nominal(constant_type(constant), pos)
+        ret = constant.type.try { |declared| type(declared) } || literal
         @tree.node(Tk::FUN, pos, [none, id(Rules.constant_method(constant.name), pos), none, none, ret, none, none, @tree.node(Tk::SEQ, pos, [expr(constant.value)]), none], scope: true)
       end
       @tree.node(Tk::PRIMITIVE, at(d), [id(Rules.constant_holder(d.name), at(d)), none, none, none, @tree.node(Tk::MEMBERS, at(d), members), none, none], scope: true)
     end
 
-    # A constant's type: its literal's, as a first assignment would have it.
+    # The type of a constant's literal, as a first assignment would have it.
     private def constant_type(c : Constant) : String
       value = c.value
       value = value.operand if value.is_a?(Unary) && value.op == "-"
