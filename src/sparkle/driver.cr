@@ -193,7 +193,7 @@ module Sparkle
       begin
         rounds = tree_calls(session, project.units, project.files, project.sources, project.programs, project.primed, project.predicates) { |i| current = i }
         calls, inliner = rounds.calls, rounds.inliner
-        return 1 unless posts_match?(project, rounds, err)
+        return 1 unless posts_match?(project, rounds, err) && signs_match?(project, rounds, err)
         ok, errors = session.verify do |packages|
           lower_project(packages, project, calls) { |i| current = i }
         end
@@ -241,6 +241,7 @@ module Sparkle
       session = Ponyc::Session.new(project.home)
       begin
         rounds = tree_calls(session, project.units, project.files, project.sources, project.programs, project.primed, project.predicates) { |i| current = i }
+        return unless posts_match?(project, rounds, err) && signs_match?(project, rounds, err)
         ok, errors = session.verify do |packages|
           lower_project(packages, project, rounds.calls) { |i| current = i }
         end
@@ -275,7 +276,7 @@ module Sparkle
       begin
         rounds = tree_calls(project) { |i| current = i }
         calls, inliner = rounds.calls, rounds.inliner
-        return {1, nil} unless posts_match?(project, rounds, err)
+        return {1, nil} unless posts_match?(project, rounds, err) && signs_match?(project, rounds, err)
         drops.try(&.origins = inliner.origins)
         out_dir ||= File.join(".sparkle", "bin")
         Dir.mkdir_p(out_dir)
@@ -322,6 +323,7 @@ module Sparkle
     private def self.tree_calls(session : Ponyc::Session, units : Array(PackageSet::Unit), files : Array(String), sources : Array(String), programs : Array(Program), primed : Hash(String, Set(String)), predicates : Rules::Predicates, & : Int32 -> Nil) : Rounds
       calls = Hash(String, Set({Int32, Int32})).new
       handled = Set({String, Int32, Int32}).new
+      negated = {} of {String, Int32, Int32} => String
       clean = false
       inliner = Inliner.new(files, programs)
       narrowing = Narrowing.new(files, programs)
@@ -334,7 +336,7 @@ module Sparkle
         report = session.check(receivers, narrowing.positions) do |packages|
           lower_units(packages, units, files, sources, programs, calls, primed, predicates, finished ? nil : inliner, narrowing.probes) { |i| yield i }
         end
-        found, types, handled = report.errors, report.types, report.handled
+        found, types, handled, negated = report.errors, report.types, report.handled, report.negated
         inliner.probed(report.probes)
         clean = found.empty?
         grown = false
@@ -363,13 +365,14 @@ module Sparkle
         grown = true if narrowed
         break unless grown
       end
-      Rounds.new(calls, inliner, handled, clean)
+      Rounds.new(calls, inliner, handled, negated, clean)
     end
 
     # What the field-or-method loop found: the method calls among bare
     # names, the inliner, the calls of its last round that reach a message
-    # handler, and whether that round had no errors.
-    private record Rounds, calls : Hash(String, Set({Int32, Int32})), inliner : Inliner, handled : Set({String, Int32, Int32}), clean : Bool
+    # handler, the types of its negative literals that are unsigned, and
+    # whether that round had no errors.
+    private record Rounds, calls : Hash(String, Set({Int32, Int32})), inliner : Inliner, handled : Set({String, Int32, Int32}), negated : Hash({String, Int32, Int32}, String), clean : Bool
 
     # Whether every call that reaches a message handler is written with
     # `<~`, and every `<~` reaches one; reports each that is not on `err`. Decided
@@ -395,6 +398,23 @@ module Sparkle
         end
       end
       ok
+    end
+
+    # Whether no negative literal has an unsigned type, where Pony would
+    # wrap it: `-1` as a `UInt8` is 255. Reports each in the project's
+    # files on `err`; a call can carry a default from Pony's.
+    private def self.signs_match?(project : Project, rounds : Rounds, err : IO) : Bool
+      return true unless rounds.clean
+      found = rounds.negated.compact_map do |(file, line, col), type|
+        origin = rounds.inliner.origins[{file, line, col}]?
+        file, line, col = origin.file, origin.line, origin.col if origin
+        index = project.files.index(file) || next
+        {index, line, col, PonyType.to_sparkle(NamedType.new(0, 0, type))}
+      end
+      found.uniq!.each do |index, line, col, type|
+        err.print format_error(project.files[index], project.sources[index], ParseError.new("a negative number does not fit `#{type}`, which holds none below zero", line, col))
+      end
+      found.empty?
     end
 
     # Yields each call in `program`, a bare name included: the position of

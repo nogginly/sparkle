@@ -28,7 +28,7 @@ Pony's short names (`U8`, `I32`, `F64`) are accepted too. Every other Pony stand
 
 ## Converting numbers
 
-Numbers never convert on their own. Convert with Crystal's names, `to_i8` … `to_i128`, `to_u8` … `to_u128`, `to_i` (`Int32`), `to_u` (`UInt32`), `to_f32`, `to_f64`, `to_f`, and Sparkle's `to_isize` and `to_usize`. A conversion to an integer stops the program when the value does not fit, as arithmetic does; from a float it truncates toward zero.
+Numbers never convert on their own. Convert with Crystal's names, `to_i8` … `to_i128`, `to_u8` … `to_u128`, `to_i` (`Int32`), `to_u` (`UInt32`), `to_f32`, `to_f64`, `to_f`, and Sparkle's `to_isize` and `to_usize`. A conversion to an integer stops the program when the value does not fit, as arithmetic does; from a float it truncates toward zero. A literal that does not fit its type, `300` or `-1` as a `UInt8`, does not compile.
 
 ```crystal
 n = 300_u32

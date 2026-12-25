@@ -410,6 +410,31 @@ describe "end to end" do
       end
     end
 
+    it "rejects a negative literal where the type is unsigned" do
+      source = <<-'SPK'
+        class Box
+          LOW : UInt8 = -1
+          @b : USize = - 1
+
+          def f(n : UInt8 = -2) : UInt8
+            n
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            signed = -1
+            env.out <~ print("#{Box.new.f(-3)} #{signed} #{-2_i64}")
+          end
+        end
+        SPK
+      code, _, err = run_source(source)
+      code.should_not eq(0)
+      ["2:17", "3:16", "5:21", "13:35"].each { |position| err.should contain "main.spk:#{position}: a negative number does not fit" }
+      err.scan("a negative number does not fit").size.should eq 4
+      err.should contain "does not fit `USize`, which holds none below zero"
+    end
+
     it "rejects a constant whose value is not a literal" do
       source = <<-'SPK'
         class Box
