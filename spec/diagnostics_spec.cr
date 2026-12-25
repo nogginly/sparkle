@@ -170,6 +170,7 @@ describe Diagnostics do
   end
 
   it "prints a method name is_x as x?" do
+    Diagnostics.rewrite("Error:\nmain.spk:4:7: can't find declaration of 'this_'\n").should contain "main.spk:4:7: this object is `self`, as in Crystal, not `this`"
     Diagnostics.rewrite("Error:\nmain.spk:4:7: couldn't find 'is_empty' in 'Foo'\n").should contain "couldn't find 'empty?' in 'Foo'"
     Diagnostics.rewrite("Error:\nmain.spk:4:7: can't find 'island' or 'this_is_x'\n").should contain "'island' or 'this_is_x'"
   end
