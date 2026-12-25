@@ -93,5 +93,48 @@ describe "printing collections" do
       extra = "class Box\n  def make(env : Env) : Array(Int32)\n    env.out <~ print(\"made\")\n    [1, 2]\n  end\nend\n"
       prints("b = Box.new\nenv.out <~ print(\"\#{b.make(env)}\")\n", "made\n[1, 2]\n", extra)
     end
+
+    it "prints collection fields read in a method that only reads the object" do
+      extra = <<-'SPK' + "\n"
+        class Holder
+          @xs : Array(Int64) = [1]
+          @h : Hash(String, Int32) = {"a" => 1}
+          @t : {Int32, String} = {1, "a"}
+          @o : Array(Int32)? = nil
+          def show : String
+            "#{@xs} #{@h} #{@t} #{@o}"
+          end
+        end
+        SPK
+      prints("env.out <~ print(Holder.new.show)\n", "[1] {\"a\" => 1} {1, \"a\"} nil\n", extra)
+    end
+
+    it "prints a value whose type is written as an alias or a Hash" do
+      extra = "alias Names = Array(String)\nalias Pair = {Int32, Int32}\n"
+      prints(<<-'SPK' + "\n", "[\"a\"] {1, 2} {\"a\" => 1} [{\"b\" => 2}]\n", extra)
+        names : Names = ["a"]
+        pair : Pair = {1, 2}
+        h : Hash(String, Int64) = {"a" => 1}
+        hs : Array(Hash(String, UInt8)) = [{"b" => 2}]
+        env.out <~ print("#{names} #{pair} #{h} #{hs}")
+        SPK
+    end
+
+    it "prints a hash whose values are arrays" do
+      prints("h = {\"a\" => [1_i64]}\ng = h\nenv.out <~ print(\"\#{h} \#{g}\")\n", "{\"a\" => [1]} {\"a\" => [1]}\n")
+    end
+
+    it "gives literals inside another literal the types they would have alone" do
+      prints(<<-'SPK' + "\n", "[[1], [2]] [[1.0, 2.5], [3.0, -4.0]] {[1], \"a\"} {\"a\" => [[1]]} [{1, \"a\"}, {2, \"b\"}] [{\"a\" => 1}] 1\n")
+        a = [[1], [2]]
+        b = [[1, 2.5], [3, -4]]
+        c = {[1], "a"}
+        d = {"a" => [[1]]}
+        e = [{1, "a"}, {2, "b"}]
+        f = [{"a" => 1}]
+        n : Int32 = a[0]![0]! rescue 0
+        env.out <~ print("#{a} #{b} #{c} #{d} #{e} #{f} #{n}")
+        SPK
+    end
   end
 end

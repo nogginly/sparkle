@@ -34,6 +34,7 @@ module Sparkle
     @provisional = Set(String).new
     @unsure = Set(UInt64).new
     @asked = Set(UInt64).new
+    @untyped = Set(UInt64).new
     @declared = Set(String).new
 
     # The names of the yielding methods whose calls are not yet copied. A
@@ -61,6 +62,7 @@ module Sparkle
     def apply(types : Hash({String, Int32, Int32}, String), & : Int32 -> Nil) : Bool
       @subjects.each do |pos, id|
         type = types[pos]? || next
+        @untyped << id if type.includes?("to_infer") && !type.includes?("<type error>")
         @known[id] = type unless unsettled?(type) || @unsure.includes?(id)
       end
       @subjects.clear
@@ -73,6 +75,7 @@ module Sparkle
         program.items.each do |item|
           next unless item.is_a?(TypeDecl)
           next if Rules.inline_only?(item)
+          item.fields.each { |field| (type = field.type) && field.init.try { |init| fill(init, type) } }
           item.methods.each do |method|
             body = method.body || next
             locals(method)
@@ -277,6 +280,7 @@ module Sparkle
     # keep the capability they ask for.
     private def opened(e : Assign) : Expr
       target = e.target
+      type_literals(e)
       @waiting << target.name if target.is_a?(Ident) && Walk.find(e.value) { |x| x.is_a?(Ident) && @waiting.includes?(x.name) }
       if !e.type && !e.multiple && target.is_a?(Ident) && @declared.add?(target.name) && fresh_value?(e.value)
         if (printed = type_of(e.value)) && (type = PonyType.parse(printed)) && type.is_a?(NamedType) && {"iso", "trn"}.includes?(type.cap)
@@ -285,8 +289,14 @@ module Sparkle
         end
       end
       children(e)
-      @waiting << target.name if target.is_a?(Ident) && unsettled_chain?(e.value)
+      @waiting << target.name if target.is_a?(Ident) && (unsettled_chain?(e.value) || untyped_hash?(e.value))
       e
+    end
+
+    # Whether `e` holds a hash literal whose types are not yet known, which a
+    # round lowers as nil.
+    private def untyped_hash?(e : Expr) : Bool
+      !Walk.find(e) { |x| x.is_a?(HashLit) && !(x.key_type && x.value_type) }.nil?
     end
 
     private def leaves?(list : Array(Expr)?) : Bool
@@ -531,32 +541,6 @@ module Sparkle
         waiting(e.cond) { e.body = stmts(e.body) }
       end
       e
-    end
-
-    # `x == v` and `x != v` with `x` optional: Pony's `==` is a method that
-    # `None` has only for `None`, so the comparison becomes a `match` that
-    # compares the value, and gives `false` for `==` (`true` for `!=`) when
-    # `x` is nil, as Crystal does. A literal compared with an optional, as
-    # in `3 == x`, is turned around. `x == nil` is `x is None`.
-    private def equality(e : Binary) : Expr
-      if e.left.is_a?(NilLit) || e.right.is_a?(NilLit)
-        e.left = expr(e.left)
-        e.right = expr(e.right)
-        return Binary.new(e.line, e.col, e.op == "==" ? "is" : "isnt", e.left, e.right)
-      end
-      if literal?(e.left) && !literal?(e.right)
-        e = Binary.new(e.line, e.col, e.op, e.right, e.left)
-      end
-      printed = type_of(e.left)
-      type = printed && without_nil(printed, e.left)
-      e.left = expr(e.left)
-      e.right = expr(e.right)
-      return e unless type
-      name = fresh("value")
-      @decided = true
-      compared = Binary.new(e.line, e.col, e.op, Ident.new(e.line, e.col, name), e.right)
-      pattern = TypePattern.new(e.line, e.col, name, type, narrows: true)
-      Case.new(e.line, e.col, e.left, [When.new(e.line, e.col, [pattern.as(Expr)], [compared.as(Expr)])], [BoolLit.new(e.line, e.col, e.op == "!=").as(Expr)])
     end
 
     # `t[i]` with `t` a tuple, by its type from a round, and `i` an integer
@@ -879,6 +863,7 @@ module Sparkle
     # `string`: nil, a float, an `Array`, a `Hash` or a tuple; nil otherwise.
     # `quoted` shows a `String` in quotes, as an element.
     private def shown(e : Expr, type : TypeNode, quoted : Bool) : Expr?
+      type = unseen(type)
       if type.is_a?(UnionType) && (rest = without_none(type))
         own_nil(type, e)
         name = fresh("s")
@@ -894,8 +879,8 @@ module Sparkle
       when "F32", "F64"
         @decided = true
         Call.new(e.line, e.col, TypeRef.new(e.line, e.col, NamedType.new(e.line, e.col, FLOAT_TEXT)), type.name.downcase, [expr(e)] of Expr, [] of NamedArg, nil, true, e.line, e.col)
-      when "Array"   then (element = type.args[0]?) && sequence_shown(e, element)
-      when "HashMap" then (key = type.args[0]?) && (value = type.args[1]?) && hash_shown(e, key, value)
+      when "Array"          then (element = type.args[0]?) && sequence_shown(e, element)
+      when "HashMap", "Map" then (key = type.args[0]?) && (value = type.args[1]?) && hash_shown(e, key, value)
       end
     end
 
@@ -1008,7 +993,7 @@ module Sparkle
       when FloatLit then NamedType.new(e.line, e.col, e.suffix || "F64", cap: "val")
       when StrLit   then NamedType.new(e.line, e.col, "String", cap: "val")
       when BoolLit  then NamedType.new(e.line, e.col, "Bool", cap: "val")
-      else               type_of(e).try { |printed| PonyType.parse(printed) }
+      else               (nested_literal(e) if collection?(e)) || type_of(e).try { |printed| PonyType.parse(printed) }
       end
     end
 
@@ -1158,7 +1143,7 @@ module Sparkle
     # The printed type of `e`, from a round; nil, with a probe asked for,
     # while it is unknown.
     private def type_of(e : Expr) : String?
-      return if @abandoned.includes?(e.object_id) || (e.is_a?(Ident) && @waiting.includes?(e.name))
+      return if @abandoned.includes?(e.object_id) || (e.is_a?(Ident) && @waiting.includes?(e.name)) || untyped_hash?(e)
       if known = @known[e.object_id]?
         return known
       end

@@ -259,6 +259,11 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 - **Type parameters.** An optional of a type parameter that may stand for an optional, `A | Nil` with `A` unconstrained, is not narrowed or printed, as a stored `nil` would pass for a value. It is an error that says to use the form that fails, `a[i]! rescue d`.
 - **Rounds.** A narrowing waits for its subject's type. Until it is known, the subject is lowered inside a sequence at a position of its own, column 900000 up, whose type the round reports; the condition is left as written meanwhile. A subject that is itself narrowed, or copied out of a yielding method, waits one more round. A local assigned from a call to a yielding method waits until the call is copied: until then a round types the call by the method's declared return type, but a `break` in its block can also make it `nil`. A subject never typed is left as written, and `ponyc` reports it.
 - **Printing floats.** `"#{x}"`, `x.string` and a collection's elements print a `Float64` or `Float32` as Crystal does: the shortest decimal that reads back as the same number, with a point (`0.1`, `1.0`, `502579.5`), and with an exponent from 1e15 up and below 0.0001 (`1.0e+16`). Pony's own `string` keeps six digits. The value goes to the prelude's `SpkFloat.f64` or `.f32`, once a round has given its type. At a few powers of two one more digit is printed than Crystal prints. Not covered: a float printed where its type is a type parameter or a union with other numbers, which prints as Pony's.
+- **Comparing optionals.** `==` and `!=` work with an optional on either side or both: two `nil`s are equal, and a `nil` and a value are not.
+- **Comparing collections.** `==` and `!=` compare two `Array`s, two `Hash`es or two tuples by value, as Crystal does; Pony has no `eq` on them. Arrays are equal when they have one size and equal elements in order; hashes when they have one size and each key of one has an equal value in the other; tuples when their members are equal. Elements are compared by these same rules, so `[[1], nil] == [[1], nil]` is `true`, and a class of the program needs a `==` of its own. The comparison becomes a sequence that binds each side once and stops at the first difference; `is` still compares identity. A class of the program that defines `==` and not `!=` gets `x != y` as `!(x == y)`. `prove` reports a clause that compares two arrays, objects or other values with contents as `not covered`: the contents may change after they were equal.
+  - A literal on one side takes the other's type: `xs == [1, 2]` and `h == {"a" => 1}` work for an `Array(Int64)` and a `Hash(String, Int64)`, and so does an empty `[]`.
+  - Two kinds that can never be equal are an error, as `==` between two number types is: "`Array(Int64)` and `Int32` are never equal".
+  - `case xs when [1, 2]` still matches with Pony's `eq`, and is an error.
 - **Printing collections.** `"#{x}"` and `x.string` show an `Array`, a `Hash` and a tuple as Crystal does: `[1, 2]`, `["a", "b"]`, `[1, nil]`, `[[1], [2, 3]]`, `{"a" => 1}`, `{1, "x"}`, `[]`, `{}`. Each element is shown the same way, a `String` element in quotes. The part becomes a sequence that binds the value once and builds the text with `each_with_index`; its type comes from the round, as for nil. Not yet: escaping a quote or backslash inside a quoted element (Crystal shows `["q\"t"]`).
 - **Not narrowed:** an `iso` or `trn` optional (matching aliases it; `consume` it first), and narrowing by type (`is_a?`): use `case x when s : String`.
 
@@ -367,7 +372,7 @@ Pony has no operator precedence, so every nested binary expression is grouped, a
 | `&&`, `\|\|`, `!x` | `and`, `or`, `not x` |
 | `+ - * / % == != < <= > >=`, `>>`, `is`, `isnt` | unchanged |
 | `a & b`, `a \| b`, `a ^ b` | `a and b`, `a or b`, `a xor b`: bitwise on integers. Crystal's precedence: `<< >>`, then `&`, then `\| ^`, all above comparisons, so `a & b == 0` is `(a & b) == 0` |
-| `x == v`, `x != v`, `x` optional | a `match`: `v` compared with the value, `false` for `==` (`true` for `!=`) when `x` is nil; `3 == x` is turned around. See *Nil* |
+| `x == v`, `x != v`, `x` optional | a `match`: `v` compared with the value, `false` for `==` (`true` for `!=`) when `x` is nil; `3 == x` is turned around. See *Nil*, also for `Array`, `Hash` and tuples |
 | `x == nil`, `x != nil` | `x is None`, `x isnt None` |
 | `a << b` | `a.shl(b)` when `a` is an integer, by its type from a round, as narrowing reads a subject's, or a bare integer literal; otherwise `a.push(b)` |
 | `a += b` (also `-= *= /= %=`) | `a = a + b`, checked on integers (see *Checked arithmetic*) |
@@ -431,6 +436,8 @@ A **literal expression** is an unsuffixed number, or one built from such numbers
 | first untyped assignment of an `if`, `case` or `begin` whose every branch ends in a literal expression, or never gets to its end | `x = if c … 1 … else … 2 … end` | `var x: I32 = if c then 1 else 2 end` |
 | first untyped assignment of a tuple of literal expressions, strings and booleans | `t = {1, "a", true}` | `var t: (I32, String, Bool) = (1, "a", true)` |
 | first untyped assignment of a tuple with some literal expressions | `t = {x, 1}` | `var t = (x, I32(1))` |
+| first untyped assignment of an array, tuple or hash of literals that holds another | `m = [[1, 2.5], [3, 4]]` / `t = {[1], "a"}` | `var m: Array[Array[F64]] = …` / `var t: (Array[I32], String) = …` |
+| a hash literal's value that is a collection of literals | `{"a" => [1]}` | a `Map[String, Array[I32]]` |
 | receiver of a call, field read or index | `7.string` / `-1.abs` / `[1, 2].size` | `I32(7).string()` / `I32(-1).abs()` / `[as I32: 1; 2].size()` |
 | interpolated | `"#{1 + 2}"` | `(I32(1) + I32(2)).string()` |
 

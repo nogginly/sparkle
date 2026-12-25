@@ -1964,4 +1964,28 @@ describe "sparkle prove" do
     verdicts[50].should contain ": proved"
     verdicts[61].should contain "counterexample"
   end
+
+  it "does not cover a clause that compares values with contents" do
+    _, lines = prove(<<-SPK)
+      class A
+        def ref f(xs : Array(Int32), ys : Array(Int32)) : USize
+          expects xs == ys, ys.size < 5
+          guarantees xs == ys
+          xs.push(1)
+          ys.size + 1
+        end
+        def g(a : Int32, b : Int32) : Int32
+          expects a == b
+          guarantees result == b
+          a
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:4:16: not covered: guarantees xs == ys: it uses something the prover cannot model",
+      "p.spk:6:5: overflow: proved",
+      "p.spk:10:16: guarantees result == b: proved",
+      "2 proved, 0 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
+    ]
+  end
 end

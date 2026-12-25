@@ -27,6 +27,7 @@ module Sparkle
     end
 
     @clause : String? = nil
+    @untyped = [] of {Expr, String}
     @depth = 0
     @checkpoint_depth = -1
 
@@ -41,6 +42,7 @@ module Sparkle
         break if tok.kind.eof?
         items << parse_toplevel
       end
+      no_untyped
       Program.new(items, @caps)
     end
 
@@ -51,6 +53,7 @@ module Sparkle
       e = parse_expr
       skip_separators
       error("unexpected #{tok} in interpolation") unless tok.kind.eof?
+      no_untyped
       e
     end
 
@@ -853,6 +856,7 @@ module Sparkle
         advance
         skip_nl
         right = parse_binary(info[1] + 1)
+        typed_by_comparison(left, right) if info[0].in?("==", "!=")
         left = Binary.new(left.line, left.col, info[0], left, right)
       end
       left
@@ -1243,8 +1247,9 @@ module Sparkle
         if accept_kw("of")
           of_type = parse_type
         end
-        error("an empty array literal needs 'of Type'", t) if elems.empty? && of_type.nil?
-        ArrayLit.new(t.line, t.col, elems, of_type)
+        array = ArrayLit.new(t.line, t.col, elems, of_type)
+        @untyped << {array.as(Expr), "an empty array literal needs 'of Type'"} if elems.empty? && of_type.nil?
+        array
       when "{"
         parse_brace(t)
       else
@@ -1252,13 +1257,33 @@ module Sparkle
       end
     end
 
+    # Lets a side of `==` be, or hold, an empty literal without its type,
+    # which it takes from the other side.
+    private def typed_by_comparison(*sides : Expr) : Nil
+      sides.each do |e|
+        @untyped.reject! { |(literal, _)| literal.same?(e) }
+        case e
+        when ArrayLit then e.elems.each { |each| typed_by_comparison(each) }
+        when TupleLit then e.items.each { |each| typed_by_comparison(each) }
+        when HashLit  then e.values.each { |each| typed_by_comparison(each) }
+        end
+      end
+    end
+
+    # Raises at the first empty literal whose type nothing gives.
+    private def no_untyped : Nil
+      @untyped.first?.try { |(literal, message)| raise ParseError.new(message, literal.line, literal.col) }
+    end
+
     # A tuple, `{a, b}`, or a hash, `{k => v, …}` or `{} of K => V`.
     private def parse_brace(t : Token) : Expr
       advance
       skip_nl
       if accept_op("}")
-        key_type, value_type = parse_hash_types || error("an empty hash literal needs 'of K => V'", t)
-        return HashLit.new(t.line, t.col, [] of Expr, [] of Expr, key_type, value_type)
+        key_type, value_type = parse_hash_types || {nil, nil}
+        hash = HashLit.new(t.line, t.col, [] of Expr, [] of Expr, key_type, value_type)
+        @untyped << {hash.as(Expr), "an empty hash literal needs 'of K => V'"} unless key_type
+        return hash
       end
       first = parse_expr
       skip_nl
