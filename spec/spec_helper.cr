@@ -118,3 +118,17 @@ SUPPORT = <<-'PONY'
       r
 
   PONY
+
+# Runs the block in `dir`, with this checkout's compiler and library, which
+# are otherwise looked for upward from the working directory.
+def inside(dir : String, & : -> T) : T forall T
+  tools = {
+    "SPARKLE_PONYC" => Sparkle::Driver.find_ponyc(exe_path: File.join(ROOT, "bin", "sparkle"), cwd: ROOT),
+    "SPARKLE_LIB"   => File.join(ROOT, "stdlib"),
+  }
+  saved = tools.keys.to_h { |name| {name, ENV[name]?} }
+  tools.each { |name, value| ENV[name] = value }
+  Dir.cd(dir) { yield }
+ensure
+  saved.try &.each { |name, value| ENV[name] = value }
+end

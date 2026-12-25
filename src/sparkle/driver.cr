@@ -7,6 +7,7 @@ require "./equality"
 require "./literals"
 require "./contracts"
 require "./packages"
+require "./spec_runner"
 require "./diagnostics"
 require "./ponyc/compiler"
 require "./ponyc/session"
@@ -111,6 +112,12 @@ module Sparkle
         err.puts "sparkle: no main.spk in #{path}: name the file the program starts in, as `#{File.join(path, "app.spk")}`"
         return
       end
+      load_files(File.basename(File.dirname(File.expand_path(file))), err, contracts, lower_contracts, drops, &.load(file))
+    end
+
+    # Loads a program of the name `package` as the block asks a new
+    # `PackageSet` to.
+    private def self.load_files(package : String, err : IO, contracts : Bool = true, lower_contracts : Bool = true, drops : Drops? = nil, & : PackageSet -> _) : Project?
       home = find_pony_home
       unless home
         err.puts "sparkle: ponyc not found (set SPARKLE_PONYC, run `make ponyc`, or put ponyc on PATH)"
@@ -118,12 +125,11 @@ module Sparkle
       end
       set = PackageSet.new(find_library, contracts, home, lower_contracts, drops)
       begin
-        set.load(file)
+        yield set
       rescue e : PackageSet::Failure
         err.print format_error(e.file, e.source, e.error)
         return
       end
-      package = File.basename(File.dirname(File.expand_path(file)))
       files, sources, programs = set.files, set.sources, set.programs
       uses = programs.flat_map(&.items.select(RequireDecl).map(&.path))
       if OpenSSL.needed?(uses, Ponyc.defines)
@@ -458,6 +464,41 @@ module Sparkle
         end
       end
       found.each { |call| yield call.line, call.col }
+    end
+
+    SPEC_DIR = "spec"
+
+    # Compiles the spec files that `paths` name, and runs their examples: a
+    # directory's `*_spec.spk` files, a file, or the example at `FILE:LINE`;
+    # `spec` when there are none. With `name`, only the examples whose names
+    # contain it. Returns the exit code.
+    def self.spec(paths : Array(String), name : String? = nil, timeout : Time::Span = SpecRunner::TIMEOUT, output : IO = STDOUT, err : IO = STDERR) : Int32
+      lines = {} of String => Array(Int32)
+      files = (paths.empty? ? [SPEC_DIR] : paths).flat_map do |path|
+        if match = path.match(/\A(.+\.spk):(\d+)\z/)
+          path = match[1]
+          (lines[PackageSet.shown(File.expand_path(path))] ||= [] of Int32) << match[2].to_i
+        end
+        found = File.directory?(path) ? Dir.glob(File.join(path, "**", "*_spec.spk")).sort : [path]
+        problem = File.exists?(path) ? (found.empty? ? "no *_spec.spk file in it" : nil) : "no such file or directory"
+        if problem
+          err.puts "sparkle: #{path}: #{problem}"
+          return 1
+        end
+        found
+      end
+      specs = Specs.new
+      project = load_files("spec", err, &.load(files.uniq { |file| File.expand_path(file) }, specs)) || return 1
+      wanted = specs.examples.each_with_index.map { |example, i| {i, example} }.select do |_, example|
+        (name.nil? || example.name.includes?(name)) && (lines[example.file]?.try(&.any?(&.in?(example.line..example.last))) != false)
+      end.to_a
+      if wanted.empty?
+        err.puts "sparkle: no example #{specs.examples.empty? ? "in #{files.join(", ")}" : "matches"}"
+        return 1
+      end
+      code, binary = build_tree(project, File.join(".sparkle", "spec"), err, false)
+      return code unless code == 0 && binary
+      SpecRunner.new(binary, timeout).run(wanted, output)
     end
 
     # The file a program at `path` starts in: `path`, or the `main.spk` of

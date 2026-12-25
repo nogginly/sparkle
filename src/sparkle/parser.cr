@@ -27,6 +27,7 @@ module Sparkle
     end
 
     @clause : String? = nil
+    @spec : Node? = nil
     @untyped = [] of {Expr, String}
     @depth = 0
     @checkpoint_depth = -1
@@ -43,7 +44,7 @@ module Sparkle
         items << parse_toplevel
       end
       no_untyped
-      Program.new(items, @caps)
+      Program.new(items, @caps).tap(&.spec = @spec)
     end
 
     # Parses a token stream that holds exactly one expression (string
@@ -157,10 +158,77 @@ module Sparkle
         parse_enum
       elsif t.kind.kw? && TYPE_KINDS.includes?(t.text)
         parse_type_decl
+      elsif SPEC_WORDS.includes?(t.text) && t.kind.ident?
+        parse_spec
       else
         no_toplevel_value(t)
         error("expected a type declaration (class, actor, ...) but found #{t}")
       end
+    end
+
+    SPEC_WORDS = {"describe", "context", "it", "pending"}
+
+    # `describe` with what it holds, or `it` or `pending` with its body.
+    private def parse_spec : Node
+      word = advance
+      parens = accept_op("(")
+      name = if word.text.in?("describe", "context") && tok.kind.const?
+               start = tok
+               parse_type
+               clause_text(start).rchop(')')
+             else
+               plain_string(expect_kind(Kind::Str, "a name in quotes, as in `#{word.text} \"adds two numbers\" do`"))
+             end
+      expect_op(")") if parens
+      return spec_case(word, name) if word.text.in?("it", "pending")
+      expect_kw("do")
+      items = [] of Node
+      loop do
+        skip_separators
+        break if accept_kw("end")
+        unless SPEC_WORDS.includes?(tok.text) && tok.kind.ident?
+          error("a `describe` holds only `it` and `describe`: write what an example needs inside its `it`, and a class or a `require` outside the `describe`")
+        end
+        items << parse_spec
+      end
+      SpecGroup.new(word.line, word.col, name, items).tap { |group| @spec ||= group }
+    end
+
+    private def spec_case(word : Token, name : String) : SpecCase
+      pending = word.text == "pending"
+      if pending && !tok.kw?("do") && !tok.op?("{")
+        return SpecCase.new(word.line, word.col, name, [] of Expr, nil, true, word.line).tap { |item| @spec ||= item }
+      end
+      error("expected `do` but found #{tok}") unless tok.kw?("do") || tok.op?("{")
+      block = parse_block
+      error("an `it` takes one parameter at most, the actor to tell when it is done: `do |done|`", word) if block.params.size > 1
+      item = SpecCase.new(word.line, word.col, name, block.body, block.params.first?.try(&.name), pending, @tokens[@i - 1].line)
+      @spec ||= item
+      item
+    end
+
+    # `should matcher(args)` after the subject `e`.
+    private def parse_expectation(e : Expr, word : Token) : Expr
+      matcher = expect_kind(Kind::Ident, "a matcher, as in `x.should eq(3)`,")
+      args = [] of Expr
+      texts = [] of String
+      if tok.op?("(") && !tok.space_before?
+        advance
+        skip_nl
+        until tok.op?(")")
+          start = tok
+          args << parse_expr
+          texts << clause_text(start)
+          skip_nl
+          break unless accept_op(",")
+          skip_nl
+        end
+        expect_op(")")
+      elsif value_follows?
+        error("a matcher's argument goes in parentheses: `#{matcher.text}(…)`")
+      end
+      args.each { |arg| typed_by_comparison(arg) } if matcher.text == "eq"
+      Expectation.new(e.line, e.col, e, word.text == "should_not", matcher.text, args, texts).tap { |found| @spec ||= found }
     end
 
     private def parse_enum : EnumDecl
@@ -936,6 +1004,7 @@ module Sparkle
         error("a type's member or constant is read with `::`: `#{type.name}::#{n.text}`, not `#{type.name}.#{n.text}`", n)
       end
       error("`x.as(T)` can fail, so write `x.as!(T)`; to test the type first, use `case x`, then `when y : T`", n) if n.text == "as" && tok.op?("(") && !tok.space_before?
+      return parse_expectation(e, n) if n.text.in?("should", "should_not") && tok.kind.ident?
       parse_call_rest(e, n)
     end
 

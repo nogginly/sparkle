@@ -268,6 +268,7 @@ module Sparkle
       when Index   then tuple_index(e)
       when StrLit  then interpolation(e)
       when HashLit then hash_literal(e)
+      when Inspect then inspected(e)
       when Assign  then opened(e)
       else              children(e)
       end
@@ -886,9 +887,31 @@ module Sparkle
 
     # A `String` showing `e` as an element: `shown`, a quoted `String`, or
     # its `string`.
+    # The text of a failure's value, once its type is known.
+    private def inspected(e : Inspect) : Expr
+      type = type_of(e.expr).try { |printed| PonyType.parse(printed) } || return e
+      @decided = true
+      @inspecting = true
+      piece(e.expr, unseen(type), true)
+    ensure
+      @inspecting = false
+    end
+
+    @inspecting = false
+
+    # The program's types without a `string` to show them by.
+    private def textless : Set(String)
+      @textless ||= @programs.flat_map(&.items.select(TypeDecl)).reject { |decl| decl.reopens || decl.methods.any?(&.name.==("string")) }.map(&.name).to_set
+    end
+
+    @textless : Set(String)?
+
     private def piece(e : Expr, type : TypeNode, quoted : Bool) : Expr
       if quoted && type.is_a?(NamedType) && type.name == "String"
         return StrLit.new(e.line, e.col, ["\"", e, "\""] of String | Expr)
+      end
+      if @inspecting && type.is_a?(NamedType) && textless.includes?(type.name)
+        return StrLit.new(e.line, e.col, [type.name] of String | Expr)
       end
       shown(e, type, quoted) || Call.new(e.line, e.col, e, "string", [] of Expr, [] of NamedArg, nil, true, e.line, e.col)
     end

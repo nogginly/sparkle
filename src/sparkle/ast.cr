@@ -116,6 +116,12 @@ module Sparkle
   node RangeLit, Expr, from : Expr, to : Expr, exclusive : Bool
   node AsCast, Expr, expr : Expr, type : TypeNode
   node EnumRef, Expr, enum_name : String, member : String
+  # `subject.should matcher(args)`, or `should_not`; `texts` is the source of
+  # each argument. Only in a spec file, where `Specs` rewrites it.
+  node Expectation, Expr, subject : Expr, negate : Bool, matcher : String, args : Array(Expr), texts : Array(String)
+  # `expr` as text, for a failure's message: as printed inside an array, or
+  # the name of its type when that has no `string`.
+  node Inspect, Expr, expr : Expr
   # `old(expr)` and `result`, only inside a `guarantees` clause.
   node Old, Expr, expr : Expr
   node ResultRef, Expr
@@ -149,6 +155,11 @@ module Sparkle
   node EnumMember, Node, name : String, value : Int64
   node EnumDecl, Node, name : String, members : Array(EnumMember)
 
+  # `describe name do … end` and `it name do |done| … end`, in a spec file;
+  # `last` is the line of the `end`.
+  node SpecGroup, Node, name : String, items : Array(Node)
+  node SpecCase, Node, name : String, body : Array(Expr), done : String?, pending : Bool, last : Int32
+
   # The primitive `_SpkContract` and the C functions it calls, which the
   # checks made by `Contracts` need once per package.
   node ContractSupport, Node
@@ -156,6 +167,9 @@ module Sparkle
   class Program
     getter items : Array(Node)
     getter cap_uses : Array(CapUse)
+
+    # Where the program first writes what only a spec file can.
+    property spec : Node? = nil
 
     def initialize(@items, @cap_uses)
     end

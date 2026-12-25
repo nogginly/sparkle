@@ -1,6 +1,7 @@
 require "./parser"
 require "./class_methods"
 require "./contracts"
+require "./specs"
 
 module Sparkle
   # The Sparkle sources of one build, parsed: the program, which is a file
@@ -59,14 +60,26 @@ module Sparkle
     # requires. Raises `Failure` at the first file that does not parse, or
     # at a `require` that finds nothing or closes a cycle of packages.
     def load(file : String) : self
-      file = File.expand_path(file)
-      if (library = @library) && (prelude = PackageSet.package_dir(File.join(library, "prelude"))) && prelude != File.dirname(file)
+      load([File.expand_path(file)])
+    end
+
+    # Loads the spec files `files` as one program, giving their examples to
+    # `specs`, and adds the `Main` that runs them.
+    def load(files : Array(String), @specs : Specs) : self
+      load(files.map { |file| File.expand_path(file) })
+    end
+
+    @specs : Specs? = nil
+
+    private def load(files : Array(String)) : self
+      dir = File.dirname(files[0])
+      if (library = @library) && (prelude = PackageSet.package_dir(File.join(library, "prelude"))) && prelude != dir
         @in_prelude = true
         visit(prelude, PackageSet.spk_files(prelude), [] of String)
         @in_prelude = false
         @prelude = prelude
       end
-      visit(File.dirname(file), [file], [] of String)
+      visit(dir, files, [] of String)
       self
     end
 
@@ -98,6 +111,11 @@ module Sparkle
       @state[dir] = :loading
       loading = Loading.new
       files.each { |file| read(file, loading) }
+      if (specs = @specs) && chain.empty? && !@in_prelude
+        program = Parser.parse(specs.main)
+        Contracts.support(program)
+        loading.files << add("spec", specs.main, program)
+      end
       requires = {} of String => String
       pony = [] of String
       loading.libraries.each do |path, index, item|
@@ -214,9 +232,18 @@ module Sparkle
       shown = PackageSet.shown(file)
       begin
         program = Parser.parse(source)
+        if specs = @specs
+          specs.take(program, shown)
+        elsif at = program.spec
+          raise ParseError.new("this belongs in a spec file: run it with `sparkle spec`", at.line, at.col)
+        end
       rescue e : ParseError
         raise Failure.new(shown, source, e)
       end
+      add(shown, source, program)
+    end
+
+    private def add(shown : String, source : String, program : Program) : Int32
       @files << shown
       @sources << source
       @programs << program

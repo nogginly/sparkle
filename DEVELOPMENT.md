@@ -71,6 +71,7 @@ Command                          | Description
 `bin/sparkle check PATH`         | Type-check a program without generating code; `--wrapping` lists the operations that wrap
 `bin/sparkle run PATH [-- args]` | Compile, unoptimised, and run a program; `--release` optimises, and `--prove` drops the checks proved to hold, with `build` too
 `bin/sparkle caps PATH...`       | Count capability annotations per file
+`bin/sparkle spec [PATH]`        | Run a project's examples, `spec/**/*_spec.spk`; `-e TEXT`, `FILE:LINE`, `--timeout SECONDS`
 `bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`
 `bin/sparkle verify-cert FILE`   | Re-check a certificate that `build --certificate FILE` wrote
 `bin/sparkle sign-cert FILE KEY` | Add a signature to a certificate
@@ -195,7 +196,7 @@ flowchart LR
 `skills/sparkle/` is a skill for coding agents and the user reference at once: `SKILL.md` is a one-screen overview with an index, and `reference/` has a page per feature. `spec/docs_spec.cr` compiles every `crystal` block in it, and in the learning questions under `learn/`:
 
 - A block with `actor Main` is a whole program; one that starts with a declaration gets an empty `Main`; anything else runs as statements in `Main.new`, with `env` in scope.
-- A `text` block right after a `crystal` block is the program's exact output: the program is built and run, which costs a few seconds. Without one, it is only checked with `sparkle check`.
+- A `text` block right after a `crystal` block is the program's exact output: the program is built and run, which costs a few seconds. A block with a `describe` is run with `sparkle spec`, and its report must contain each line of the `text`. Without one, it is only checked with `sparkle check`.
 - A `prove` block anywhere below a `crystal` block, before the next one, lists lines that the program's `--prove` report, or what the build said, must contain.
 - A `console` block below a `crystal` block is a terminal session, run in a new directory `app` holding the program as `main.spk`, with `bin/` first on the `PATH` (so run `make build` first): `$ ` lines are commands, `> ` lines continue them, and every other line must appear in their output. Keep the commands portable between Linux and macOS.
 - So a `crystal` block must compile. Show code that fails in prose, or as a compiler message in a `text` block that does not follow a `crystal` block.

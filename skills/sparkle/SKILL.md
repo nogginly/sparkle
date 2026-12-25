@@ -29,6 +29,7 @@ Hello, world!
 | `sparkle check PATH` | Type-check a program, without generating code |
 | `sparkle check --wrapping PATH` | As `check`, then list each operation that wraps (`&+`, `x.u8`, …) |
 | `sparkle run PATH [-- args]` | Build a program, then run it |
+| `sparkle spec [PATH]` | Run the tests in `spec/`, or in `PATH`; see [specs](reference/specs.md) |
 | `sparkle build PATH [-o DIR]` | Build into `.sparkle/bin/` (or `DIR`) |
 | `-D NAME` | A build flag for ponyc. Overrides the OpenSSL flag Sparkle detects for `net`, as `-D openssl_3.0.x` or `-D libressl` |
 | `--release` (with `build` or `run`) | Optimise the code, and check only `expects` contracts; builds take about twice as long |
@@ -78,6 +79,7 @@ Read the page for the feature at hand.
 | [contracts](reference/contracts.md) | `expects`, `guarantees`, `maintains` on a type, loop or block, checkpoints, `old`, `result`, release builds |
 | [errors](reference/errors.md) | Partial methods (`!`), `raise`, `begin … rescue … ensure`, `unreachable` |
 | [packages](reference/packages.md) | `require` of files, wildcards and libraries; laying out a project |
+| [specs](reference/specs.md) | Tests: `describe`, `it`, `should`, `expect_stop`, testing actors |
 | [networking](reference/networking.md) | Pony's `net`: TCP listeners and connections as actors |
 | [from-crystal](reference/from-crystal.md) | What a Crystal programmer must unlearn |
 | [from-pony](reference/from-pony.md) | Pony constructs and their Sparkle spelling |
