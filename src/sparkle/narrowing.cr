@@ -280,7 +280,7 @@ module Sparkle
     # keep the capability they ask for.
     private def opened(e : Assign) : Expr
       target = e.target
-      e.type.try { |type| fill(e.value, type) }
+      type_literals(e)
       @waiting << target.name if target.is_a?(Ident) && Walk.find(e.value) { |x| x.is_a?(Ident) && @waiting.includes?(x.name) }
       if !e.type && !e.multiple && target.is_a?(Ident) && @declared.add?(target.name) && fresh_value?(e.value)
         if (printed = type_of(e.value)) && (type = PonyType.parse(printed)) && type.is_a?(NamedType) && {"iso", "trn"}.includes?(type.cap)
@@ -993,7 +993,7 @@ module Sparkle
       when FloatLit then NamedType.new(e.line, e.col, e.suffix || "F64", cap: "val")
       when StrLit   then NamedType.new(e.line, e.col, "String", cap: "val")
       when BoolLit  then NamedType.new(e.line, e.col, "Bool", cap: "val")
-      else               type_of(e).try { |printed| PonyType.parse(printed) }
+      else               (nested_literal(e) if collection?(e)) || type_of(e).try { |printed| PonyType.parse(printed) }
       end
     end
 

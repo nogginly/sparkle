@@ -123,5 +123,18 @@ describe "printing collections" do
     it "prints a hash whose values are arrays" do
       prints("h = {\"a\" => [1_i64]}\ng = h\nenv.out <~ print(\"\#{h} \#{g}\")\n", "{\"a\" => [1]} {\"a\" => [1]}\n")
     end
+
+    it "gives literals inside another literal the types they would have alone" do
+      prints(<<-'SPK' + "\n", "[[1], [2]] [[1.0, 2.5], [3.0, -4.0]] {[1], \"a\"} {\"a\" => [[1]]} [{1, \"a\"}, {2, \"b\"}] [{\"a\" => 1}] 1\n")
+        a = [[1], [2]]
+        b = [[1, 2.5], [3, -4]]
+        c = {[1], "a"}
+        d = {"a" => [[1]]}
+        e = [{1, "a"}, {2, "b"}]
+        f = [{"a" => 1}]
+        n : Int32 = a[0]![0]! rescue 0
+        env.out <~ print("#{a} #{b} #{c} #{d} #{e} #{f} #{n}")
+        SPK
+    end
   end
 end
