@@ -844,6 +844,8 @@ main.spk:12:20: wraps: .u8
 
 **Fields that keep their default.** A field that starts as an integer literal, `@limit : USize = 5`, and that nothing assigns, in a constructor, another method, or a setter, has that value in every method.
 
+**Comparisons.** Both sides of a comparison have one type, so where the type of one side is known, the other is within its range: in `while i < words.size`, with `i` a `USize`, `i += 1` cannot overflow, whatever `words` is.
+
 **Bits.** `a & m`, `m` a literal, lies from 0 to `m`; `a >> n`, `n` a literal below the width of `a`, is `a` divided by 2ⁿ and rounded down. Of `|`, `^` and `<<` the prover knows only the type.
 
 **Local objects.** `prove` follows the state of an object made in the method it is walking, so a caller's use of it can be proved:

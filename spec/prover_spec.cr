@@ -1654,6 +1654,27 @@ describe "sparkle prove" do
     lines.last.should start_with "1 proved"
   end
 
+  it "bounds a side of a comparison by the type of the other" do
+    _, lines = prove(<<-SPK)
+      class C
+        def count(s : String) : USize
+          words = s.split(" ")
+          i : USize = 0
+          while i < words.size
+            i += 1
+          end
+          i
+        end
+
+        def last(s : String, i : USize) : USize
+          i <= s.size ? i + 1 : 0
+        end
+      end
+      SPK
+    lines[0].should eq "p.spk:6:7: overflow: proved"
+    lines[1].should contain "p.spk:12:19: overflow: counterexample"
+  end
+
   it "bounds a mask and a shift, and types a local as the value it copies" do
     _, lines = prove("actor S\n  on go(seed : UInt64, a : Int64, out : OutStream)\n    state = seed\n    x = (state % 4294967296).to_i64\n    y = (seed & 0xFF).to_i64 + 1\n    z = (seed >> 33).to_i64\n    w = (a >> 60) * 1000000000000000000\n    v = (seed >> 1).to_u32\n    out <~ print(\"\#{x} \#{y} \#{z} \#{w} \#{v}\")\n  end\nend\n")
     lines.count(&.includes?("counterexample")).should eq 2
