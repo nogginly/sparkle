@@ -78,14 +78,14 @@ module Sparkle::Ponyc
         if id == Tk::VAR.value || id == Tk::LET.value
           name = String.new(LibPonyc.ast_name(LibPonyc.ast_child(child)))
           type = LibPonyc.ast_type(child)
-          report.probes[name] = String.new(LibPonyc.ast_print_type(type, LibPonyc.spk_opt_strtab(@opt))) if name.starts_with?("spk_probe_") && !type.null?
+          report.probes[name] = printed(type) if name.starts_with?("spk_probe_") && !type.null?
         end
         unless expressions.empty?
           file = LibPonyc.spk_ast_file(child)
           at = {file.null? ? "" : String.new(file), LibPonyc.ast_line(child).to_i32, LibPonyc.ast_pos(child).to_i32}
           if expressions.includes?(at) && !report.expressions.has_key?(at)
             type = LibPonyc.ast_type(child)
-            report.expressions[at] = String.new(LibPonyc.ast_print_type(type, LibPonyc.spk_opt_strtab(@opt))) unless type.null?
+            report.expressions[at] = printed(type) unless type.null?
           end
         end
         if id == Tk::CALL.value
@@ -97,11 +97,28 @@ module Sparkle::Ponyc
           if receivers.includes?(at) && !types.has_key?(at)
             receiver = callee.null? ? callee : LibPonyc.ast_child(callee)
             type = receiver.null? ? receiver : LibPonyc.ast_type(receiver)
-            types[at] = String.new(LibPonyc.ast_print_type(type, LibPonyc.spk_opt_strtab(@opt))) unless type.null?
+            types[at] = printed(type) unless type.null?
           end
         end
         inspect_calls(child, receivers, expressions, report)
         child = LibPonyc.ast_sibling(child)
+      end
+    end
+
+    # `type` as ponyc prints it, an alias by what it stands for:
+    # `HashMap[…]` for a `Map[…]`.
+    private def printed(type : LibPonyc::Ast) : String
+      case LibPonyc.ast_id(type)
+      when Tk::ARROW.value
+        left = LibPonyc.ast_child(type)
+        "#{printed(left)}->#{printed(LibPonyc.ast_sibling(left))}"
+      when Tk::TYPEALIASREF.value
+        unfolded = LibPonyc.typealias_unfold(type)
+        return String.new(LibPonyc.ast_print_type(type, LibPonyc.spk_opt_strtab(@opt))) if unfolded.null?
+        text = printed(unfolded)
+        LibPonyc.ast_free_unattached(unfolded)
+        text
+      else String.new(LibPonyc.ast_print_type(type, LibPonyc.spk_opt_strtab(@opt)))
       end
     end
 
@@ -114,7 +131,7 @@ module Sparkle::Ponyc
       name = LibPonyc.ast_sibling(literal)
       type = LibPonyc.ast_type(literal)
       return if type.null? || String.new(LibPonyc.ast_name(name)) != "neg"
-      String.new(LibPonyc.ast_print_type(type, LibPonyc.spk_opt_strtab(@opt)))[/\AU(?:\d+|Size|Long)\b/]?
+      printed(type)[/\AU(?:\d+|Size|Long)\b/]?
     end
 
     private def round(limit : LibC::Int, inspect : (LibPonyc::Ast -> Nil)? = nil, & : Packages -> Nil) : Bool

@@ -333,5 +333,9 @@ describe Narrowing do
       code.should eq(0), text
       text.should eq "stopped early\n0\nkept 3\n3\n"
     end
+
+    it "narrows an optional whose type is written as an alias" do
+      run_main("n : Name = \"a\"\nif n\n  env.out <~ print(n + \"b\")\nend\n", "alias Name = String?\n").should eq({0, "ab\n"})
+    end
   end
 end
