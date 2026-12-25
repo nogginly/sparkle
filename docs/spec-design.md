@@ -23,16 +23,32 @@ end
 ```
 
 ```text
-$ sparkle spec stack
+$ sparkle spec
 ..F
 
   1) Stack doubles, by message
-     stack_spec.spk:22:7: expected 9, got 8
+     spec/stack_spec.spk:22:7: expected 9, got 8
 
 3 examples, 1 failure
 ```
 
 The words are Crystal's: `describe`, `it`, `should`, `should_not`, `eq`, `be_nil`, `be_true`, `expect_raises`. The argument of `eq` is in parentheses, as any call's is in Sparkle.
+
+## Where specs live
+
+In `spec/`, apart from the code, as in Crystal:
+
+```text
+stack/
+  src/
+    main.spk
+    stack.spk
+  spec/
+    spec_helper.spk    require "../src"
+    stack_spec.spk
+```
+
+`sparkle spec` in the project's directory runs every `spec/**/*_spec.spk`, and `sparkle spec spec/stack_spec.spk` one file. `require "../src"` works from another directory today, also when `src` has an `actor Main` of its own.
 
 ## The central choice: one process per test
 
@@ -40,7 +56,7 @@ A broken contract, an overflow and `unreachable` stop a Sparkle program, and not
 
 ```mermaid
 flowchart TD
-    A["Package and its _spec.spk files"] --> B["Compile once:<br/>one program, each test numbered"]
+    A["The spec files and<br/>what they require"] --> B["Compile once:<br/>one program, each test numbered"]
     B --> C["Run it once per test,<br/>several at a time"]
     C --> D{{"How did the process end?"}}
     D -- "exit 0" --> P["Pass"]
@@ -72,7 +88,7 @@ Pony's own `pony_test` runs its tests in one process. It would not survive a bro
 - **`expect_stop("text") { … }`** passes when the block stops the program with a message that contains the text, and fails when the block ends. It is Sparkle's own word: Crystal can rescue these failures and Sparkle cannot. It also covers a contract broken in another actor that the block sets off.
 - **`expect_raises { … }`** passes when the block fails in the way `rescue` can catch. It takes no type, as `raise` carries no value.
 - **`env` can be used in a test,** as in `Main`. What a test prints is shown only when it fails.
-- **`actor Main` of the package is left out** of the spec program, which has its own.
+- **The `actor Main` of the code under test is not run.** The spec program has its own.
 - **Exit status** is 1 when any test fails, so a script or an agent can rely on it.
 
 ## What must come first
@@ -92,12 +108,12 @@ So `==` on `Array`, and then on tuples and `Hash`, is part of this work, and use
 1. `==` and `!=` on `Array`, tuples and `Hash`, by value, as in Crystal.
 2. `describe`, `it`, `should eq`, the runner and its report.
 3. `expect_stop`, `expect_raises`, `|done|` and the time limit.
-4. `should_not`, `be_nil`, `be_true`, `be_close`, a filter by name (`-e`) and by line (`stack_spec.spk:12`).
+4. `should_not`, `be_nil`, `be_true`, `be_close`, a filter by name (`-e`) and by line (`spec/stack_spec.spk:12`).
 5. The skill's page, and an exercise that asks a model to test its own program.
 
 Left out until needed: `before_each`, shared locals in a `describe`, tags, and mocks.
 
 ## Open questions
 
-1. **Where spec files live.** Proposed: beside the code, as `stack_spec.spk`, compiled with the package, so that no `require` is needed and private names can be tested; `build` and `run` skip files that end in `_spec.spk`. The alternative is Crystal's `spec/` directory, a package of its own that requires the one it tests.
+1. **How a spec file names its helper and the code.** Today `require` takes a directory, never a file, so `require "./spec_helper"` is an error. Whether `require` should name files, as Crystal's does, is to be decided first: it changes how every program of several files is written.
 2. **Should `sparkle prove` read specs?** Proposed: no. A test shows one case and a proof all of them, so a clause proved by leaning on a test would mislead.
