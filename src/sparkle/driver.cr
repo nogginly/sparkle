@@ -93,8 +93,8 @@ module Sparkle
     end
 
     # Everything `build` and `tree_text` need once the sources parse.
-    # `files`, `sources` and `programs` hold every package's files; `units`
-    # groups them into packages, the root last.
+    # `files`, `sources` and `programs` hold the program's files and its
+    # library packages'; `units` groups them, the program last.
     private record Project, files : Array(String), package : String, sources : Array(String), programs : Array(Program), units : Array(PackageSet::Unit), home : String, primed : Hash(String, Set(String)), predicates : Rules::Predicates
 
     # Parses the Sparkle files at `path`, and the packages they require, and
@@ -104,9 +104,9 @@ module Sparkle
         err.puts "sparkle: #{path}: no such file or directory"
         return
       end
-      root, package = sources_for(path)
-      if root.empty?
-        err.puts "sparkle: no .spk files in #{path}"
+      file = entry(path)
+      unless File.exists?(file)
+        err.puts "sparkle: no main.spk in #{path}: name the file the program starts in, as `#{File.join(path, "app.spk")}`"
         return
       end
       home = find_pony_home
@@ -116,11 +116,12 @@ module Sparkle
       end
       set = PackageSet.new(find_library, contracts, home, lower_contracts, drops)
       begin
-        set.load(File.directory?(path) ? path : File.dirname(path), root)
+        set.load(file)
       rescue e : PackageSet::Failure
         err.print format_error(e.file, e.source, e.error)
         return
       end
+      package = File.basename(File.dirname(File.expand_path(file)))
       files, sources, programs = set.files, set.sources, set.programs
       uses = programs.flat_map(&.items.select(RequireDecl).map(&.path))
       if OpenSSL.needed?(uses, Ponyc.defines)
@@ -148,11 +149,10 @@ module Sparkle
                  keys[unit.dir] = key
                  added
                end
-        requires = unit.requires.transform_values { |dir| keys[dir] }
-        implicit = unit.implicit.map { |dir| keys[dir] }
+        uses = (unit.implicit + unit.requires.values).map { |dir| keys[dir] } + unit.pony
         unit.files.each do |i|
           yield i
-          lowerer = Lowerer.new(tree, calls[files[i]]? || Set({Int32, Int32}).new, primed, predicates).packages(requires, implicit)
+          lowerer = Lowerer.new(tree, calls[files[i]]? || Set({Int32, Int32}).new, primed, predicates).packages(uses)
           stub.try { |inliner| lowerer.stub(inliner.names, inliner.plain, inliner.probes) }
           lowerer.narrowing(narrowing).drops(drops)
           lowerer.lower(programs[i], files[i], sources[i])
@@ -307,7 +307,7 @@ module Sparkle
     def self.tree_calls(files : Array(String), sources : Array(String), programs : Array(Program), home : String, primed : Hash(String, Set(String)) = Rules.primed_params(programs), predicates : Rules::Predicates = Rules.enum_predicates(programs), & : Int32 -> Nil) : Hash(String, Set({Int32, Int32}))
       session = Ponyc::Session.new(home)
       begin
-        unit = PackageSet::Unit.new(".", "main", (0...files.size).to_a, {} of String => String, [] of String)
+        unit = PackageSet::Unit.new(".", "main", (0...files.size).to_a, {} of String => String, [] of String, programs.flat_map(&.items.select(RequireDecl).map(&.path)).uniq!)
         tree_calls(session, [unit], files, sources, programs, primed, predicates) { |i| yield i }.calls
       ensure
         session.close
@@ -458,14 +458,10 @@ module Sparkle
       found.each { |call| yield call.line, call.col }
     end
 
-    # The Sparkle files and package name for a build path.
-    def self.sources_for(path : String) : {Array(String), String}
-      if File.directory?(path)
-        files = Dir.glob(File.join(path, "*.spk")).sort
-        {files, File.basename(File.expand_path(path))}
-      else
-        {[path], File.basename(File.dirname(File.expand_path(path)))}
-      end
+    # The file a program at `path` starts in: `path`, or the `main.spk` of
+    # the directory `path`.
+    def self.entry(path : String) : String
+      File.directory?(path) ? File.join(path, "main.spk") : path
     end
 
     # Compiles the `.spk` file or package at `path` with the linked-in Pony
@@ -553,12 +549,17 @@ module Sparkle
       library = find_library
       derive = -> do
         err = IO::Memory.new
-        proof = proof(package, err) || return err.to_s.lines.first?.try(&.sub(/^sparkle: /, "")) || "the sources do not compile"
+        proof = proof(path, err) || return err.to_s.lines.first?.try(&.sub(/^sparkle: /, "")) || "the sources do not compile"
         Certificate.derived(Drops.find(proof.results, proof.origins), proof.all, package, library)
     rescue e : Smt::Failure
       e.message || "z3 failed"
       end
-      Certificate.verify(file, package, library, binary, solver, output, signers, derive)
+      files = -> do
+        PackageSet.new(library).load(entry(path)).files
+    rescue e : PackageSet::Failure | File::Error
+      e.message || "the sources cannot be read"
+      end
+      Certificate.verify(file, package, library, binary, solver, output, signers, derive, files)
     end
   end
 end

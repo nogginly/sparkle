@@ -5,7 +5,7 @@ description: Write, read, build and debug Sparkle (.spk) programs. Sparkle is Cr
 
 # Sparkle
 
-Sparkle reads like Crystal and behaves like Pony: Pony's types, reference capabilities, actors and standard library, with Crystal's `def … end`, blocks and string interpolation. A program is a directory of `.spk` files (one package) with an `actor Main`.
+Sparkle reads like Crystal and behaves like Pony: Pony's types, reference capabilities, actors and standard library, with Crystal's `def … end`, blocks and string interpolation. A program is a `.spk` file with an `actor Main`, and the files it requires.
 
 ```crystal
 actor Main
@@ -22,11 +22,13 @@ Hello, world!
 
 ## Commands
 
+`PATH` is the file the program starts in, or a directory whose `main.spk` that is.
+
 | Command | Does |
 |---|---|
-| `sparkle check PATH` | Type-check a file or directory, without generating code |
+| `sparkle check PATH` | Type-check a program, without generating code |
 | `sparkle check --wrapping PATH` | As `check`, then list each operation that wraps (`&+`, `x.u8`, …) |
-| `sparkle run PATH [-- args]` | Build a file or directory, then run it |
+| `sparkle run PATH [-- args]` | Build a program, then run it |
 | `sparkle build PATH [-o DIR]` | Build into `.sparkle/bin/` (or `DIR`) |
 | `-D NAME` | A build flag for ponyc. Overrides the OpenSSL flag Sparkle detects for `net`, as `-D openssl_3.0.x` or `-D libressl` |
 | `--release` (with `build` or `run`) | Optimise the code, and check only `expects` contracts; builds take about twice as long |
@@ -53,8 +55,8 @@ Coming from Crystal or Ruby, read [from-crystal](reference/from-crystal.md) befo
 9. **Actors.** Call a method and wait for its reply; post a message and go on. `on name(args)` declares a message handler, and `actor <~ name(args)` posts the message. Output order between actors is not fixed. See [actors](reference/actors.md).
 10. **Spelling stays Crystal's.** Pony's types are written as Crystal writes types: type arguments in parentheses, `Array(Int32)`, not Pony's `Array[I32]`. Prefer Crystal's number names, `Int32` and `UInt8`; Pony's `I32` and `U8` also work.
 11. **Printing.** `env.out <~ print(s)` posts a `String` to the output actor, which adds the newline: do not end `s` with `\n`.
-12. **Packages.** `require "./geometry"` names a package, a directory of `.spk` files, not a file. Its public names come into scope unqualified. See [packages](reference/packages.md).
-11. **Not supported:** macros other than the built-in `getter`, `setter` and `property` (`record`, `getter!`, `property!`), symbols, calls without parentheses that take arguments (`puts x`). See [limits](reference/limits.md).
+12. **Several files.** As in Crystal, a file joins the program only by `require`: `require "./stack"` for `stack.spk` beside this one, `require "./shapes/*"` for all of a directory. See [files](reference/packages.md).
+13. **Not supported:** macros other than the built-in `getter`, `setter` and `property` (`record`, `getter!`, `property!`), symbols, calls without parentheses that take arguments (`puts x`). See [limits](reference/limits.md).
 
 ## Reference
 
@@ -75,7 +77,7 @@ Read the page for the feature at hand.
 | [enums](reference/enums.md) | `enum`, members, predicates, exhaustive `case` with `in` |
 | [contracts](reference/contracts.md) | `expects`, `guarantees`, `maintains` on a type, loop or block, checkpoints, `old`, `result`, release builds |
 | [errors](reference/errors.md) | Partial methods (`!`), `raise`, `begin … rescue … ensure`, `unreachable` |
-| [packages](reference/packages.md) | `require` of a directory, the library, the prelude, names |
+| [packages](reference/packages.md) | `require` of files, wildcards and libraries; laying out a project |
 | [networking](reference/networking.md) | Pony's `net`: TCP listeners and connections as actors |
 | [from-crystal](reference/from-crystal.md) | What a Crystal programmer must unlearn |
 | [from-pony](reference/from-pony.md) | Pony constructs and their Sparkle spelling |

@@ -1,78 +1,94 @@
-# Packages
+# Files and libraries
 
-A package is a directory of `.spk` files. `sparkle run app` builds the package in `app/` and every package it requires.
+A program is the file you run and every file it reaches by `require`, as in Crystal. A file that nothing requires is not part of it, even in the same directory.
 
 ## `require`
 
 | Write | Means |
 |---|---|
-| `require "./geometry"` | the package in `geometry/`, beside this file |
-| `require "../shared"` | the package in `shared/`, in the parent directory |
-| `require "json"` | the library's package `json` if it has one, else Pony's package `json` |
+| `require "./stack"` | `stack.spk` beside this file, else `stack/stack.spk` |
+| `require "../src/stack"` | the same, from the parent directory |
+| `require "./shapes/*"` | every `.spk` file in `shapes/` |
+| `require "./shapes/**"` | those, and the ones in directories below it |
+| `require "json"` | a library: no `./` |
 
 `use` is an error: write `require`.
 
 ```text
-# app/main.spk
-require "./geometry"
+# src/main.spk
+require "./stack"
 
 actor Main
   def self.new(env : Env)
-    env.out <~ print("#{Point.new(1, 2).x}")
+    s = Stack.new
+    s.push(3)
+    env.out <~ print("#{s.size}")
   end
 end
 ```
 
 ```text
-# app/geometry/point.spk
-class val Point
-  @x : Int32
-  @y : Int32
+# src/stack.spk
+class Stack
+  @items : Array(Int64) = [] of Int64
 
-  def self.new(x : Int32, y : Int32)
-    @x = x
-    @y = y
+  def ref push(x : Int64)
+    @items.push(x)
   end
 
-  def x : Int32
-    @x
+  def size : USize
+    @items.size
   end
 end
 ```
 
+`sparkle run src/main.spk` runs it, and so does `sparkle run src`: a directory means its `main.spk`.
+
+## Laying out a project
+
 ```text
-app/
-  main.spk
-  geometry/
-    point.spk
+stack/
+  src/
+    main.spk        requires "./stack"; holds actor Main and little else
+    stack.spk       requires "./stack/*"
+    stack/
+      node.spk
+      printer.spk
 ```
+
+Keep `actor Main` in a file of its own. Another program can then `require "../src/stack"` without meeting a second `Main`, which is an error; `require "../src/*"` would bring it in.
 
 ## Names
 
-Every public name of a required package comes into scope. There are no qualified names, so keep type names distinct across packages.
+- All your files share one set of names, so two of them cannot both declare `Point`. There are no qualified names.
+- Any of your files can call a method whose name starts with `_`. In a library it is private to the library.
+- Files may require each other; each is read once. A library that one file requires is in scope in all of them, but require it where you use it.
+- Several files may add methods to a Pony type such as `String`. Your own class is declared in one place.
+- Names starting with `spk_` are reserved for names Sparkle generates, and are an error in your code.
 
-A name starting with `_` is private to its package; a field is private to its type.
+## Libraries
 
-Names starting with `spk_` are reserved for names Sparkle generates, and are an error in your code.
-
-## The library
-
-The library is the directory named by `$SPARKLE_LIB`, else `share/sparkle/stdlib` beside an installed `bin/sparkle`, else a `stdlib/` directory found upward from the executable or the working directory.
-
-If the library has a `prelude/` package, every package sees its names without a `require`.
+`require "json"` is the Sparkle library's package `json` if it has one, else Pony's. The library is the directory named by `$SPARKLE_LIB`, else `share/sparkle/stdlib` beside an installed `bin/sparkle`, else a `stdlib/` directory found upward from the executable or the working directory. In it, a package is a directory, with every `.spk` file in it. Its `prelude/` package is in scope everywhere without a `require`.
 
 ## Errors
 
-A path with no `.spk` files:
+A type whose file was not required:
 
 ```text
-app/main.spk:1:1: no Sparkle package at "./geometry": a directory of .spk files
+src/main.spk:3:9: can't find declaration of 'Stack'
+    s = Stack.new
+        ^
+    `Stack` is in a file this program does not require: add `require "./stack"`
 ```
 
-Packages that require each other, reported at the `require` that closes the loop: here `geometry` requires `../shared`, and `shared/label.spk` requires `../geometry`:
+A path that names a directory:
 
 ```text
-app/shared/label.spk:1:1: packages require each other: app -> geometry -> shared -> geometry
+src/main.spk:1:1: can't find file "./shapes": it is a directory with no `shapes.spk`. For every file in it, write `require "./shapes/*"`
 ```
 
-An error inside a required package is reported at that package's own file.
+A missing `./`:
+
+```text
+src/main.spk:1:1: no library is named "stack": for your own file, write `require "./stack"`
+```

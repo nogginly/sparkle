@@ -146,19 +146,24 @@ A `class` or `struct` with no `def self.new` and every field initialised gets an
 
 Instance variables map to **private** Pony fields (`@n` → `_n`). This gives Crystal's rule that fields are private, and lets a field and a method share a name (`@count` and `def count`), which Pony otherwise forbids. A field whose Pony name is a method's, as `@listener` beside the `_listener` that Pony's `TCPListenerActor` requires, is primed: `_listener'`.
 
-### Packages
+### Files and libraries
 
-A package is a directory of `.spk` files. `require` names one, at the top of a file:
+A program is the file it is built from and every file that one reaches by `require`, as in Crystal. No file joins it for being in the same directory.
 
 | Sparkle | Meaning |
 |---|---|
-| `require "./geometry"`, `require "../shared"` | the Sparkle package in that directory, relative to the file's own |
-| `require "json"` | the Sparkle library's package `json` if it has one, else Pony's package `json` |
+| `require "./stack"`, `require "../src/stack"` | the file `stack.spk`, relative to the file's own directory, else `stack/stack.spk` |
+| `require "./shapes/*"` | every `.spk` file in `shapes/`, sorted |
+| `require "./shapes/**"` | the same, and those in directories below it |
+| `require "json"` | the Sparkle library's package `json` if it has one, else Pony's; an error if neither has one |
 | `use "collections"` | an error: "`use` is written `require` in Sparkle" |
 
-- **Building.** `sparkle build app` parses `app`, then each Sparkle package it requires, and theirs, depth first. Each becomes an in-memory Pony package registered under a key, `spk_<directory name>` (numbered if two directories share a name), and the lowered `use` names that key. The packages are type-checked together, in one compiler session, and compiled into one binary.
-- **Scope.** Every public name of a required package comes into scope; there are no qualified names yet. A name starting with `_` is private to its package, and a field to its type, as in Pony.
-- **Errors.** A relative path with no `.spk` files is an error at the `require`, and so is a cycle, which is named. Errors inside a required package are reported at its own files.
+- **One namespace.** A program's own files share their names, `_` methods included, wherever they are. A file is read once however often it is required, so files may require each other, and a wildcard may match its own file. They are lowered into one Pony package.
+- **A library is required for the whole program.** `require "random"` in one file brings `Rand` into every file, as in Crystal; Pony's `use` is per file, so each file is lowered with the `use`s of all.
+- **A directory given to the CLI** means its `main.spk`: `sparkle run app` is `sparkle run app/main.spk`. With no such file it is an error.
+- **Library packages.** A package of the library is a directory, with every `.spk` file directly in it. Each becomes an in-memory Pony package of its own, registered under a key, `spk_<directory name>` (numbered if two share a name), and the lowered `use` names that key. Its public names come into scope unqualified; a name starting with `_` is private to it. Packages are type-checked with the program, in one compiler session, and compiled into one binary. Library packages that require each other are an error, which names the cycle.
+- **Reopening a Pony type** in several files is allowed, as each adds inline-only methods. Class methods go to a primitive per file, `SpkSelfString`, then `Spk2SelfString`; defining one twice in the program is an error.
+- **Errors** are at the `require`, when a path matches no file: "can't find file "./stack"", with the wildcard to write when it names a directory. Errors inside a required file are reported at that file. A type that is not found, and that a file nearby declares, gets a note with the `require` that is missing; nearby is the directory of any of the program's files, and the directories in it.
 - **The library** is the directory named by `$SPARKLE_LIB`, else `share/sparkle/stdlib` beside an installed `bin/sparkle`, else `stdlib/` found upward from the executable or the working directory. Its package `prelude`, if present, is required by every package outside the prelude's own requirements, without a `require`.
 - **Reserved names.** An identifier starting with `spk_`, a local, method, field or parameter, is an error: Sparkle generates such names (`spk_view`, `spk_r1`, `spk_yf_items`).
 
@@ -817,7 +822,7 @@ new create(count: USize) =>
 ```
 sparkle translate PATH              # print the lowered tree, in ponyc's AST notation
 sparkle check PATH [--wrapping]     # type-check only, no code generation; list wrapping operations
-sparkle build PATH [-o DIR] [--release [--contracts=all]] [--prove]  # PATH is a .spk file or a directory (one Pony package)
+sparkle build PATH [-o DIR] [--release [--contracts=all]] [--prove]  # PATH is a .spk file, or a directory holding main.spk
 sparkle run PATH [--release [--contracts=all]] [--prove] [-- args]   # build, then run the binary
 sparkle build PATH --certificate FILE [--sign KEY]                 # as --prove, and record what it relied on
 sparkle verify-cert FILE [PATH] [--binary FILE] [--solver CMD] [--signers FILE]  # re-check a certificate
@@ -925,7 +930,7 @@ binary: not checked (give --binary PATH)
 ```
 
 1. **statement**: the envelope's `payloadType`, and the statement's `_type` and `predicateType`, are the ones above. Anything else, or JSON that does not parse, fails as `statement: unreadable`.
-2. **sources**: each source matches its hash, and every `.spk` in `PATH` is listed. A changed comment fails.
+2. **sources**: each source matches its hash, and every file that the program at `PATH` requires is listed, so a file that a wildcard newly matches fails. A changed comment fails.
 3. **queries**: the solver answers `unsat` to each, run as `CMD FILE` (default `z3`) on the query written to a temporary file, reading its first line. A failure names the check and the query's place in it, `OpAssign + main.spk:7:7, query 1`.
 4. **derived**: this `sparkle` proves the sources again, with z3, and finds each listed check droppable with the same queries. This ties the queries to the sources: a query that is unsat but not the sources' own, such as `(assert false)`, fails here. It runs only when the statement names this `sparkle`'s commit, as the queries' text depends on the prover; otherwise it says `not checked` and does not fail.
 5. **proof**: `these sources carry the certificate's proof` when steps 1 to 4 pass; `the queries are unsat and the sources match; not derived` when step 4 did not run; else `not shown`.

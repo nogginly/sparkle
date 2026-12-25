@@ -57,8 +57,7 @@ module Sparkle
     end
 
     @file = ""
-    @requires = {} of String => String
-    @implicit = [] of String
+    @uses = [] of String
     @stub_names = Set(String).new
     @plain = Set({String, Int32, Int32}).new
     @probes = {} of {String, Int32, Int32} => Expr
@@ -88,12 +87,9 @@ module Sparkle
       self
     end
 
-    # Lowers `require` paths that name Sparkle packages to those packages'
-    # keys (`requires` maps a path, as written, to its key), and adds a `use`
-    # of each key in `implicit`.
-    def packages(requires : Hash(String, String), implicit : Array(String)) : self
-      @requires = requires
-      @implicit = implicit
+    # The packages every file has a `use` of, by path or key.
+    def packages(uses : Array(String)) : self
+      @uses = uses
       self
     end
 
@@ -116,7 +112,7 @@ module Sparkle
         else                      unsupported(item, "this declaration")
         end
       end
-      uses = @implicit + program.items.select(RequireDecl).map { |item| @requires[item.path]? || item.path }
+      uses = @uses.dup
       uses << "collections" if @collections && !uses.includes?("collections")
       uses.reverse_each { |path| @tree.use(path) }
     end

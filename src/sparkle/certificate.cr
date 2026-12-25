@@ -255,14 +255,15 @@ module Sparkle
     end
 
     # Checks the certificate in `file` against the sources in `package`,
-    # reading library sources from `library`; runs each query on `solver`;
+    # reading library sources from `library`, and that it lists all of
+    # `files`, the program's files or why they cannot be read; runs each query on `solver`;
     # when the certificate is from this `sparkle`, calls `derive` for the
     # hashes of the queries its prover finds in the sources (see
     # `derived`), or the reason it could not. With `signers`, an SSH
     # allowed-signers file, checks the signatures; with `binary`, hashes
     # it. Prints a line per step to `output`. Returns 1 when any step
     # fails.
-    def self.verify(file : String, package : String, library : String?, binary : String?, solver : String, output : IO, signers : String? = nil, derive : Proc(Hash(String, Array(String)) | String)? = nil) : Int32
+    def self.verify(file : String, package : String, library : String?, binary : String?, solver : String, output : IO, signers : String? = nil, derive : Proc(Hash(String, Array(String)) | String)? = nil, files : Proc(Array(String) | String)? = nil) : Int32
       e = read(file)
       statement = JSON.parse(e.payload)
       raise Unreadable.new("not an in-toto statement") unless statement["_type"]?.try(&.as_s?) == STATEMENT_TYPE
@@ -270,7 +271,7 @@ module Sparkle
       predicate = statement["predicate"]
       output.puts "statement: ok, digest #{sha256(e.payload)}"
       proof = [
-        step(output, "sources") { source_problems(predicate, package, library) },
+        step(output, "sources") { source_problems(predicate, package, library, files) },
         step(output, "queries") { query_problems(predicate, solver) },
       ].all?
       from = predicate["tools"]["sparkle"].as_s
@@ -317,7 +318,7 @@ module Sparkle
       end
     end
 
-    private def self.source_problems(predicate : JSON::Any, package : String, library : String?) : {Array(String), String}
+    private def self.source_problems(predicate : JSON::Any, package : String, library : String?, files : Proc(Array(String) | String)?) : {Array(String), String}
       problems = [] of String
       sources = predicate["sources"].as_a
       sources.each do |entry|
@@ -334,9 +335,13 @@ module Sparkle
         end
       end
       listed = sources.map(&.["path"].as_s).to_set
-      Dir.glob(File.join(package, "*.spk")).each do |file|
-        name = File.basename(file)
-        problems << "#{name} is not in the certificate" unless listed.includes?(name)
+      case found = files.try(&.call)
+      when String then problems << found if problems.empty?
+      when Array
+        found.each do |file|
+          name = record(file, package, library)
+          problems << "#{name} is not in the certificate" unless listed.includes?(name)
+        end
       end
       {problems, "#{sources.size} files"}
     end

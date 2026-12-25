@@ -24,47 +24,63 @@ private def with_tree(files : Hash(String, String), &)
 end
 
 private def load_app(dir : String, library : String? = nil) : PackageSet
-  app = File.join(dir, "app")
-  PackageSet.new(library).load(app, PackageSet.spk_files(app))
+  PackageSet.new(library).load(File.join(dir, "app", "main.spk"))
+end
+
+# The names of the program's files, in the order they are read.
+private def program_files(set : PackageSet) : Array(String)
+  set.units.last.files.map { |index| File.basename(set.files[index]) }
 end
 
 describe PackageSet do
-  it "loads packages before the packages that require them" do
+  it "reads a file, and each file it requires, once, into one unit" do
     with_tree({
-      "app/main.spk"      => "require \"./a\"\nrequire \"../shared\"\n#{MAIN_SPK}",
-      "app/a/a.spk"       => "require \"../../shared\"\nclass A\nend\n",
-      "shared/shared.spk" => "class S\nend\n",
+      "app/main.spk"         => "require \"./a\"\nrequire \"../shared/s\"\n#{MAIN_SPK}",
+      "app/a.spk"            => "require \"../shared/s\"\nclass A\nend\n",
+      "app/stray.spk"        => "class\n",
+      "shared/s.spk"         => "require \"../app/a\"\nclass S\nend\n",
+      "shared/not_asked.spk" => "class\n",
     }) do |dir|
       set = load_app(dir)
-      set.units.map(&.name).should eq ["shared", "a", "app"]
-      set.units.map(&.dir).should eq [File.join(dir, "shared"), File.join(dir, "app/a"), File.join(dir, "app")]
-      set.units[0].requires.should be_empty
-      set.units[1].requires.should eq({"../../shared" => File.join(dir, "shared")})
-      set.units[2].requires.should eq({"./a" => File.join(dir, "app/a"), "../shared" => File.join(dir, "shared")})
-      set.units.each(&.implicit.should(be_empty))
-      set.units.map { |unit| unit.files.map { |index| File.basename(set.files[index]) } }.should eq [["shared.spk"], ["a.spk"], ["main.spk"]]
+      set.units.map(&.name).should eq ["app"]
+      program_files(set).should eq ["s.spk", "a.spk", "main.spk"]
     end
   end
 
-  it "numbers a second directory with the same name" do
-    with_tree({
-      "app/main.spk"   => "require \"./util\"\nrequire \"../util\"\n#{MAIN_SPK}",
-      "app/util/u.spk" => "class U1\nend\n",
-      "util/u.spk"     => "class U2\nend\n",
-    }) do |dir|
-      load_app(dir).units.map(&.name).should eq ["util", "util_2", "app"]
+  {
+    "./shapes"        => ["shapes.spk"],
+    "./shapes.spk"    => ["shapes.spk"],
+    "./round/circle"  => ["circle.spk"],
+    "./round"         => ["round.spk"],
+    "./round/*"       => ["circle.spk", "round.spk"],
+    "./round/**"      => ["circle.spk", "egg.spk", "round.spk"],
+    "./*"             => ["shapes.spk"],
+    "../app/round/**" => ["circle.spk", "egg.spk", "round.spk"],
+  }.each do |path, files|
+    it "finds #{files.join(", ")} for #{path}" do
+      with_tree({
+        "app/main.spk"           => "require \"#{path}\"\n#{MAIN_SPK}",
+        "app/shapes.spk"         => "class Shapes\nend\n",
+        "app/round/round.spk"    => "class Round\nend\n",
+        "app/round/circle.spk"   => "class Circle\nend\n",
+        "app/round/oval/egg.spk" => "class Egg\nend\n",
+      }) do |dir|
+        program_files(load_app(dir)).should eq files + ["main.spk"]
+      end
     end
   end
 
-  it "finds a package of the library by name" do
+  it "finds a package of the library by name, for every file" do
     with_tree({
-      "app/main.spk"   => "require \"json\"\n#{MAIN_SPK}",
+      "app/main.spk"   => "require \"./a\"\n#{MAIN_SPK}",
+      "app/a.spk"      => "require \"json\"\nrequire \"random\"\nclass A\nend\n",
       "lib/json/j.spk" => "class J\nend\n",
     }) do |dir|
       library = File.join(dir, "lib")
       set = load_app(dir, library)
       set.units.map(&.name).should eq ["json", "app"]
       set.units.last.requires.should eq({"json" => File.join(library, "json")})
+      set.units.last.pony.should eq ["random"]
     end
   end
 
@@ -76,40 +92,55 @@ describe PackageSet do
       set = load_app(dir, File.join(dir, "lib"))
       set.units.map(&.name).should eq ["app"]
       set.units.last.requires.should be_empty
+      set.units.last.pony.should eq ["collections"]
     end
   end
 
   it "requires the prelude from every package outside it" do
     with_tree({
-      "app/main.spk"            => "require \"./a\"\n#{MAIN_SPK}",
-      "app/a/a.spk"             => "class A\nend\n",
+      "app/main.spk"            => "require \"json\"\n#{MAIN_SPK}",
+      "lib/json/j.spk"          => "class J\nend\n",
       "lib/prelude/prelude.spk" => "primitive Greeting\nend\n",
     }) do |dir|
       library = File.join(dir, "lib")
       set = load_app(dir, library)
-      set.units.map(&.name).should eq ["prelude", "a", "app"]
+      set.units.map(&.name).should eq ["prelude", "json", "app"]
       set.units[0].implicit.should be_empty
       set.units[1].implicit.should eq [File.join(library, "prelude")]
       set.units[2].implicit.should eq [File.join(library, "prelude")]
     end
   end
 
-  it "fails at a require of a missing package" do
-    with_tree({"app/main.spk" => "require \"./x\"\n#{MAIN_SPK}"}) do |dir|
-      error = expect_raises(PackageSet::Failure) { load_app(dir) }
-      error.message.should eq "no Sparkle package at \"./x\": a directory of .spk files"
-      error.file.should end_with "main.spk"
-      error.error.line.should eq 1
+  {
+    "./x"      => "can't find file \"./x\"",
+    "./x/*"    => "can't find file \"./x/*\": no .spk files match",
+    "./shapes" => "can't find file \"./shapes\": it is a directory with no `shapes.spk`. For every file in it, write `require \"./shapes/*\"`",
+    "json/*"   => "a library is required by its name, without `*`: a wildcard is for your own files, as in \"./shapes/*\"",
+    "jsn"      => "no library is named \"jsn\"",
+    "own"      => "no library is named \"own\": for your own file, write `require \"./own\"`",
+  }.each do |path, message|
+    it "fails at a require of #{path}" do
+      home = RULE_HOME || pending!("ponyc not found")
+      with_tree({
+        "app/main.spk"          => "require \"#{path}\"\n#{MAIN_SPK}",
+        "app/own.spk"           => "class Own\nend\n",
+        "app/shapes/square.spk" => "class Square\nend\n",
+      }) do |dir|
+        error = expect_raises(PackageSet::Failure) { PackageSet.new(nil, true, home).load(File.join(dir, "app", "main.spk")) }
+        error.message.should eq message
+        error.file.should end_with "main.spk"
+        error.error.line.should eq 1
+      end
     end
   end
 
-  it "fails at the require that closes a cycle" do
+  it "fails at the require that closes a cycle of library packages" do
     with_tree({
-      "app/main.spk" => "require \"./a\"\n#{MAIN_SPK}",
-      "app/a/a.spk"  => "require \"../b\"\nclass A\nend\n",
-      "app/b/b.spk"  => "require \"../a\"\nclass B\nend\n",
+      "app/main.spk" => "require \"a\"\n#{MAIN_SPK}",
+      "lib/a/a.spk"  => "require \"b\"\nclass A\nend\n",
+      "lib/b/b.spk"  => "require \"a\"\nclass B\nend\n",
     }) do |dir|
-      error = expect_raises(PackageSet::Failure) { load_app(dir) }
+      error = expect_raises(PackageSet::Failure) { load_app(dir, File.join(dir, "lib")) }
       error.message.should eq "packages require each other: app -> a -> b -> a"
       error.file.should end_with "b.spk"
       error.error.line.should eq 1
@@ -119,7 +150,7 @@ describe PackageSet do
   it "reports a parse error in a required file at that file" do
     with_tree({
       "app/main.spk" => "require \"./a\"\n#{MAIN_SPK}",
-      "app/a/a.spk"  => "class A\n  def f\n    1 +\n  end\nend\n",
+      "app/a.spk"    => "class A\n  def f\n    1 +\n  end\nend\n",
     }) do |dir|
       error = expect_raises(PackageSet::Failure) { load_app(dir) }
       error.file.should end_with "a.spk"
@@ -132,7 +163,7 @@ describe "PackageSet reopenings" do
   it "marks a class named after a Pony type as reopening it, and checks it holds only methods" do
     home = RULE_HOME || pending!("ponyc not found")
     with_tree({"app/main.spk" => "class Array(A)\n  def twice : USize\n    size * 2\n  end\nend\n\nclass Point\nend\n#{MAIN_SPK}"}) do |dir|
-      set = PackageSet.new(nil, true, home).load(File.join(dir, "app"), PackageSet.spk_files(File.join(dir, "app")))
+      set = PackageSet.new(nil, true, home).load(File.join(dir, "app", "main.spk"))
       decls = set.programs[0].items.select(TypeDecl)
       decls.map { |decl| {decl.name, decl.reopens} }.should eq [{"Array", true}, {"Point", false}, {"Main", false}]
     end
@@ -142,7 +173,7 @@ describe "PackageSet reopenings" do
       "class String\n  def f\n    expects true\n  end\nend\n" => "clauses on an inline-only method are not supported yet",
     }.each do |source, message|
       with_tree({"app/main.spk" => source}) do |dir|
-        error = expect_raises(Exception) { PackageSet.new(nil, true, home).load(File.join(dir, "app"), PackageSet.spk_files(File.join(dir, "app"))) }
+        error = expect_raises(Exception) { PackageSet.new(nil, true, home).load(File.join(dir, "app", "main.spk")) }
         error.message.should eq message
       end
     end
@@ -178,6 +209,56 @@ describe "Driver.find_library" do
   it "finds nothing when there is no library" do
     with_tree({"repo/sub/.keep" => ""}) do |dir|
       Driver.find_library(nil, nil, File.join(dir, "repo/sub")).should be_nil
+    end
+  end
+end
+
+private def build_app(dir : String) : {Int32, String}
+  err = IO::Memory.new
+  code, binary = Driver.build(File.join(dir, "app"), File.join(dir, "bin"), err)
+  return {code, err.to_s} unless code == 0 && binary
+  stdout = IO::Memory.new
+  Process.run(binary, output: stdout, error: stdout)
+  {code, stdout.to_s}
+end
+
+describe "programs of several files" do
+  it "share one namespace, their libraries and their reopenings" do
+    RULE_HOME || pending!("ponyc not found")
+    with_tree({
+      "app/main.spk" => "require \"./*\"\nactor Main\n  def self.new(env : Env)\n    env.out <~ print(\"\#{A.new._hidden} \#{String.one}\#{String.two} \#{Rand.new.int(1)}\")\n  end\nend\n",
+      "app/a.spk"    => "require \"random\"\nrequire \"./b\"\nclass A\n  def _hidden : String\n    B.new.name\n  end\nend\nclass String\n  def self.one : String\n    \"1\"\n  end\nend\n",
+      "app/b.spk"    => "require \"./a\"\nclass B\n  def name : String\n    \"b\"\n  end\n  def a : A\n    A.new\n  end\nend\nclass String\n  def self.two : String\n    \"2\"\n  end\nend\n",
+    }) do |dir|
+      build_app(dir).should eq({0, "b 12 0\n"})
+    end
+  end
+
+  it "may not define a class method twice" do
+    RULE_HOME || pending!("ponyc not found")
+    text = "class String\n  def self.one : String\n    \"1\"\n  end\nend\n"
+    with_tree({"app/main.spk" => "require \"./*\"\n#{MAIN_SPK}", "app/a.spk" => text, "app/b.spk" => text}) do |dir|
+      build_app(dir)[1].should contain "b.spk:2:3: another file defines `String.one`"
+    end
+  end
+
+  it "are told which file they forgot to require" do
+    RULE_HOME || pending!("ponyc not found")
+    with_tree({
+      "app/main.spk"      => "actor Main\n  def self.new(env : Env)\n    a = A.new\n    b = Ball.new\n  end\nend\n",
+      "app/a.spk"         => "class val A\nend\n",
+      "app/toys/ball.spk" => "class Ball\nend\n",
+    }) do |dir|
+      text = build_app(dir)[1]
+      text.should contain "`A` is in a file this program does not require: add `require \"./a\"`"
+      text.should contain "add `require \"./toys/ball\"`"
+    end
+  end
+
+  it "start in main.spk when a directory is given" do
+    RULE_HOME || pending!("ponyc not found")
+    with_tree({"app/start.spk" => MAIN_SPK}) do |dir|
+      build_app(dir)[1].should contain "no main.spk in "
     end
   end
 end

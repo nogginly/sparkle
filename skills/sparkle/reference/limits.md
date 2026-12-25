@@ -11,7 +11,7 @@ What Sparkle does not do, and what to write instead.
 | Symbol literals | Use strings or an `enum` |
 | `puts "x"`: a call with arguments and no parentheses | `env.out <~ print("x")` |
 | FFI | none |
-| Qualified names: `Geometry::Point`, `use g = "geometry"` | Keep type names distinct across packages |
+| Qualified names: `Geometry::Point`, `use g = "geometry"` | Keep type names distinct across your files and the libraries you require |
 | `let` and `embed` fields | `@name : Type` |
 | Generic methods | Make the type generic, or write one method per type |
 | Reopening a type | Declare it once |

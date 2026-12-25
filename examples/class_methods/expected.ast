@@ -1,8 +1,7 @@
 (module:scope
   (file:scope
-    (use x "spk_prelude" x)
-    (use x "spk_text" x)
     (use x "collections" x)
+    (use x "spk_prelude" x)
     (use
       x
       (ffidecl:scope
@@ -48,6 +47,61 @@
         x
         x
       )
+      x
+    )
+    (primitive:scope
+      (id SpkSelfFmt)
+      x
+      x
+      x
+      (members
+        (fun:scope
+          x
+          (id line)
+          x
+          (params (param (id s) (nominal x (id String) x x x) x))
+          (nominal x (id String) x x x)
+          x
+          x
+          (seq
+            (+
+              (+ "[" (call (. (reference (id s)) (id string)) x x x) x)
+              "]"
+              x
+            )
+          )
+          x
+        )
+      )
+      x
+      x
+    )
+    (primitive:scope
+      (id SpkSelfString)
+      x
+      x
+      x
+      (members
+        (fun:scope
+          x
+          (id dashes)
+          x
+          (params (param (id n) (nominal x (id USize) x x x) x))
+          (nominal x (id String) x x x)
+          x
+          x
+          (seq
+            (call
+              (. "-" (id repeat_str))
+              (positionalargs (seq (reference (id n))))
+              x
+              x
+            )
+          )
+          x
+        )
+      )
+      x
       x
     )
     (primitive:scope

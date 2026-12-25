@@ -9,12 +9,18 @@ module Sparkle
   # whose methods are called on the type already, one becomes an ordinary
   # method. `def self.new` is the constructor and stays where it is.
   module ClassMethods
-    # The names of each type's class methods.
-    alias Table = Hash(String, Set(String))
+    # Each type's class methods: the name of the primitive that holds each.
+    alias Table = Hash(String, Hash(String, String))
 
-    # Moves the class methods of `program`'s types, and returns their names.
-    def self.split(program : Program) : Table
-      table = Table.new
+    # `first` with the class methods of `second` that it lacks.
+    def self.merge(first : Table, second : Table) : Table
+      first.merge(second) { |_, mine, other| other.merge(mine) }
+    end
+
+    # Moves the class methods of `program`'s types, and adds them to `table`,
+    # that of the files before it in the package. `holders` counts the
+    # primitives made for each type name in the whole build.
+    def self.split(program : Program, table : Table = Table.new, holders : Hash(String, Int32) = Hash(String, Int32).new(0)) : Table
       items = [] of Node
       program.items.each do |item|
         items << item
@@ -27,8 +33,14 @@ module Sparkle
           next
         end
         item.methods = kept
-        table[item.name] = moved.map(&.name).to_set
-        items << TypeDecl.new(item.line, item.col, "primitive", nil, Rules.class_method_holder(item.name), item.tparams, [] of TypeNode, [] of Field, moved)
+        holders[item.name] += 1
+        holder = Rules.class_method_holder(item.name, holders[item.name])
+        known = (table[item.name] ||= {} of String => String)
+        moved.each do |method|
+          raise ParseError.new("another file defines `#{item.name}.#{method.name}`", method.line, method.col) if known.has_key?(method.name)
+        end
+        moved.each { |method| known[method.name] = holder }
+        items << TypeDecl.new(item.line, item.col, "primitive", nil, holder, item.tparams, [] of TypeNode, [] of Field, moved)
       end
       program.items.replace(items)
       table
@@ -40,7 +52,7 @@ module Sparkle
       return if table.empty?
       program.items.each do |item|
         next unless item.is_a?(TypeDecl)
-        own = item.includes.empty? ? (table[item.name]? || Set(String).new) - item.methods.map(&.name) : Set(String).new
+        own = item.includes.empty? ? (table[item.name]?.try(&.keys.to_set) || Set(String).new) - item.methods.map(&.name) : Set(String).new
         each_root(item) { |e| rewrite(e) { |node| aim(node, table, item.name, own) } }
       end
     end
@@ -51,8 +63,8 @@ module Sparkle
       if recv.nil? && !e.post && own.includes?(e.name)
         raise ParseError.new("`#{e.name}` is a class method: call it on the type, `#{owner}.#{e.name}(…)`", e.name_line, e.name_col)
       end
-      if recv.is_a?(TypeRef) && (type = recv.type).is_a?(NamedType) && table[type.name]?.try(&.includes?(e.name))
-        e.recv = TypeRef.new(recv.line, recv.col, NamedType.new(type.line, type.col, Rules.class_method_holder(type.name), type.args))
+      if recv.is_a?(TypeRef) && (type = recv.type).is_a?(NamedType) && (holder = table[type.name]?.try(&.[e.name]?))
+        e.recv = TypeRef.new(recv.line, recv.col, NamedType.new(type.line, type.col, holder, type.args))
       end
       e
     end
