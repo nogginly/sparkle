@@ -674,6 +674,7 @@ module Sparkle
              elsif t.kind.ident? && ALL_CAPS.includes?(t.text)
                parse_cap_type
              elsif t.kind.const?
+               error("a tuple type is written with braces: `{A, B}`, not `Tuple(A, B)`") if t.text == "Tuple" && peek.op?("(")
                parse_named_type(nil)
              else
                error("expected a type but found #{t}")

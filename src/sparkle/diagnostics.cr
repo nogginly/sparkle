@@ -351,6 +351,7 @@ module Sparkle
       "an actor constructor must handle any potential error"                                                   => "an actor's constructor must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`",
       "a behaviour must handle any potential error"                                                            => "a message handler must handle any possible error: wrap the call in `begin … rescue`, or use a form that gives nil, such as `x[i]?`",
       "can't access non-sendable field of non-sendable object inside of a recover expression"                  => "inside `recover`, this object's `ref` field cannot be read. To build a value to send from it, start with an empty `iso` value outside the block, as in `list = recover iso do [] of Int64 end`, fill it, then send `consume list`",
+      "can't lookup by name on a tuple"                                                                        => "a tuple has only its parts, `t[0]`, `t[1]` and so on; if it may also be `nil`, check it first, as in `if t`",
       "match marked \\exhaustive\\ is not exhaustive"                                                          => "this `case` has `in` branches, so they must cover every case, and they do not",
     }
 

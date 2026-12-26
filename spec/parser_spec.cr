@@ -241,12 +241,13 @@ describe Parser do
 
   it "names Sparkle's form for declarations from other languages" do
     {
-      "var x = 1"         => "a local needs no `var`: its first assignment declares it, as in `x = …`",
-      "let x : Int32 = 1" => "a local needs no `let`: its first assignment declares it, as in `x = …`",
-      "x = State.Idle"    => "a type's member or constant is read with `::`: `State::Idle`, not `State.Idle`",
-      "for e in xs"       => "Sparkle has no `for`: write `xs.each do |e| … end`",
-      "(1, 2)"            => "a tuple is written with braces: `{a, b}`, not `(a, b)`",
-      "x : (A, B) = y"    => "a tuple type is written with braces: `{A, B}`, not `(A, B)`",
+      "var x = 1"           => "a local needs no `var`: its first assignment declares it, as in `x = …`",
+      "let x : Int32 = 1"   => "a local needs no `let`: its first assignment declares it, as in `x = …`",
+      "x = State.Idle"      => "a type's member or constant is read with `::`: `State::Idle`, not `State.Idle`",
+      "for e in xs"         => "Sparkle has no `for`: write `xs.each do |e| … end`",
+      "(1, 2)"              => "a tuple is written with braces: `{a, b}`, not `(a, b)`",
+      "x : (A, B) = y"      => "a tuple type is written with braces: `{A, B}`, not `(A, B)`",
+      "x : Tuple(A, B) = y" => "a tuple type is written with braces: `{A, B}`, not `Tuple(A, B)`",
     }.each do |source, message|
       expect_raises(ParseError, message) { Parser.parse("class A\n  def f\n    #{source}\n  end\nend\n") }
     end

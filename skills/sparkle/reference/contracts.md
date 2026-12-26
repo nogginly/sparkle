@@ -334,6 +334,65 @@ end
 
 A local array stays unshared while only this method can reach it: a new array, or one a primitive's method made from plain values, until it is stored, assigned to another name, or passed to a call that may keep it. Passing it to a primitive's method that returns nothing, an integer, a `Bool` or a `String`, with plain values or arrays of integers as its other arguments, does not share it, and a field passed to such a method stays kept to itself. If the method takes the array as `box` or `val`, what was known of it stays known. A `recover` block's array is unshared from then on.
 
+### A loop that calls your own methods
+
+The prover does not look inside a method that a loop calls. It relies on what the method `guarantees`, and takes any field the method may change to be unknown. So a loop's `maintains` about a field needs a `guarantees` about the same field on each method it calls, and on each method those call:
+
+```crystal
+class Tally
+  @seen : Array(Int64) = [] of Int64
+
+  def ref add(n : Int64)
+    @seen.push(n)
+  end
+end
+
+class Journal
+  @lines : Array(String) = [] of String
+  @tally : Tally = Tally.new
+
+  def ref run(words : Array(String)) : Array(String)
+    @lines = [] of String
+    i : USize = 0
+    while i < words.size
+      maintains @lines.size <= i          # step adds at most one line
+      step(words[i]? || "")
+      i += 1
+    end
+    @lines
+  end
+
+  def ref step(word : String)
+    guarantees @lines.size <= old(@lines.size) + 1
+    if word == "note"
+      @lines << word
+    else
+      @tally.add(1)                       # a Tally cannot reach @lines
+    end
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    lines = Journal.new.run(["note", "x", "note"])
+    env.out <~ print("#{lines.size}")
+  end
+end
+```
+
+```text
+2
+```
+
+```prove
+main.spk:17:17: maintains @lines.size <= i after a pass of the loop at 16:5: proved
+main.spk:25:16: guarantees @lines.size <= old(@lines.size) + 1: proved
+```
+
+Without the `guarantees` on `step`, the clause at line 17 has a counterexample, though it is true: write what is missing, and do not drop the clause.
+
+A call on another object, `@tally.add(1)`, leaves your fields known when nothing that object's fields or the method's parameters can hold leads back to them. The prover reads that from their types. A `Tally` holds an array of `Int64`, so it cannot change `@lines`, an array of `String`; it could change another array of `Int64`. An interface, a function or a type parameter may hold anything, so a call on an object with one makes your fields unknown.
+
 A field that only constructors assign keeps its value through calls, so a bound stated once holds everywhere:
 
 ```crystal

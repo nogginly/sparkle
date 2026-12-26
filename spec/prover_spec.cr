@@ -32,6 +32,13 @@ private def prove(source : String) : {Int32, Array(String)}
   end
 end
 
+# The verdicts of the `guarantees` in `lines`, by the order of the methods
+# that state them, two on one line together.
+private def verdicts(lines : Array(String), names : Array(String)) : Hash(String, Array(String))
+  found = lines.select(&.includes?(": guarantees ")).group_by(&.split(':')[1]).values
+  names.zip(found.map(&.map(&.split("): ").last.split(',').first))).to_h
+end
+
 describe "sparkle prove" do
   it "finds the overflow in a deposit and proves a withdrawal" do
     code, lines = prove(<<-SPK)
@@ -1987,5 +1994,190 @@ describe "sparkle prove" do
       "p.spk:10:16: guarantees result == b: proved",
       "2 proved, 0 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 0 wrapping",
     ]
+  end
+
+  it "keeps what a call on another object cannot reach, by its types" do
+    lines = prove(<<-SPK)[1]
+      class Pile
+        @items : Array(Int64) = [] of Int64
+        def ref keep(xs : Array(Int64))
+          @items = xs
+        end
+        def ref push(v : Int64)
+          @items.push(v)
+        end
+      end
+      class Friend
+        @owner : Owner? = nil
+        def ref take(o : Owner)
+          @owner = o
+        end
+        def ref poke
+          if o = @owner
+            o.add("x")
+          end
+        end
+      end
+      interface ref Adder
+        abstract def ref add(s : String)
+      end
+      class Hidden
+        @to : Adder? = nil
+        def ref take(o : Adder)
+          @to = o
+        end
+        def ref poke
+          if o = @to
+            o.add("y")
+          end
+        end
+      end
+      class Owner
+        @pile : Pile = Pile.new
+        @nums : Array(Int64) = [] of Int64
+        @lines : Array(String) = [] of String
+        @friend : Friend = Friend.new
+        @hidden : Hidden = Hidden.new
+        @n : Int64 = 0
+        def ref wire
+          @pile.keep(@nums)
+          @friend.take(self)
+          @hidden.take(self)
+        end
+        def ref add(s : String)
+          @lines << s
+          @n = 7
+        end
+        def nums : Array(Int64)
+          [1]
+        end
+        def ref same_type
+          guarantees @nums.size == old(@nums.size)
+          @pile.push(1)
+        end
+        def ref other_type
+          guarantees @lines.size == old(@lines.size), @n == old(@n)
+          @pile.push(1)
+        end
+        def ref through_friend
+          guarantees @lines.size == old(@lines.size)
+          @friend.poke
+        end
+        def ref field_through_friend
+          guarantees @n == old(@n)
+          @friend.poke
+        end
+        def ref through_interface
+          guarantees @n == old(@n)
+          @hidden.poke
+        end
+        def ref in_loop
+          guarantees @lines.size == old(@lines.size), @n == old(@n)
+          3.times { |i| @pile.push(1) }
+        end
+        def ref in_loop_same
+          guarantees @nums.size == old(@nums.size)
+          3.times { |i| @pile.push(1) }
+        end
+      end
+      actor Act
+        @pile : Pile = Pile.new
+        @nums : Array(Int64) = [] of Int64
+        def ref wire
+          @pile.keep(@nums)
+        end
+        def ref same
+          guarantees @nums.size == old(@nums.size)
+          @pile.push(1)
+        end
+      end
+      SPK
+    names = %w[same_type other_type through_friend field_through_friend through_interface in_loop in_loop_same same]
+    verdicts(lines, names).should eq({
+      "same_type"            => ["counterexample"],
+      "other_type"           => ["proved", "proved"],
+      "through_friend"       => ["counterexample"],
+      "field_through_friend" => ["counterexample"],
+      "through_interface"    => ["counterexample"],
+      "in_loop"              => ["proved", "proved"],
+      "in_loop_same"         => ["counterexample"],
+      "same"                 => ["counterexample"],
+    })
+  end
+
+  it "forgets the fields when a type's method is given an object that leads back" do
+    lines = prove(<<-SPK)[1]
+      class Friend
+        @owner : Owner? = nil
+        def ref take(o : Owner)
+          @owner = o
+        end
+        def ref poke
+          if o = @owner
+            o.add("x")
+          end
+        end
+      end
+      primitive Util
+        def poke(f : Friend)
+          f.poke
+        end
+      end
+      class Poker
+        def self.new(f : Friend)
+          f.poke
+        end
+        def through(f : Friend)
+          f.poke
+        end
+      end
+      class Owner
+        @lines : Array(String) = [] of String
+        @n : Int64 = 0
+        @friend : Friend = Friend.new
+        def ref wire
+          @friend.take(self)
+        end
+        def ref add(s : String)
+          @lines << s
+          @n = @n + 1
+        end
+        def ref by_primitive
+          guarantees @n == old(@n)
+          Util.poke(@friend)
+        end
+        def ref by_constructor
+          guarantees @n == old(@n)
+          p = Poker.new(@friend)
+        end
+        def ref by_box
+          guarantees @n == old(@n)
+          p = Poker.new(Friend.new)
+          p.through(@friend)
+        end
+      end
+      SPK
+    lines.count(&.includes?("guarantees @n == old(@n): counterexample")).should eq 3
+  end
+
+  it "keeps an array while a hash or a number is used" do
+    lines = prove(<<-SPK)[1]
+      class Book
+        @lines : Array(String) = [] of String
+        @pages : Hash(USize, val Array(Int64)) = {} of USize => val Array(Int64)
+
+        def ref lines : Array(String)
+          @lines
+        end
+
+        def ref note(n : USize, page : val Array(Int64), x : Int64)
+          guarantees @lines.size == old(@lines.size)
+          @pages[n] = page
+          @pages.delete(n + 0)
+          y, over = x.addc(1)
+        end
+      end
+      SPK
+    lines.should contain "p.spk:10:16: guarantees @lines.size == old(@lines.size): proved"
   end
 end

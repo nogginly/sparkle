@@ -34,7 +34,16 @@ class Late
 end
 
 class Other
-  def poke
+  @late : Late? = nil
+
+  def ref hold(late : Late)
+    @late = late
+  end
+
+  def ref poke
+    if late = @late
+      late.start(0)
+    end
   end
 end
 ```
@@ -55,7 +64,7 @@ end
 
 A constructor runs once per object, before anyone else holds the object. After that, if only constructors assign `@side`, nothing can change it, and the prover may keep `expects @side <= 4_294_967_295` across `other.poke`. `Grid`'s check is proved and dropped.
 
-`start` is an ordinary `ref` method. That the program calls it once is a fact about today's callers, not a rule of the type. Anyone holding a `ref` to the `Late` can call it again, and `other.poke` might be such a caller, if `Other` holds the same `Late`. So after the call, `@side` is unknown, and the `expects` no longer covers it.
+`start` is an ordinary `ref` method. That the program calls it once is a fact about today's callers, not a rule of the type. Anyone holding a `ref` to the `Late` can call it again, and `other.poke` might be such a caller: an `Other` can hold a `Late`, perhaps this one. So after the call, `@side` is unknown, and the `expects` no longer covers it. Had `Other` no field that leads to a `Late`, the prover would see that from its types, and keep `@side` in both.
 
 ```prove
 main.spk:11:5: overflow: proved

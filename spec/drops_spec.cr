@@ -238,6 +238,8 @@ describe "sparkle build --prove" do
       end
 
       class Clock
+        @seen : Array(U32) = [] of U32
+
         def ref tick
           None
         end
@@ -580,7 +582,12 @@ describe "sparkle build --prove" do
       end
 
       class Other
-        def poke
+        @held : C? = nil
+
+        def ref poke
+          if c = @held
+            c.reset
+          end
         end
       end
       SPK
@@ -673,6 +680,8 @@ describe "sparkle build --prove" do
       end
 
       class Clock
+        @seen : Array(USize) = [] of USize
+
         def ref tick
           None
         end

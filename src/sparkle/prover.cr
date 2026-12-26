@@ -3,6 +3,7 @@ require "./rules"
 require "./contracts"
 require "./audit"
 require "./smt"
+require "./reach"
 require "./drops"
 
 module Sparkle
@@ -163,6 +164,7 @@ module Sparkle
     @returns : Array(Arm)? = nil
     @silent = false
     @foreign = false
+    @copies = {} of String => Hash(String, String?)
     @walks = 0
     @walking = [] of UInt64
 
@@ -173,6 +175,7 @@ module Sparkle
       @programs.each do |program|
         program.items.each { |item| @named[item.name] = item if item.is_a?(TypeDecl) }
       end
+      @reach = Reach.new(@programs, @named)
       @programs.each_with_index { |program, i| program.items.each { |item| @homes[item.object_id] = @files[i] } }
     end
 
@@ -1477,7 +1480,7 @@ module Sparkle
       decl, m, own = target
       confined = confined?(e, decl, m, terms)
       terms.each { |arg| confined ? forget(arg) : passed(arg, e) } unless confined && reads_only?(m)
-      havoc if !e.post && changes_self?(e) && (!own || mutates?(m))
+      havoc if !e.post && changes_self?(e, @reach.types(decl, m, mutates?(m))) && (!own || mutates?(m))
       partial(e)
       made = m.self_recv && !e.post ? unseen_new(decl) : nil
       result = made ? object_term(made) : returned(e, decl, m)
@@ -2099,16 +2102,81 @@ module Sparkle
     # Whether evaluating `e` may change a field of the object whose method
     # is being proved. An actor's fields change only through its own
     # methods; a class's, through any object that holds it.
-    private def changes_self?(e : Expr) : Bool
+    private def changes_self?(e : Expr, reached : Set(String)? = nil) : Bool
       recv = case e
              when Call  then e.recv
              when Index then e.recv
              else            return true
              end
       return true if recv.nil? || recv.is_a?(SelfRef)
-      return false if recv.is_a?(TypeRef)
+      return false if e.is_a?(Call) && (recv.is_a?(TypeRef) ? hands_values?(e) : on_value?(e))
       @foreign = true
-      @decl.try(&.kind) != "actor" && !alone?
+      reached ||= @reach.collection(field_type(recv)) unless e.is_a?(Call) && e.block
+      apart = @decl.try(&.kind) == "actor" || alone? || (reached && !reached.includes?(@decl.try(&.name)))
+      stray(reached) if apart
+      !apart
+    end
+
+    # The declared type of the field `e` reads, or that `e` stands for in
+    # an inlined copy, whose receiver is the local `yN_self`.
+    private def field_type(e : Expr) : TypeNode?
+      decl = @decl || return
+      name = case e
+             when IVarRef then e.name
+             when Ident   then receivers(decl)[e.name]?
+             end
+      declarations(decl).flat_map(&.fields).find { |field| field.name == name }.try(&.type) if name
+    end
+
+    # The field each local `yN_self` in `decl` stands for.
+    private def receivers(decl : TypeDecl) : Hash(String, String?)
+      @copies[decl.name] ||= begin
+        copies = {} of String => String?
+        declarations(decl).flat_map(&.methods).each do |method|
+          (method.body || next).each do |stmt|
+            Walk.find(stmt) do |e|
+              if e.is_a?(Assign) && (target = e.target).is_a?(Ident) && target.name.matches?(/\Ay\d+_self\z/)
+                field = (value = e.value).is_a?(IVarRef) ? value.name : nil
+                copies[target.name] = copies.fetch(target.name, field) == field ? field : nil
+              end
+              false
+            end
+          end
+        end
+        copies
+      end
+    end
+
+    # Whether a call on a type's name gives its method no object: only plain
+    # values, strings, and arrays, which `passed` follows. An object may
+    # lead back to this one.
+    private def hands_values?(e : Call) : Bool
+      params = callee(e).try(&.[1].params) || [] of Param
+      typed = e.args.map_with_index { |arg, i| {arg, params[i]?} }
+      typed.concat(e.named.map { |arg| {arg.value, params.find { |param| param.name == arg.name }} })
+      typed.all? do |arg, param|
+        plain?(arg) || arg.is_a?(StrLit) || !array_value(arg).nil? || (!param.nil? && @reach.harmless?(param.type))
+      end
+    end
+
+    # Whether `e` reads a tuple's part, or calls a method of a number, a
+    # `Bool` or, given nothing but literals and plain values, a `String`:
+    # none holds a reference to change anything through.
+    private def on_value?(e : Call) : Bool
+      return true if e.name.matches?(/\A_\d+\z/) && @named.each_value.none?(&.methods.any? { |method| method.name == e.name })
+      printed = @receivers[{@path, e.name_line, e.name_col}]? || return false
+      return true if printed.matches?(/\A(?:[IUF]\d+|[IU]Long|[IU]Size|Bool)(?: val)?\z/)
+      printed == "String val" && e.block.nil? && arguments(e).all? { |arg| arg.is_a?(StrLit) || plain?(arg) }
+    end
+
+    # Forgets the arrays another object may hold, once it has run code
+    # that reaches the types `reached`, or any type when nil.
+    private def stray(reached : Set(String)?) : Nil
+      @vars.keys.select(&.starts_with?('#')).each do |id|
+        next if @trusted.includes?(id) || @params.includes?(id)
+        type = Reach.array(@elements[id]?)
+        resize(id) if reached.nil? || type.nil? || reached.includes?(type)
+      end
     end
 
     # Forgets what is known about the fields, keeping their bounds.
@@ -3064,7 +3132,8 @@ module Sparkle
       if recv.is_a?(Ident) && !@vars.has_key?(recv.name)
         @vars.keys.select { |name| name.starts_with?('#') && !@params.includes?(name) }.each { |name| resize(name) }
       end
-      return false if e.post || !changes_self?(e)
+      reached = target.try { |decl, method, _| @reach.types(decl, method, mutates?(method)) }
+      return false if e.post || !changes_self?(e, reached)
       !(target && target[2] && !mutates?(target[1]))
     end
 
