@@ -10,6 +10,7 @@ class Point
   def x : Int32
     @x
   end
+
   def y : Int32
     @y
   end

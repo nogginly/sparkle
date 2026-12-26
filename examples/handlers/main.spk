@@ -24,10 +24,10 @@ class Reader
 
   def ref either(first : Bool) : Int32
     x : Int32 = begin
-      first ? 1 : 2
-    ensure
-      note("either")
-    end
+                  first ? 1 : 2
+                ensure
+                  note("either")
+                end
     x * 10
   end
 
@@ -52,12 +52,12 @@ actor Main
     env.out <~ print("#{all} #{some}")
     env.out <~ print("#{r.either(true)} #{r.either(false)}")
     size = if good > 5
-      1
-    elsif bad > 5
-      2
-    else
-      3
-    end
+             1
+           elsif bad > 5
+             2
+           else
+             3
+           end
     rate = case size
            when 1 then 1.5
            else        2

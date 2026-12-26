@@ -76,6 +76,12 @@ module Sparkle
       raise ParseError.new(msg, t.line, t.col)
     end
 
+    # Notes what `t` is, for the formatter.
+    private def note(t : Token, role : Role) : Token
+      t.role = role
+      t
+    end
+
     private def accept_op(s : String) : Bool
       return false unless tok.op?(s)
       advance
@@ -96,6 +102,7 @@ module Sparkle
 
     private def expect_kw(s : String) : Token
       error("expected '#{s}' but found #{tok}") unless tok.kw?(s)
+      note(tok, :close) if s == "end"
       advance
     end
 
@@ -182,11 +189,14 @@ module Sparkle
              end
       expect_op(")") if parens
       return spec_case(word, name) if word.text.in?("it", "pending")
-      expect_kw("do")
+      note(expect_kw("do"), :open)
       items = [] of Node
       loop do
         skip_separators
-        break if accept_kw("end")
+        if tok.kw?("end")
+          expect_kw("end")
+          break
+        end
         unless SPEC_WORDS.includes?(tok.text) && tok.kind.ident?
           error("a `describe` holds only `it` and `describe`: write what an example needs inside its `it`, and a class or a `require` outside the `describe`")
         end
@@ -233,7 +243,7 @@ module Sparkle
     end
 
     private def parse_enum : EnumDecl
-      kw = advance
+      kw = note(advance, :open)
       name = expect_kind(Kind::Const, "an enum name").text
       members = [] of EnumMember
       next_value = 0_i64
@@ -242,7 +252,7 @@ module Sparkle
         t = tok
         if t.kw?("end")
           error("an enum needs at least one member") if members.empty?
-          advance
+          expect_kw("end")
           break
         end
         error("only members are allowed in an enum body") unless t.kind.const?
@@ -260,7 +270,8 @@ module Sparkle
     end
 
     private def parse_enum_value : Int64
-      negative = accept_op("-")
+      note(tok, :prefix) if negative = tok.op?("-")
+      accept_op("-")
       t = tok
       error("expected an integer literal but found #{t}") unless t.kind.int?
       advance
@@ -279,7 +290,7 @@ module Sparkle
     end
 
     private def parse_type_decl : TypeDecl
-      kw = advance
+      kw = note(advance, :open)
       cap = nil
       if tok.kind.ident? && CAPABILITIES.includes?(tok.text) && peek.kind.const?
         cap = tok.text
@@ -294,7 +305,7 @@ module Sparkle
         skip_separators
         t = tok
         if t.kw?("end")
-          advance
+          expect_kw("end")
           break
         elsif t.kw?("include")
           advance
@@ -450,6 +461,8 @@ module Sparkle
         kind = tok.kw?("on") ? "be" : "abstract"
         error("expected 'def' or 'on' but found #{tok}") unless tok.kw?("def") || tok.kw?("on")
         advance
+      else
+        note(start, :open)
       end
       cap = nil
       if kind != "be" && cap_follows?
@@ -487,18 +500,20 @@ module Sparkle
     private def parse_abstract_clauses : {Array(Clause), Array(Clause)}
       start = @i
       skip_separators
-      return parse_method_clauses if tok.kw?("expects") || tok.kw?("guarantees")
+      return parse_method_clauses(abstract_method: true) if tok.kw?("expects") || tok.kw?("guarantees")
       @i = start
       {[] of Clause, [] of Clause}
     end
 
-    private def parse_method_clauses : {Array(Clause), Array(Clause)}
+    private def parse_method_clauses(abstract_method : Bool = false) : {Array(Clause), Array(Clause)}
       expects = [] of Clause
       guarantees = [] of Clause
       while tok.kw?("expects")
+        note(tok, :under) if abstract_method
         expects.concat(parse_clause)
       end
       while tok.kw?("guarantees")
+        note(tok, :under) if abstract_method
         guarantees.concat(parse_clause)
       end
       error("`expects` must come before `guarantees`") if tok.kw?("expects")
@@ -541,16 +556,15 @@ module Sparkle
       clauses
     end
 
-    # The source of the condition from `start` to the current token.
+    # The source of the condition from `start` to the current token, on one
+    # line and without comments.
     private def clause_text(start : Token) : String
       return "" if @lines.empty?
-      last = @tokens[@i - 1]
-      text = if tok.line == start.line && !tok.kind.eof?
-               @lines[start.line - 1][(start.col - 1)...(tok.col - 1)]
-             else
-               ([@lines[start.line - 1][(start.col - 1)..]] + @lines[start.line...last.line].map(&.strip)).join(" ")
-             end
-      text.sub(/\s+#[^"']*\z/, "").strip
+      first = @tokens.rindex!(@i - 1, &.same?(start))
+      words = @tokens[first...@i].reject(&.kind.newline?)
+      words.chunk_while { |a, b| a.line == b.line }.join(' ') do |line|
+        @lines[line.first.line - 1][(line.first.col - 1)...(line.last.col - 1 + line.last.stop - line.last.start)]
+      end
     end
 
     private def parse_method_name : String
@@ -559,7 +573,7 @@ module Sparkle
       when Kind::Ident
         advance
         if tok.op?("=") && !tok.space_before? && peek.op?("(")
-          advance
+          note(advance, :suffix)
           return t.text + "="
         end
         t.text
@@ -568,7 +582,7 @@ module Sparkle
           advance
           expect_op("]")
           if (tok.op?("!") || tok.op?("=")) && !tok.space_before?
-            return "[]" + advance.text
+            return "[]" + note(advance, :suffix).text
           end
           "[]"
         elsif OPERATOR_METHOD.includes?(t.text)
@@ -586,7 +600,7 @@ module Sparkle
 
     # The parameters, and a last `&name : A, B -> C`, the block's.
     private def parse_params : {Array(Param), BlockParam?}
-      expect_op("(")
+      note(expect_op("("), :params)
       list = [] of Param
       block = nil
       skip_nl
@@ -613,7 +627,7 @@ module Sparkle
 
     # `&block : A, USize -> B`; the types are optional, as `&block` alone.
     private def parse_block_param : BlockParam
-      amp = advance
+      amp = note(advance, :prefix)
       n = expect_kind(Kind::Ident, "a block name after `&`")
       inputs = [] of TypeNode
       output = nil
@@ -661,7 +675,7 @@ module Sparkle
     private def parse_type_arrow : TypeNode
       left = parse_type_atom
       if tok.op?("->")
-        advance
+        note(advance, :viewpoint)
         return ArrowType.new(left.line, left.col, left, parse_type_arrow)
       end
       left
@@ -695,7 +709,7 @@ module Sparkle
                error("expected a type but found #{t}")
              end
       if tok.op?("?") && !tok.space_before?
-        q = advance
+        q = note(advance, :suffix)
         node = UnionType.new(node.line, node.col, [node, NamedType.new(q.line, q.col, "Nil")] of TypeNode)
       end
       node
@@ -707,7 +721,7 @@ module Sparkle
       return CapType.new(t.line, t.col, t.text) if tok.op?("->")
       eph = nil
       if (tok.op?("^") || tok.op?("!")) && !tok.space_before?
-        eph = advance.text
+        eph = note(advance, :suffix).text
       end
       if tok.kind.const?
         n = parse_named_type(t.text)
@@ -738,7 +752,7 @@ module Sparkle
       end
       eph = nil
       if (tok.op?("^") || tok.op?("!")) && !tok.space_before?
-        eph = advance.text
+        eph = note(advance, :suffix).text
       end
       if t.text == "Proc" && !args.empty?
         return ProcType.new(t.line, t.col, args[0...-1], args.last, cap, eph)
@@ -949,10 +963,10 @@ module Sparkle
     private def parse_unary : Expr
       t = tok
       if t.op?("!")
-        advance
+        note(advance, :prefix)
         Unary.new(t.line, t.col, "!", parse_unary)
       elsif t.op?("-")
-        advance
+        note(advance, :prefix)
         n = tok
         if (n.kind.int? || n.kind.float?) && !n.space_before?
           advance
@@ -1042,10 +1056,10 @@ module Sparkle
       bang = false
       nilable = false
       if tok.op?("!") && !tok.space_before?
-        advance
+        note(advance, :suffix)
         bang = true
       elsif tok.op?("?") && !tok.space_before?
-        advance
+        note(advance, :suffix)
         nilable = true
       end
       Index.new(e.line, e.col, e, args, bang, nilable)
@@ -1104,7 +1118,7 @@ module Sparkle
       until tok.op?(")")
         if tok.kind.ident? && peek.op?(":") && !peek.space_before?
           nt = advance
-          advance
+          note(advance, :named)
           skip_nl
           named << NamedArg.new(nt.line, nt.col, nt.text, parse_expr)
         else
@@ -1119,14 +1133,16 @@ module Sparkle
     private def parse_block : Lambda
       t = advance
       brace = t.op?("{")
+      note(t, brace ? Role::Brace : Role::Open)
       params = [] of Param
-      if accept_op("|")
+      if tok.op?("|")
+        note(advance, :bar_open)
         until tok.op?("|")
           n = expect_kind(Kind::Ident, "a block parameter name")
           params << Param.new(n.line, n.col, n.text, nil, nil)
           break unless accept_op(",")
         end
-        expect_op("|")
+        note(expect_op("|"), :bar_close)
       end
       clauses, body = loop_body
       if brace
@@ -1423,10 +1439,10 @@ module Sparkle
         advance
         BoolLit.new(t.line, t.col, t.text == "true")
       when "if", "unless"
-        advance
+        note(advance, :open)
         parse_if(t, t.text == "unless")
       when "while", "until"
-        advance
+        note(advance, :open)
         cond = parse_expr
         clauses, body = loop_body
         expect_kw("end")
@@ -1463,7 +1479,7 @@ module Sparkle
         cap_use("recover", cap, tok)
         advance
       end
-      expect_kw("do")
+      note(expect_kw("do"), :open)
       body = parse_stmts
       expect_kw("end")
       Recover.new(t.line, t.col, cap, body)
@@ -1503,16 +1519,26 @@ module Sparkle
       !(tok.kind.newline? || tok.kind.eof? || tok.kw?("if") || tok.kw?("unless") || at_terminator? || tok.op?(";") || tok.op?(")") || tok.op?("]") || tok.op?("}") || tok.op?(","))
     end
 
+    private def accept_else : Bool
+      accept_middle("else")
+    end
+
+    # Takes the word `s`, which divides a block.
+    private def accept_middle(s : String) : Bool
+      note(tok, :middle) if tok.kw?(s)
+      accept_kw(s)
+    end
+
     private def parse_if(start : Token, negate : Bool, is_elsif : Bool = false) : If
       cond = parse_expr
       accept_kw("then")
       body = parse_stmts
       else_body = nil
       if tok.kw?("elsif")
-        e = advance
+        e = note(advance, :middle)
         else_body = [parse_if(e, false, true).as(Expr)]
         return If.new(start.line, start.col, cond, body, else_body, negate, is_elsif)
-      elsif accept_kw("else")
+      elsif accept_else
         else_body = parse_stmts
       end
       expect_kw("end")
@@ -1522,7 +1548,7 @@ module Sparkle
     # `case x` with `when` branches, or Crystal's exhaustive form with `in`
     # on every branch.
     private def parse_case : Expr
-      t = advance
+      t = note(advance, :open)
       skip_separators
       return parse_conditions(t) if tok.kw?("when")
       subject = parse_expr
@@ -1532,7 +1558,7 @@ module Sparkle
       other = word == "in" ? "when" : "in"
       whens = [] of When
       while tok.kw?(word)
-        w = advance
+        w = note(advance, :middle)
         pats = [parse_pattern]
         while accept_op(",")
           skip_nl
@@ -1547,7 +1573,7 @@ module Sparkle
       else_body = nil
       if tok.kw?("else")
         error("a `case` with `in` branches covers every case, so it has no `else`") if exhaustive
-        advance
+        accept_else
         else_body = parse_stmts
       end
       expect_kw("end")
@@ -1557,7 +1583,7 @@ module Sparkle
     # `case` with no subject, whose `when`s hold conditions: the first that
     # is true runs, as in an `if` with `elsif`s.
     private def parse_conditions(start : Token) : If
-      advance
+      note(advance, :middle)
       cond = parse_expr
       while accept_op(",")
         skip_nl
@@ -1570,7 +1596,7 @@ module Sparkle
         else_body = [parse_conditions(tok).as(Expr)]
         return If.new(start.line, start.col, cond, body, else_body, false, true)
       end
-      else_body = parse_stmts if accept_kw("else")
+      else_body = parse_stmts if accept_else
       expect_kw("end")
       If.new(start.line, start.col, cond, body, else_body, false, true)
     end
@@ -1598,7 +1624,7 @@ module Sparkle
     end
 
     private def parse_begin : Expr
-      t = advance
+      t = note(advance, :open)
       handled = parse_handlers(t, parse_stmts)
       expect_kw("end")
       only = handled.body[0] if handled.rescue_body.nil? && handled.ensure_body.nil? && handled.body.size == 1
@@ -1607,8 +1633,8 @@ module Sparkle
 
     # `body` with the `rescue` and `ensure` that follow it, if any.
     private def parse_handlers(at : Token, body : Array(Expr)) : Begin
-      rescue_body = parse_stmts if accept_kw("rescue")
-      ensure_body = parse_stmts if accept_kw("ensure")
+      rescue_body = parse_stmts if accept_middle("rescue")
+      ensure_body = parse_stmts if accept_middle("ensure")
       Begin.new(at.line, at.col, body, rescue_body, ensure_body)
     end
   end

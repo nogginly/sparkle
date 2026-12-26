@@ -27,7 +27,7 @@ primitive Parity
     case n % 2
     when 0 then "even"
     when 1 then "odd"
-    else unreachable
+    else        unreachable
     end
   end
 end

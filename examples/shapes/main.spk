@@ -5,6 +5,7 @@ trait Shape
   def describe : String
     "#{name} with area #{area}"
   end
+
   def big? : Bool
     area > 10
   end
@@ -21,6 +22,7 @@ class Circle
   def area : UInt32
     3 * @r * @r
   end
+
   def name : String
     "circle"
   end
@@ -37,6 +39,7 @@ class Square
   def area : UInt32
     @side * @side
   end
+
   def name : String
     "square"
   end
@@ -54,9 +57,11 @@ class Vec2
   def x : UInt32
     @x
   end
+
   def y : UInt32
     @y
   end
+
   def +(o : Vec2) : Vec2
     Vec2.new(@x + o.@x, @y + o.@y)
   end
@@ -76,6 +81,7 @@ class Stack(A : val)
   def size : USize
     @items.size
   end
+
   def empty? : Bool
     @items.size == 0
   end

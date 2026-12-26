@@ -10,6 +10,7 @@ class val Job
   def id : UInt32
     @id
   end
+
   def payload : UInt32
     @payload
   end

@@ -1,5 +1,6 @@
 require "./sparkle/driver"
 require "./sparkle/cap_stats"
+require "./sparkle/format_files"
 
 module Sparkle
   USAGE = <<-TXT
@@ -21,6 +22,9 @@ module Sparkle
                                                run the examples in spec/**/*_spec.spk, or in
                                                PATH: a directory, a file, or FILE:LINE;
                                                -e runs those whose names contain TEXT
+      sparkle format [PATH...] [--check]       lay out the .spk files in PATH (default .) in
+                                               one way; --check only names those that
+                                               would change; `-` reads standard input
       sparkle verify-cert FILE [PATH] [--binary FILE] [--solver CMD] [--signers FILE]
                                                re-check a certificate against the sources
                                                at PATH (default .), with z3 or CMD
@@ -42,6 +46,7 @@ module Sparkle
       when "build"       then exit build(args)
       when "run"         then exit run_program(args)
       when "spec"        then exit spec(args)
+      when "format"      then exit format(args)
       when "verify-cert" then exit verify_cert(args)
       when "sign-cert"   then exit args.size == 2 ? Driver.sign_cert(args[0], args[1]) : usage
       when "caps"        then exit caps(args)
@@ -121,6 +126,13 @@ module Sparkle
         end
       end
       Driver.spec(paths, name, timeout)
+    end
+
+    private def self.format(args : Array(String)) : Int32
+      check = !args.delete("--check").nil?
+      return FormatFiles.new(check).filter(STDIN) if args == ["-"]
+      return usage if args.any?(&.starts_with?('-'))
+      FormatFiles.new(check).run(args.empty? ? ["."] : args)
     end
 
     private def self.run_program(args : Array(String)) : Int32

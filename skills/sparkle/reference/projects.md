@@ -24,6 +24,7 @@ Run every command from the project's directory, `account/`.
 | 2. Write its spec | `sparkle spec` | `0 failures` |
 | 3. Prove it | `sparkle prove src --strict` | `0 unproved`, and no method is listed as stating no contract |
 | 4. Run it | `sparkle run src` | the output is right |
+| 5. Lay it out | `sparkle format` | always: it changes only space, so nothing needs to run again |
 
 Take one type through steps 1 to 3 before you start the next. After any change to the code, run steps 1 to 3 again: a fix for the prover can break an example.
 

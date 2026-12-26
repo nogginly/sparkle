@@ -10,9 +10,11 @@ primitive Run
   def twice(x : U32, f : val Op) : U32
     f(f(x))
   end
+
   def measure(s : String, f : val Label) : USize
     f(s)
   end
+
   def pair(x : U32) : {U32, String}
     {x, x.string}
   end

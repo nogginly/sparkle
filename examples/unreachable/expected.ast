@@ -1053,7 +1053,7 @@
                   (call
                     (. (reference (id _SpkContract)) (id fail))
                     (positionalargs
-                      (seq "main.spk:30:10: unreachable code was reached")
+                      (seq "main.spk:30:17: unreachable code was reached")
                     )
                     x
                     x

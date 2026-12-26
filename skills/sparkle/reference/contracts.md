@@ -326,10 +326,10 @@ A proof that reads an array's size drops its check only when no other reference 
 
 ```crystal
 class Stack
-  @items : Array(USize) = [] of USize   # used only as @items.push, @items.size: kept to itself
+  @items : Array(USize) = [] of USize # used only as @items.push, @items.size: kept to itself
 
   def ref push(x : USize)
-    guarantees @items.size == old(@items.size) + 1   # dropped under --prove
+    guarantees @items.size == old(@items.size) + 1 # dropped under --prove
     @items.push(x)
   end
 end
@@ -344,7 +344,7 @@ primitive Board
   def safe?(board : box Array(USize), col : USize) : Bool
     row = board.size
     board.each_with_index do |c, r|
-      return false if c + (row - r) == col   # row - r dropped: nothing runs in the loop
+      return false if c + (row - r) == col # row - r dropped: nothing runs in the loop
     end
     true
   end
@@ -360,7 +360,7 @@ primitive Board
     expects board.all? { |c| c <= 4_294_967_295 }
     row = board.size
     board.each_with_index do |c, r|
-      return false if c + (row - r) == col   # now dropped too: c is bounded
+      return false if c + (row - r) == col # now dropped too: c is bounded
     end
     true
   end
@@ -385,7 +385,7 @@ primitive Digits
 
   def first!(n : USize) : U32
     xs = make(n)
-    xs[0]! + 1   # dropped: every element is below 10
+    xs[0]! + 1 # dropped: every element is below 10
   end
 end
 ```
@@ -413,7 +413,7 @@ class Journal
     @lines = [] of String
     i : USize = 0
     while i < words.size
-      maintains @lines.size <= i          # step adds at most one line
+      maintains @lines.size <= i # step adds at most one line
       step(words[i]? || "")
       i += 1
     end
@@ -425,7 +425,7 @@ class Journal
     if word == "note"
       @lines << word
     else
-      @tally.add(1)                       # a Tally cannot reach @lines
+      @tally.add(1) # a Tally cannot reach @lines
     end
   end
 end
@@ -455,7 +455,7 @@ A field that only constructors assign keeps its value through calls, so a bound 
 
 ```crystal
 class Grid
-  maintains @width >= 1 && @width <= 4_294_967_295   # r × width + c fits a USize
+  maintains @width >= 1 && @width <= 4_294_967_295 # r × width + c fits a USize
 
   @width : USize
 

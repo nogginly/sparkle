@@ -770,7 +770,7 @@
                       (positionalargs
                         (seq 3)
                         (seq (reference (id _r)))
-                        (seq "main.spk:22:5")
+                        (seq "main.spk:23:5")
                       )
                       x
                       x
@@ -778,7 +778,7 @@
                   )
                 )
                 (seq (reference (id _r)))
-                (seq "main.spk:22:5")
+                (seq "main.spk:23:5")
               )
               x
               x
@@ -836,7 +836,7 @@
               (positionalargs
                 (seq (reference (id _side)))
                 (seq (reference (id _side)))
-                (seq "main.spk:38:5")
+                (seq "main.spk:40:5")
               )
               x
               x
@@ -927,7 +927,7 @@
                     (positionalargs
                       (seq (reference (id _x)))
                       (seq (. (reference (id o)) (id _x)))
-                      (seq "main.spk:61:14")
+                      (seq "main.spk:66:14")
                     )
                     x
                     x
@@ -942,7 +942,7 @@
                     (positionalargs
                       (seq (reference (id _y)))
                       (seq (. (reference (id o)) (id _y)))
-                      (seq "main.spk:61:25")
+                      (seq "main.spk:66:25")
                     )
                     x
                     x
@@ -1182,7 +1182,7 @@
                       (seq
                         (=
                           (let
-                            (id spk_s110_27)
+                            (id spk_s116_27)
                             (nominal x (id String) x val x)
                           )
                           (call
@@ -1196,7 +1196,7 @@
                           )
                         )
                         (+
-                          (+ (reference (id spk_s110_27)) " big=" x)
+                          (+ (reference (id spk_s116_27)) " big=" x)
                           (call
                             (.
                               (call (. (reference (id s)) (id is_big)) x x x)
@@ -1247,7 +1247,7 @@
                 (seq
                   (seq
                     (=
-                      (let (id spk_s114_32) (nominal x (id String) x val x))
+                      (let (id spk_s120_32) (nominal x (id String) x val x))
                       (call
                         (.
                           (call (. (reference (id sum)) (id x)) x x x)
@@ -1261,7 +1261,7 @@
                     (+
                       (+
                         (+
-                          (+ "sum = (" (reference (id spk_s114_32)) x)
+                          (+ "sum = (" (reference (id spk_s120_32)) x)
                           ", "
                           x
                         )
@@ -1368,7 +1368,7 @@
                 (seq
                   (seq
                     (=
-                      (let (id spk_s122_33) (nominal x (id String) x val x))
+                      (let (id spk_s128_33) (nominal x (id String) x val x))
                       (call
                         (.
                           (call (. (reference (id stack)) (id is_empty)) x x x)
@@ -1381,7 +1381,7 @@
                     )
                     (+
                       (+
-                        (+ "empty = " (reference (id spk_s122_33)) x)
+                        (+ "empty = " (reference (id spk_s128_33)) x)
                         " size = "
                         x
                       )
@@ -1457,7 +1457,7 @@
                 (seq
                   (seq
                     (=
-                      (let (id spk_s130_39) (nominal x (id String) x val x))
+                      (let (id spk_s136_39) (nominal x (id String) x val x))
                       (call
                         (.
                           (seq
@@ -1472,7 +1472,7 @@
                     )
                     (+
                       (+
-                        (+ "missing nil = " (reference (id spk_s130_39)) x)
+                        (+ "missing nil = " (reference (id spk_s136_39)) x)
                         ", present nil = "
                         x
                       )

@@ -19,7 +19,7 @@ Guidance for coding agents, and for anyone new to the repository. Sparkle is an 
 1. `make build` finishes with no warnings.
 2. `make test` passes with **no pending specs**. Pending means `ponyc` was not found and the generated Pony was never compiled; run `make ponyc` first.
 3. `make lint` is clean.
-4. `crystal tool format --check src spec` is clean.
+4. `crystal tool format --check src spec` and `bin/sparkle format --check` are clean.
 5. If a golden file changed, you have read its diff. `UPDATE_GOLDEN=1` accepts whatever the lowerer builds.
 
 ## Rules

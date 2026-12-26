@@ -54,6 +54,11 @@ describe Contracts do
       m.body.try(&.size).should eq 2
     end
 
+    it "leaves comments out of a clause's text" do
+      source = "class A\n  maintains @a > 1 && # why\n    # more\n    @b < 3# tight\nend\n"
+      Parser.parse(source).items[0].as(TypeDecl).maintains.map(&.text).should eq ["@a > 1 && @b < 3"]
+    end
+
     it "reads old and result as names outside guarantees" do
       m = Parser.parse("class C\n  def f(old : U8) : U8\n    result = old\n    result\n  end\nend\n").items[0].as(TypeDecl).methods[0]
       m.body.try(&.first.as(Assign).value).should be_a Ident

@@ -748,7 +748,7 @@
                     (positionalargs
                       (seq (reference (id _x)))
                       (seq (call (. (reference (id other)) (id x)) x x x))
-                      (seq "point.spk:18:15")
+                      (seq "point.spk:19:15")
                     )
                     x
                     x
@@ -763,7 +763,7 @@
                     (positionalargs
                       (seq (reference (id _y)))
                       (seq (call (. (reference (id other)) (id y)) x x x))
-                      (seq "point.spk:18:29")
+                      (seq "point.spk:19:29")
                     )
                     x
                     x

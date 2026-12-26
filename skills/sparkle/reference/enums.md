@@ -101,9 +101,9 @@ end
 primitive Next
   def after(l : Light) : Light
     case l
-    in .red? then Light::Green
+    in .red?        then Light::Green
     in Light::Green then Light::Amber
-    in .amber? then Light::Red
+    in .amber?      then Light::Red
     end
   end
 end

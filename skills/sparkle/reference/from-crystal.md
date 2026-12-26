@@ -99,6 +99,7 @@ class Counter
   def ref incr : UInt32
     @n += 1
   end
+
   def count : UInt32
     @n
   end

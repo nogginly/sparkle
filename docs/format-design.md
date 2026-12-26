@@ -1,6 +1,6 @@
 # `sparkle format`: a code formatter
 
-The design, agreed on 2026-12-26 and not yet built. `sparkle format` lays out Sparkle source in one way, as `crystal tool format` does for Crystal, so that nobody, person or model, spends thought on it. The trials below were run by hand on 2026-12-26.
+Built as designed, in `src/sparkle/formatter.cr`. `sparkle format` lays out Sparkle source in one way, as `crystal tool format` does for Crystal, so that nobody, person or model, spends thought on it. The trials below were run by hand on 2026-12-26.
 
 ## What it does
 
@@ -46,7 +46,7 @@ sparkle format --check [PATH...]  changes nothing, names the files it would chan
 sparkle format -                  reads standard input, writes standard output, for editors
 ```
 
-With no path it takes the current directory, and skips `.sparkle/`. A file that does not parse is left alone and its error is printed as `check` prints it; the other files are still formatted, and the exit code is 1.
+With no path it takes the current directory. Hidden files and directories, `.sparkle/` among them, are skipped. A file that does not parse is left alone and its error is printed as `check` prints it; the other files are still formatted, and the exit code is 1.
 
 ## The central choice: move the tokens, do not print the tree
 
@@ -113,11 +113,11 @@ Crystal's, wherever Crystal has the same syntax, so that its formatter can settl
 - **Line breaks are the author's.** No line is split or joined, however long. A line that continues the one before is indented one step more.
 - **Blank lines:** at most one in a row, none just inside a block, and one between a method with a body and its neighbours.
 - **Space:** one around an operator, after a comma, around the `:` of a type and inside a one-line block, `{ |x| x + 1 }`; none inside brackets, `[1, 2]`, or before the parenthesis of a call.
-- **Comments** keep their text. One on its own line is indented as the line after it. One after code has a single space before it, and such comments on consecutive lines line up.
+- **Comments** keep their text. One on its own line is indented as the line after it, or as the body when that line is an `end` or an `else`. One after code has a single space before it, and such comments on consecutive lines line up.
 - **The file** ends with one newline, has no trailing space, and tabs that indent become spaces.
-- **Left as written:** the inside of a string, `#{…}` included, and numbers.
+- **Left as written:** the inside of a string, `#{…}` included, numbers, and whether a space stands before a parenthesis or a bracket, as `f (x)` is not `f(x)`.
 
-Two differences from Crystal follow from moving tokens and nothing else. Crystal adds a comma after the last element of a list that spans lines, which would be a new token. And it lines up `a ||` with the `b` on the next line, where our files indent `b` one step.
+Two differences from Crystal follow from moving tokens and nothing else. Crystal adds a comma after the last element of a list that spans lines, which would be a new token. And it lines up `a ||` with the `b` on the next line, where our files indent `b` one step; inside a bracket, where the operands have lines of their own, both line them up.
 
 There are no options and no configuration file.
 
@@ -141,7 +141,7 @@ There are no options and no configuration file.
 
    It is also what a model wrote unasked. The price is that a change of name moves the lines below it, which B avoids.
 
-2. **Columns are lined up as in Crystal**: consecutive constants, `LIMIT       = 10`, one-line `when`s and trailing comments.
+2. **Columns are lined up as in Crystal**: consecutive constants, `LIMIT       = 10`, one-line `when`s, the pairs of a hash, one to a line, and trailing comments. Numbers stand to the right when every constant or `when` of the run is one. Constants with a type, which Crystal does not have, are not lined up.
 
 3. **The command leaves Sparkle in Markdown alone.** The skill and `learn/` hold 172 `crystal` blocks; a spec checks that each one that parses is already formatted, so that a model learns one layout.
 
@@ -154,11 +154,11 @@ There are no options and no configuration file.
 3. **Crystal as referee**: for snippets that are also Crystal, the output equals `crystal tool format`'s. Few whole files are: it accepts 4 of the 69.
 4. **One spec for each rule** above.
 
-## In steps
+## Steps
 
 1. The lexer records where each token starts and ends in the source, and keeps comments in a list apart, so the parser sees what it sees today.
 2. The parser notes the doubtful tokens; trees can be compared without positions.
-3. Indentation, blank lines and comments. The specs above start here.
+3. Indentation, blank lines and comments. The specs above apply from here.
 4. Space, then columns.
 5. The command, `--check` and `-`, the skill's pages, the repository's own files, CI.
 
