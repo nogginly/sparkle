@@ -47,7 +47,8 @@ private CODE = <<-SPK
   end
   actor Forever
     on go
-      self <~ go
+      while true
+      end
     end
   end
   actor Main

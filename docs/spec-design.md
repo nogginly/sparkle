@@ -74,7 +74,8 @@ What the trials showed, with a five-test program written by hand:
 | `take(0)`, which breaks `expects n > 0` | exit 1, `main.spk:13:13: contract failed in Stack.take: expects n > 0` |
 | A reply from an actor, as expected | exit 0, by itself, once no message was left |
 | A reply from an actor, not as expected | exit 1, with the position |
-| An actor that posts to itself for ever | stopped by the time limit |
+| A loop that never ends | stopped by the time limit |
+| An actor that posts to itself for ever | stopped by the time limit, nearly always: Pony 0.78.2's runtime now and then ends such a program with exit code 0 (about 1 run in 300 with four at once), and the example passes. `|done|` catches it |
 
 A process takes about 75 ms, nearly all of it Pony waiting to be sure that no message is left, so processes run side by side cheaply: 200 took 3.6 s at four at a time.
 
