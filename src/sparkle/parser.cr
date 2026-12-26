@@ -541,16 +541,15 @@ module Sparkle
       clauses
     end
 
-    # The source of the condition from `start` to the current token.
+    # The source of the condition from `start` to the current token, on one
+    # line and without comments.
     private def clause_text(start : Token) : String
       return "" if @lines.empty?
-      last = @tokens[@i - 1]
-      text = if tok.line == start.line && !tok.kind.eof?
-               @lines[start.line - 1][(start.col - 1)...(tok.col - 1)]
-             else
-               ([@lines[start.line - 1][(start.col - 1)..]] + @lines[start.line...last.line].map(&.strip)).join(" ")
-             end
-      text.sub(/\s+#[^"']*\z/, "").strip
+      first = @tokens.rindex!(@i - 1, &.same?(start))
+      words = @tokens[first...@i].reject(&.kind.newline?)
+      words.chunk_while { |a, b| a.line == b.line }.join(' ') do |line|
+        @lines[line.first.line - 1][(line.first.col - 1)...(line.last.col - 1 + line.last.stop - line.last.start)]
+      end
     end
 
     private def parse_method_name : String

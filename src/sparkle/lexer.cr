@@ -32,6 +32,9 @@ module Sparkle
     @pos = 0
     @tokens = [] of Token
 
+    # The comments of the source, in order, once it is tokenized.
+    getter comments = [] of Comment
+
     def initialize(source : String, @line : Int32 = 1, @col : Int32 = 1)
       @chars = source.chars
     end
@@ -46,20 +49,27 @@ module Sparkle
         elsif c == '/' && peek(1) == '/' && (@tokens.empty? || @tokens.last.kind.newline?)
           raise ParseError.new("comments start with `#`, as in Crystal: `# note`, not `// note`; change every line that starts with `//`", @line, @col)
         elsif c == '#'
-          while @pos < @chars.size && @chars[@pos] != '\n'
-            advance
-          end
+          comment
         elsif c == '\n'
           newline
           space = true
         else
+          start = @pos
           lex_token(c, space)
+          @tokens.last.start = start
+          @tokens.last.stop = @pos
           space = false
         end
       end
       @tokens << Token.new(Kind::Newline, "\n", @line, @col) unless @tokens.empty? || @tokens.last.kind.newline?
       @tokens << Token.new(Kind::EOF, "", @line, @col)
       @tokens
+    end
+
+    private def comment : Nil
+      line, start = @line, @pos
+      text = take_while { |char| char != '\n' }
+      @comments << Comment.new(text.rstrip, line, start)
     end
 
     private def advance : Nil
