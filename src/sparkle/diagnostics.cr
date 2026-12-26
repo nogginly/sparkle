@@ -36,7 +36,7 @@ module Sparkle
             src = sources[origin.file]?.try(&.lines(chomp: true)[origin.line - 1]?) || ""
             out << indent + src << indent + caret_padding(src, origin.col) + "^"
           end
-          out << "#{indent}    in the copy inlined at #{origin.call_file}:#{origin.call_line}:#{origin.call_col}"
+          out << "#{indent}    #{origin.taken ? "in the clause that is taken over by the method at" : "in the copy inlined at"} #{origin.call_file}:#{origin.call_line}:#{origin.call_col}"
         else
           message = m[5] == BOX_CHANGE && excerpt ? box_change(lines[i + 1]) : text(m[5], names)
           out << "#{indent}#{m[2]}:#{m[3]}:#{m[4]}: #{message}"

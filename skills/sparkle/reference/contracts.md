@@ -61,7 +61,7 @@ left 70
 - `expects` is for what the caller must get right, not for what a user may type. A bound added only to make a proof pass stops the program on input that worked before.
 - An unproved check is not a fault: it stays in the program and runs. Do not change what the program computes to be rid of one, as by wrapping with `&+` or by taking other bits of a random number.
 - Between a program's own actors, `expects` is the right tool: `on square(n : USize)` with `expects n <= 100` is a promise the sender's code must keep, and `sparkle prove` checks it at each `<~`. Give the next actor the same clause, and the bound travels down the pipeline.
-- Through an interface, `sink <~ put(n)`, the prover checks the `expects` of every type of the program that fits the interface. One it cannot prove is `not covered`, and names the type.
+- Between actors that meet through an interface, put the clause on the interface's method. See [On an interface or a trait](#on-an-interface-or-a-trait).
 - An `expects` that reads the actor's fields, `expects @in_flight > 0`, is about when a message is processed, not when it is sent, so at each `<~` it is `not covered`. That is no fault in your program: keep the clause, which runs with each message, and test the whole exchange in a spec. Where a rule can be a `maintains` instead, the prover can prove it.
 - Do not repeat a type's `maintains` as an `expects` of its handlers or public methods. It already holds when they start, and the prover assumes it there. The copy proves nothing more, and is one more `not covered` line at each `<~`. Write only what the rule does not say: with `maintains @in_flight <= 5`, the handler needs `expects @in_flight > 0`.
 - Do not turn an impossible state into a silent skip, as `if @in_flight > 0` around `@in_flight -= 1` does: a stray message then goes unnoticed. Write `expects @in_flight > 0`.
@@ -145,6 +145,61 @@ actor Counter
   end
 end
 ```
+
+## On an interface or a trait
+
+Write the clauses on the lines after the abstract method, which has no `end`:
+
+```crystal
+interface tag Sink
+  abstract on put(count : USize)
+    expects count <= 10
+end
+
+actor Small
+  include Sink
+  @out : OutStream
+
+  def self.new(out : OutStream)
+    @out = out
+  end
+
+  on put(n : USize)
+    @out <~ print("got #{n}")
+  end
+end
+
+primitive Feed
+  def send(sink : Sink, n : USize)
+    expects n <= 5
+    sink <~ put(n)
+    sink <~ put(n * 2)
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    Feed.send(Small.new(env.out), 4)
+  end
+end
+```
+
+```text
+got 4
+got 8
+```
+
+```prove
+main.spk:22:5: expects count <= 10 of Sink.put: proved
+main.spk:23:5: expects count <= 10 of Sink.put: proved
+```
+
+- Write `include Sink`. A type that includes the interface takes its clauses, and checks them when it runs. One that only has the right methods still fits, but checks nothing.
+- `guarantees` are taken as well as the method's own. An `expects` of the method's own **replaces** the interface's, so repeat any bound it still needs: `expects n <= 10, @open`.
+- Its own `expects` may ask less than the interface does, not more. The prover reports it at the method: `expects n <= 3 allows all that Sink.put does: counterexample`. One that reads the actor's fields is `not covered` there.
+- A trait's default methods pass their clauses on in the same way to a type that defines them again.
+- A caller may rely on the interface's `guarantees`. The proof then says `proved, assuming every other Sink.size`, and `--prove` keeps the check.
+- If the interface states no `expects`, the prover checks each type's own at every call, and one it cannot prove is `not covered`.
 
 ## On a loop
 
@@ -446,4 +501,4 @@ main.spk:19:5: expects @items.size > 0 of Stack.pop: counterexample
 - In a loop, say what stays true of the object: `maintains stack.size == i`, where `size` is a getter.
 - To prove a call on an object you were given, state what you need in your own `expects`, through a getter, or test it first and handle the other case. The prover does not know that object's state, so the call itself stays `not covered`.
 
-Clauses on a method that yields, an abstract method or a `tag` method are not supported yet. See [limits](limits.md).
+Clauses on a method that yields or a `tag` method are not supported yet. See [limits](limits.md).

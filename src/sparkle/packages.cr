@@ -1,6 +1,7 @@
 require "./parser"
 require "./class_methods"
 require "./contracts"
+require "./inherited"
 require "./specs"
 
 module Sparkle
@@ -35,6 +36,7 @@ module Sparkle
     getter programs = [] of Program
     getter units = [] of Unit
 
+    @inherited = Inherited.new
     @state = {} of String => Symbol
     @names = Set(String).new
     @class_methods = {} of String => ClassMethods::Table
@@ -190,12 +192,30 @@ module Sparkle
       checked = false
       indexes.each do |index|
         at(index) { ClassMethods.point(@programs[index], visible) }
+      end
+      inherit(indexes)
+      indexes.each do |index|
         checked = at(index) { Contracts.apply(@programs[index], @files[index], all: @contracts, drops: @drops) } || checked if @lower_contracts
       end
       Contracts.support(@programs[indexes.first]) if checked && !indexes.empty?
       implicit = (prelude = @prelude) && !@in_prelude ? [prelude] : [] of String
       @units << Unit.new(dir, unique_name(dir), indexes, requires, implicit, pony)
       @state[dir] = :done
+    end
+
+    # Gives the package's types the clauses they take from what they include.
+    private def inherit(indexes : Array(Int32)) : Nil
+      current = indexes[0]? || return
+      @inherited.apply(indexes.map { |index| @files[index] }, indexes.map { |index| @programs[index] }) { |i| current = indexes[i] }
+      @drops.try(&.origins = origins)
+    rescue e : ParseError
+      raise Failure.new(@files[current], @sources[current], e) if current
+      raise e
+    end
+
+    # Where the clauses that types take were written (see `Inherited`).
+    def origins : Hash({String, Int32, Int32}, Inliner::Origin)
+      @inherited.origins
     end
 
     # Marks each class named after a type of the Pony `packages` as a

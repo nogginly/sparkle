@@ -19,8 +19,9 @@ module Sparkle
   class Inliner
     SYNTHETIC_COLUMN = 100_000
 
-    # Where a copied node came from, and the call it was copied into.
-    record Origin, file : String, line : Int32, col : Int32, call_file : String, call_line : Int32, call_col : Int32
+    # Where a copied node came from, and the call it was copied into, or,
+    # for a clause a type takes from what it includes (`taken`), the method.
+    record Origin, file : String, line : Int32, col : Int32, call_file : String, call_line : Int32, call_col : Int32, taken : Bool = false
 
     # A call with a block to a method named like a yielding method, inside
     # type `owner` in `file`: the statement `body[index]`, or, when `setter`
@@ -33,7 +34,7 @@ module Sparkle
       end
     end
 
-    getter origins = {} of {String, Int32, Int32} => Origin
+    getter origins : Hash({String, Int32, Int32}, Origin)
     # Notes for errors at a position in the caller, such as a `break` value
     # that is not of the method's return type.
     getter notes = {} of {String, Int32, Int32} => String
@@ -63,7 +64,10 @@ module Sparkle
     @fresh = 0
     @column = SYNTHETIC_COLUMN
 
-    def initialize(files : Array(String), programs : Array(Program))
+    # `origins` holds the synthetic positions that the programs already have.
+    def initialize(files : Array(String), programs : Array(Program), origins = {} of {String, Int32, Int32} => Origin)
+      @origins = origins.dup
+      @column = origins.each_key.max_of?(&.[2]) || SYNTHETIC_COLUMN
       modules = {} of String => {TypeDecl, String}
       programs.each_with_index do |program, i|
         program.items.each { |item| modules[item.name] = {item, files[i]} if item.is_a?(TypeDecl) && item.kind == "module" }
