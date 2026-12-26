@@ -27,7 +27,7 @@ Run every command from the project's directory, `account/`.
 
 Take one type through steps 1 to 3 before you start the next. After any change to the code, run steps 1 to 3 again: a fix for the prover can break an example.
 
-A spec and a proof answer different questions. A spec shows that the code gives the right answer for the cases you chose. A proof shows that what you wrote in the contracts, and the arithmetic, holds for every case. The prover does not read specs, and says nothing of a promise you did not write.
+A spec and a proof answer different questions. A spec shows that the code gives the right answer for the cases you chose. A proof shows that what you wrote in the contracts, and the arithmetic, holds for every case. The prover does not read specs, and says nothing of a promise you did not write: with `guarantees @items.size == old(@items.size) - 1`, a `pop` that gives back the wrong item is still proved.
 
 ## An example
 
@@ -108,9 +108,11 @@ balance: 70
 
 ## Choosing contracts and examples
 
+- **State with rules of its own** gets a class, such as `Stack` with `push` and `pop`, and not a bare array handed from method to method. The class can state the rules once, and keep the array to itself, so `--prove` can drop more of its checks.
 - **A type that holds state** gets a `maintains` for what is always true of it.
 - **A method that changes state or computes a value** gets a `guarantees` for what it did, and an `expects` for what it needs.
 - **A plain getter, or a `Main` that prints,** needs none. Do not write a clause that says nothing, such as `guarantees true`, to satisfy `--strict`.
+- **Each branch** gets an example, the error ones too: an unknown word, a bad number.
 - **Each public method** gets an example of ordinary use and one at an edge: empty, zero, the largest value.
 - **Each `expects`** gets an `expect_stop`. Each condition is reported on its own, so name one: `"expects amount <= @balance"`.
 - **What the prover cannot model**, reported as `not covered`, needs an example most of all.

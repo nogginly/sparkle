@@ -32,6 +32,12 @@ describe Diagnostics do
       text.should_not contain "cannot infer type"
     end
 
+    it "says to check an optional tuple before reading its parts" do
+      code, text = check_source("class A\n  def f : {Int64, Int64}?\n    nil\n  end\nend\nactor Main\n  def self.new(env : Env)\n    pair = A.new.f\n    env.out <~ print(\"\#{pair[0]}\")\n  end\nend\n")
+      code.should eq 1
+      text.should contain "main.spk:9:25: a tuple has only its parts, `t[0]`, `t[1]` and so on; if it may also be `nil`, check it first, as in `if t`"
+    end
+
     it "lists the ways out for a method that can fail" do
       code, text = check_source("class A\n  def f(xs : Array(Int32)) : Int32\n    xs[0]!\n  end\nend\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
       code.should eq 1

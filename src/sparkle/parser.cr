@@ -89,6 +89,7 @@ module Sparkle
     end
 
     private def expect_op(s : String) : Token
+      error("inside a call or a literal, a `rescue` needs its own parentheses, as in `f((xs[0]! rescue 0), 1)`") if tok.kw?("rescue") && s.in?(")", "]", "}")
       error("expected '#{s}' but found #{tok}") unless tok.op?(s)
       advance
     end
@@ -674,6 +675,7 @@ module Sparkle
              elsif t.kind.ident? && ALL_CAPS.includes?(t.text)
                parse_cap_type
              elsif t.kind.const?
+               error("a tuple type is written with braces: `{A, B}`, not `Tuple(A, B)`") if t.text == "Tuple" && peek.op?("(")
                parse_named_type(nil)
              else
                error("expected a type but found #{t}")
