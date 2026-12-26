@@ -7,7 +7,9 @@ module Sparkle
       sparkle translate PATH                   print the lowered tree
       sparkle check PATH [--wrapping]          type-check without generating code;
                                                --wrapping lists the operations that wrap
-      sparkle prove PATH                       prove the checks cannot fail (needs z3)
+      sparkle prove PATH [--strict]            prove the checks cannot fail (needs z3);
+                                               --strict also fails when a public method
+                                               states no contract, and lists each one
       sparkle build PATH [-o DIR] [--release] [--prove] [--certificate FILE]
                                                compile; --release optimises the code
       sparkle run PATH [--release] [--prove] [-- args]
@@ -36,7 +38,7 @@ module Sparkle
       case cmd
       when "translate"   then exit translate(args)
       when "check"       then exit check(args)
-      when "prove"       then exit args.size == 1 ? Driver.prove(args[0]) : usage
+      when "prove"       then exit prove(args)
       when "build"       then exit build(args)
       when "run"         then exit run_program(args)
       when "spec"        then exit spec(args)
@@ -154,6 +156,11 @@ module Sparkle
     private def self.check(args : Array(String)) : Int32
       wrapping = !args.delete("--wrapping").nil?
       args.size == 1 ? Driver.check(args[0], wrapping: wrapping) : usage
+    end
+
+    private def self.prove(args : Array(String)) : Int32
+      strict = !args.delete("--strict").nil?
+      args.size == 1 ? Driver.prove(args[0], strict: strict) : usage
     end
 
     private def self.caps(args : Array(String)) : Int32

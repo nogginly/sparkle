@@ -28,6 +28,22 @@ module Sparkle
       program.items.select(TypeDecl).map { |decl| new(File.basename(file), decl, all, drops, file).apply }.includes?(true)
     end
 
+    # Whether `m` yields to a block.
+    def self.yields?(m : Method) : Bool
+      m.body.try(&.any? { |stmt| Walk.find(stmt, &.is_a?(Yield)) }) || false
+    end
+
+    # Whether `m` may change its object.
+    def self.changes?(m : Method) : Bool
+      m.cap == "ref" || (m.cap.nil? && Rules.mutating_name?(m.name))
+    end
+
+    # Whether a call of `m` has a value.
+    def self.returns_value?(m : Method) : Bool
+      ret = m.ret
+      !m.self_recv && m.kind != "be" && !ret.nil? && PonyType.to_pony(ret) != "None"
+    end
+
     # The declarations `_SpkContract.fail` needs, added to one program of a package.
     def self.support(program : Program) : Nil
       program.items << ContractSupport.new(1, 1)
@@ -91,7 +107,7 @@ module Sparkle
     private def validate(m : Method) : Nil
       first = m.expects.first? || m.guarantees.first?
       return unless first
-      unsupported(first, "a yielding method") if yields?(m)
+      unsupported(first, "a yielding method") if Contracts.yields?(m)
       unsupported(first, "a `tag` method") if m.cap == "tag"
       if (g = m.guarantees.first?) && m.kind == "be"
         raise ParseError.new("a message handler cannot have `guarantees`: no caller sees its end", g.line, g.col)
@@ -112,32 +128,23 @@ module Sparkle
     # Whether `maintains` is checked after `m`: a constructor, a handler,
     # or a public `ref` method that does not yield.
     private def maintained?(m : Method) : Bool
-      return false if m.name.starts_with?('_') || m.kind == "abstract" || yields?(m)
-      m.self_recv || m.kind == "be" || cap(m) == "ref"
-    end
-
-    private def cap(m : Method) : String?
-      m.cap || (Rules.mutating_name?(m.name) ? "ref" : nil)
+      return false if m.name.starts_with?('_') || m.kind == "abstract" || Contracts.yields?(m)
+      m.self_recv || m.kind == "be" || Contracts.changes?(m)
     end
 
     private def label(m : Method) : String
       "#{@decl.name}.#{m.name}"
     end
 
-    private def returns_value?(m : Method) : Bool
-      ret = m.ret
-      !m.self_recv && m.kind != "be" && !ret.nil? && PonyType.to_pony(ret) != "None"
-    end
-
     # The wrapper, then the body under its new name.
     private def wrapped(m : Method, guarantees : Array(Clause), checked : Bool) : Array(Method)
       partial = m.name.ends_with?('!')
       body_name = "_spk_#{Rules.pony_method_name(m.name, false)}#{partial ? "!" : ""}"
-      body_cap = m.kind == "be" ? "ref" : cap(m)
+      body_cap = m.kind == "be" || Contracts.changes?(m) ? "ref" : m.cap
       params = m.params.map { |param| Param.new(param.line, param.col, param.name, param.type, nil) }
       body = Method.new(m.line, m.col, "def", body_cap, false, body_name, params, m.ret, m.body, m.name_line, m.name_col)
 
-      value = returns_value?(m)
+      value = Contracts.returns_value?(m)
       reset
       expects = conditions(m, m.expects)
       promises = conditions(m, guarantees)
@@ -478,11 +485,6 @@ module Sparkle
     private def viewed(at : Node) : Ident
       @view_used = true
       ident(at, VIEW)
-    end
-
-    private def yields?(m : Method) : Bool
-      body = m.body
-      !body.nil? && !find(body) { |e| e.is_a?(Yield) }.nil?
     end
 
     private def find(body : Array(Expr), &block : Expr -> Bool) : Expr?

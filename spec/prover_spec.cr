@@ -13,7 +13,7 @@ MAIN = <<-SPK
   SPK
 
 # Runs `sparkle prove` on `source` plus an `actor Main`; returns the exit
-# code and the report's lines. Pending when ponyc or z3 is not found.
+# code and the report's lines, less the one that counts contracts. Pending when ponyc or z3 is not found.
 private def prove(source : String) : {Int32, Array(String)}
   RULE_HOME || pending!("ponyc not found")
   Process.find_executable("z3") || pending!("z3 not found")
@@ -26,7 +26,7 @@ private def prove(source : String) : {Int32, Array(String)}
     err = IO::Memory.new
     code = Driver.prove(path, output, err)
     err.to_s.should eq ""
-    {code, output.to_s.lines}
+    {code, output.to_s.lines.reject(&.starts_with?("contracts: "))}
   ensure
     FileUtils.rm_rf(dir)
   end
