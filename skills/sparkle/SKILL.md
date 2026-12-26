@@ -41,6 +41,17 @@ Hello, world!
 
 Errors are reported at `.spk` lines with types in Sparkle syntax. Fix the first error first. `check` is the fast way to see them; `run` also generates code.
 
+## Writing a program
+
+Unless asked for a single file, make a project: `src/main.spk` with `actor Main`, each type in its own file under `src/`, and `spec/spec_helper.spk` with a `spec/NAME_spec.spk` for each type. From the project's directory, repeat until all four pass:
+
+1. `sparkle check src` prints nothing.
+2. `sparkle spec` reports `0 failures`.
+3. `sparkle prove src` reports `0 unproved`, or you can say why a check cannot be proved. It needs `z3`.
+4. `sparkle run src` prints what it should.
+
+Read [projects](reference/projects.md) first: it has a complete small project to copy.
+
 ## Rules that differ from Crystal
 
 Coming from Crystal or Ruby, read [from-crystal](reference/from-crystal.md) before writing code.
@@ -66,6 +77,7 @@ Read the page for the feature at hand.
 | Page | Covers |
 |---|---|
 | [getting-started](reference/getting-started.md) | Installing, packages, `Main`, `env`, printing |
+| [projects](reference/projects.md) | `src/` and `spec/`, the order of work, and a complete example with contracts and tests |
 | [syntax](reference/syntax.md) | Comments, literals, variables, operators, strings |
 | [types](reference/types.md) | Built-in types, unions, `?`, tuples, aliases, generics, `Proc` |
 | [capabilities](reference/capabilities.md) | `iso` … `tag`, `recover`, `consume`, defaults |

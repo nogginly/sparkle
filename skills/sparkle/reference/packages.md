@@ -56,6 +56,8 @@ stack/
       printer.spk
 ```
 
+Tests go in `spec/`, beside `src/`: see [projects](projects.md).
+
 Keep `actor Main` in a file of its own. Another program can then `require "../src/stack"` without meeting a second `Main`, which is an error; `require "../src/*"` would bring it in.
 
 ## Names

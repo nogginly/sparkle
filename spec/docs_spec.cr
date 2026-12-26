@@ -105,7 +105,46 @@ private def run_session(code : String, session : String) : Nil
   end
 end
 
+# The files a page gives as `text` blocks that open with `# path.spk`, and
+# the sessions in it, each command => the lines it prints.
+private def project_page(path : String) : {Hash(String, String), Hash(String, Array(String))}
+  files = {} of String => String
+  sessions = {} of String => Array(String)
+  File.read(path).scan(/^```text\n(.*?)^```$/m) do |match|
+    if named = match[1].match(/\A# (\S+\.spk)\n/)
+      files[named[1]] = named.post_match
+    elsif match[1].starts_with?("$ ")
+      match[1].split(/^\$ /m, remove_empty: true).each do |part|
+        sessions[part.lines[0]] = part.lines[1..].reject(&.blank?)
+      end
+    end
+  end
+  {files, sessions}
+end
+
 describe "language docs" do
+  it "runs the project on the projects page" do
+    DOCS_PONYC || pending!("ponyc not found")
+    Process.find_executable("z3") || pending!("z3 not found")
+    files, sessions = project_page(File.join(ROOT, "skills", "sparkle", "reference", "projects.md"))
+    files.size.should eq 4
+    sessions.keys.should eq ["sparkle spec", "sparkle prove src", "sparkle run src"]
+    dir = File.tempname("project")
+    begin
+      files.each do |name, content|
+        Dir.mkdir_p(File.dirname(File.join(dir, name)))
+        File.write(File.join(dir, name), content)
+      end
+      sessions.each do |command, expected|
+        output = IO::Memory.new
+        Process.run(File.join(ROOT, "bin", "sparkle"), command.split[1..], chdir: dir, output: output, error: output).success?.should be_true, output.to_s
+        expected.each { |line| output.to_s.lines.should contain(line) }
+      end
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
   files = (Dir.glob(File.join(ROOT, "skills", "sparkle", "**", "*.md")) + Dir.glob(File.join(ROOT, "learn", "**", "*.md"))).sort!
   files.each do |file|
     doc_examples(file).each do |example|
