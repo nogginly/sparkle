@@ -15,12 +15,12 @@ actor Main
       env.out <~ print("large")
     end
     size = if n < 5
-      "small"
-    elsif n < 10
-      "medium"
-    else
-      "large"
-    end
+             "small"
+           elsif n < 10
+             "medium"
+           else
+             "large"
+           end
     env.out <~ print("size is #{size}")
     unless n > 8
       env.out <~ print("not above 8")

@@ -9,6 +9,7 @@ class Counter
   def ref incr : U64
     @n += 1
   end
+
   def count : U64
     @n
   end

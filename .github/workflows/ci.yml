@@ -64,7 +64,9 @@ jobs:
         run: make lint
 
       - name: Format
-        run: crystal tool format --check src spec
+        run: |
+          crystal tool format --check src spec
+          bin/sparkle format --check
 
   certify:
     runs-on: ubuntu-24.04

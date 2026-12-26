@@ -93,9 +93,9 @@ n = 3
 primitive Grade
   def label(n : UInt32) : String
     case n
-    when 0 then "zero"
+    when 0       then "zero"
     when 1, 2, 3 then "few"
-    else "many"
+    else              "many"
     end
   end
 end
@@ -161,7 +161,7 @@ primitive FizzBuzz
     when {0, 0} then "FizzBuzz"
     when {0, _} then "Fizz"
     when {_, 0} then "Buzz"
-    else "#{i}"
+    else             "#{i}"
     end
   end
 end

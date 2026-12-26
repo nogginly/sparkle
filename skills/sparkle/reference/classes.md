@@ -15,6 +15,7 @@ class Point
   def x : Int32
     @x
   end
+
   def y : Int32
     @y
   end
@@ -54,6 +55,7 @@ class Counter
   def ref incr : UInt64
     @n += 1
   end
+
   def count : UInt64
     @n
   end
@@ -126,6 +128,7 @@ class Circle
   def area : Float64
     Math::PI * @r * @r
   end
+
   def label : String
     "#{NAME} with #{SIDES} sides"
   end
@@ -226,6 +229,7 @@ class Stack
   def size : USize
     @items.size
   end
+
   def empty? : Bool
     @items.size == 0
   end
@@ -266,9 +270,11 @@ class Score
   def points : UInt32
     @points
   end
+
   def +(o : Score) : Score
     Score.new(@points + o.points)
   end
+
   def <(o : Score) : Bool
     @points < o.points
   end

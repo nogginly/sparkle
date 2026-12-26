@@ -17,9 +17,9 @@ actor Main
 
   def after(l : Light) : Light
     case l
-    in .red? then Light::Green
+    in .red?        then Light::Green
     in Light::Amber then Light::Red
-    in .green? then Light::Amber
+    in .green?      then Light::Amber
     end
   end
 end

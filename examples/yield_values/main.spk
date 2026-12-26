@@ -64,9 +64,9 @@ actor Main
 
     i = 0
     root = while true
-      i += 1
-      break i if i * i > 20
-    end
+             i += 1
+             break i if i * i > 20
+           end
     env.out <~ print("#{root}")
   end
 end

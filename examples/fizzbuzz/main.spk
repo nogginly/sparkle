@@ -4,7 +4,7 @@ primitive FizzBuzz
     when {0, 0} then "FizzBuzz"
     when {0, _} then "Fizz"
     when {_, 0} then "Buzz"
-    else "#{i}"
+    else             "#{i}"
     end
   end
 end

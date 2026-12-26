@@ -251,6 +251,7 @@ class Node
   def value : Int64
     @value
   end
+
   def following : this->Node?
     @following
   end
