@@ -89,6 +89,7 @@ module Sparkle
     end
 
     private def expect_op(s : String) : Token
+      error("inside a call or a literal, a `rescue` needs its own parentheses, as in `f((xs[0]! rescue 0), 1)`") if tok.kw?("rescue") && s.in?(")", "]", "}")
       error("expected '#{s}' but found #{tok}") unless tok.op?(s)
       advance
     end
