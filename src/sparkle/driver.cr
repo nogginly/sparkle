@@ -229,7 +229,7 @@ module Sparkle
 
     # Proves what it can of the checks in the package at `path`, printing a
     # line per obligation and wrapping operation to `output`, then how many
-    # public methods state a contract. Returns 1 when a check may fail, the
+    # methods state a contract. Returns 1 when a check may fail, the
     # solver gave up, or the program does not compile. With `strict`, also
     # lists the methods that state none, and returns 1 when there are any.
     def self.prove(path : String, output : IO = STDOUT, err : IO = STDERR, strict : Bool = false) : Int32

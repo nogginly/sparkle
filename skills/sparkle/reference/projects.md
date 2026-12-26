@@ -99,7 +99,7 @@ account.spk:2:13: maintains @balance >= 0 after Account.withdraw: proved
 account.spk:13:16: guarantees @balance == old(@balance) - amount: proved
 main.spk:7:5: expects amount <= @balance of Account.withdraw: proved
 11 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping
-contracts: 2 of 2 public methods state one
+contracts: 2 of 2 methods state one
 
 $ sparkle run src
 balance: 70

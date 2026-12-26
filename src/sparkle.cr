@@ -9,8 +9,8 @@ module Sparkle
       sparkle check PATH [--wrapping]          type-check without generating code;
                                                --wrapping lists the operations that wrap
       sparkle prove PATH [--strict]            prove the checks cannot fail (needs z3);
-                                               --strict also fails when a public method
-                                               states no contract, and lists each one
+                                               --strict also fails when a method states no
+                                               contract, and lists each one
       sparkle build PATH [-o DIR] [--release] [--prove] [--certificate FILE]
                                                compile; --release optimises the code
       sparkle run PATH [--release] [--prove] [-- args]

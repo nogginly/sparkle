@@ -301,7 +301,7 @@ The prover checks what you wrote, and is silent about what you did not. The last
 $ sparkle prove src --strict
 stack.spk:7:16: guarantees @items.size == old(@items.size) + 1: proved
 1 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping
-contracts: 1 of 2 public methods state one
+contracts: 1 of 2 methods state one
 stack.spk:11:11: Stack.clear states no contract
 ```
 
@@ -309,7 +309,8 @@ With `--strict` the exit code is 1 while any is listed. To satisfy it:
 
 - A method needs an `expects` or a `guarantees`. Say what it did: `guarantees @items.empty?`.
 - A message handler that changes a field needs an `expects`, or a `maintains` on its actor.
-- `Main`, constructors, plain getters and setters, `_` helpers, and methods that only print or return text are not counted.
+- A `_` helper is a method like any other: its callers know of it only what its clauses say. Its type's `maintains` is not checked after it, so state what it leaves true.
+- Constructors, plain getters and setters, and methods that only print or return text are not counted.
 
 The count shows that a clause is there, not that it is worth having. `guarantees true` counts, and proves nothing. A useful clause is one that a wrong body would break.
 

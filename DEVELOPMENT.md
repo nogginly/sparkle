@@ -73,7 +73,7 @@ Command                          | Description
 `bin/sparkle caps PATH...`       | Count capability annotations per file
 `bin/sparkle spec [PATH]`        | Run a project's examples, `spec/**/*_spec.spk`; `-e TEXT`, `FILE:LINE`, `--timeout SECONDS`
 `bin/sparkle format [PATH]`      | Lay out `.spk` files in one way; `--check` only names those that would change
-`bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`; `--strict` also fails when a public method states no contract
+`bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`; `--strict` also fails when a method states no contract
 `bin/sparkle verify-cert FILE`   | Re-check a certificate that `build --certificate FILE` wrote
 `bin/sparkle sign-cert FILE KEY` | Add a signature to a certificate
 
