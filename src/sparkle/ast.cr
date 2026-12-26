@@ -131,9 +131,14 @@ module Sparkle
 
   node Field, Node, name : String, type : TypeNode?, init : Expr?
 
+  # Where the clause of a trait's or an interface's method was written;
+  # `owner` is the method, as `Sink.put`.
+  record Source, file : String, line : Int32, col : Int32, owner : String
+
   # One condition of an `expects`, `guarantees` or `maintains` clause, with
-  # its source text; `kind` is the clause's word.
-  node Clause, Node, kind : String, cond : Expr, text : String
+  # its source text; `kind` is the clause's word. `source` is where a clause
+  # that a type takes from a trait or an interface was written.
+  node Clause, Node, kind : String, cond : Expr, text : String, source : Source? = nil
 
   # `&block : A, B -> C` in a method's parameters: the block's parameter
   # types and the type of its value.

@@ -704,7 +704,32 @@ fun box _spk_maintains(spk_after: String) =>
 - **Message handlers** take `expects`, checked when the message is processed, and `maintains`. `guarantees` on a handler is an error: no caller sees its end.
 - **Failure** writes `file:line:column: contract failed in Type.method: clause` to standard error and exits with status 1, through C's `fprintf` and `exit`, declared once per package with Pony FFI in a generated primitive `_SpkContract`. Output that other actors have not yet written, `env.out <~ print` included, may be lost.
 - **Builds.** `check` and `build` check every clause. `build --release` keeps only `expects`; `--contracts=all` keeps all three.
-- **Not yet**, each an error that says so: clauses on a yielding method, an abstract method or a `tag` method, and `maintains` in a trait, interface or primitive. A yielding `ref` method is not checked against `maintains`.
+- **Not yet**, each an error that says so: clauses on a yielding method or a `tag` method, and `maintains` in a trait, interface or primitive. A yielding `ref` method is not checked against `maintains`.
+
+#### Clauses on an abstract method
+
+An abstract method has no `end`, so its clauses are the lines right after it. The three words are reserved, so nothing else can start there.
+
+```crystal
+interface tag Sink
+  abstract on put(count : USize)
+    expects count <= 10
+end
+
+actor Small
+  include Sink
+  on put(n : USize)      # checks n <= 10
+    @out <~ print("#{n}")
+  end
+end
+```
+
+- **Taking over.** A type that includes a trait or an interface, directly or through another, takes the clauses of each method it defines, abstract or default there: every `guarantees`, added to its own, and the `expects`, unless it states an `expects` of its own, which replaces them. Of several included types that state `expects` for one method, the first counts. A method with another number of parameters takes nothing.
+- **Parameters** are matched by position, and may have other names. A parameter named after a method that the clause calls is an error.
+- **Failure.** The message gives the clause's place in the trait and the method that failed: `sink.spk:3:13: contract failed in Small.put: expects count <= 10`. A type error in the clause is reported there too, with the method that takes it.
+- **Without `include`**, a type that only fits an interface takes nothing, and nothing is checked when it runs. `sparkle prove` still compares the two.
+- `guarantees` on an `abstract on`, and `result` where nothing is returned, are errors, as on any method.
+- **Lowering.** `inherited.cr` copies the clauses onto the methods before the contracts are lowered. Each copied node has a position of its own on the method's line, from column 100,000 on, recorded in `origins` as an inlined method's is.
 
 #### `maintains` on a loop
 
@@ -878,7 +903,9 @@ A proof says nothing of a promise nobody wrote, so after the report `prove` says
 - **A trait or an interface:** each type of the program that includes the trait, or that has all of the interface's methods, may be the receiver. The `expects` of each one's method is an obligation at the call, `expects n <= 10 of Small.put`. Where it is not proved, the verdict is `not covered: …: it can fail, if this `Sink` is a `Small``, as the prover does not know which type it is.
 - **A union:** the `expects` of each member's method is an obligation.
 - **A method taken over from a trait:** a call on a type that includes the trait, and does not define the method, has the trait's `expects`.
-- **Nothing is assumed** of such an `expects` after the call. Nor are a trait's `guarantees` assumed at a call that may run another type's method, nor a trait's getter read in place when a type defines it again.
+- **Nothing is assumed** of such an `expects` after the call, nor is a trait's getter read in place when a type defines it again.
+- **When the trait's or the interface's method states an `expects`**, that is the obligation at the call. Each type of the program then answers for its own, once, at its method: `expects n <= 3 allows all that Sink.put does`, proved from the interface's `expects` and the type's `maintains`. A type that includes the trait can fail it with a `counterexample`; one that only fits is `not covered`, as it may never be used so. An `expects` that reads the object's state is `not covered` there, once, and not at every send. A type of a library package still has its `expects` listed at each call.
+- **The `guarantees`** of a trait's or an interface's method are assumed after the call, and what follows is `proved, assuming` each type's method whose own copy is not proved. An interface's are always `assuming every other Sink.size`, as a Pony type may fit it unseen, and so are a trait's when a type does not take them over. `--prove` drops no check that rests on such a proof.
 
 **Comparisons.** Both sides of a comparison have one type, so where the type of one side is known, the other is within its range: in `while i < words.size`, with `i` a `USize`, `i += 1` cannot overflow, whatever `words` is.
 

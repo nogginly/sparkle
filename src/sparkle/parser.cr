@@ -479,16 +479,22 @@ module Sparkle
           break unless accept_op(",")
         end
       end
-      body, expects, guarantees = bodiless ? {nil, [] of Clause, [] of Clause} : parse_method_body
+      body, expects, guarantees = bodiless ? {nil, *parse_abstract_clauses} : parse_method_body
       Method.new(start.line, start.col, kind, cap, self_recv, name, params, ret, body, nt.line, nt.col, expects, guarantees, block, forall)
     end
 
-    # A method's statements, `expects` and `guarantees`, up to its `end`.
-    private def parse_method_body : {Array(Expr), Array(Clause), Array(Clause)}
+    # The clauses on the lines after an abstract method, which has no `end`.
+    private def parse_abstract_clauses : {Array(Clause), Array(Clause)}
+      start = @i
+      skip_separators
+      return parse_method_clauses if tok.kw?("expects") || tok.kw?("guarantees")
+      @i = start
+      {[] of Clause, [] of Clause}
+    end
+
+    private def parse_method_clauses : {Array(Clause), Array(Clause)}
       expects = [] of Clause
       guarantees = [] of Clause
-      error(Rules.one_line_def(@lines[tok.line - 1]?.try(&.[0, tok.col - 1].strip))) if tok.op?("=")
-      skip_separators
       while tok.kw?("expects")
         expects.concat(parse_clause)
       end
@@ -496,6 +502,14 @@ module Sparkle
         guarantees.concat(parse_clause)
       end
       error("`expects` must come before `guarantees`") if tok.kw?("expects")
+      {expects, guarantees}
+    end
+
+    # A method's statements, `expects` and `guarantees`, up to its `end`.
+    private def parse_method_body : {Array(Expr), Array(Clause), Array(Clause)}
+      error(Rules.one_line_def(@lines[tok.line - 1]?.try(&.[0, tok.col - 1].strip))) if tok.op?("=")
+      skip_separators
+      expects, guarantees = parse_method_clauses
       at = tok
       body = parse_stmts
       body = [parse_handlers(at, body)] of Expr if tok.kw?("rescue") || tok.kw?("ensure")

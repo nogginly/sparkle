@@ -30,8 +30,47 @@ module Sparkle
     end
 
     # Whether a call of `decl`'s method `name` may run another type's.
+    # An interface's always may: a Pony type can fit it too.
     def overridden?(decl : TypeDecl, name : String) : Bool
-      open?(decl) && !targets(decl, name).empty?
+      decl.kind == "interface" || (open?(decl) && !targets(decl, name).empty?)
+    end
+
+    # The method `name` that `decl` declares, or a type it includes.
+    def declared(decl : TypeDecl, name : String) : Method?
+      own(decl, name) || ancestors(decl).each { |each| own(each, name).try { |found| return found } }
+    end
+
+    # The methods that must keep the `guarantees` of `decl`'s `m` for a call
+    # that may run any of them, as `Round.grow`; one more, `every other
+    # Shape.grow`, when the promise is not checked in all of them.
+    def keepers(decl : TypeDecl, m : Method) : Array(String)
+      found = targets(decl, m.name)
+      keep, other = found.partition { |target| m.guarantees.all? { |clause| same?(clause, target.method.guarantees) } }
+      names = keep.map { |target| "#{target.decl.name}.#{m.name}" }
+      names << "#{decl.name}.#{m.name}" if m.body
+      names << "every other #{decl.name}.#{m.name}" if decl.kind == "interface" || !other.empty?
+      names
+    end
+
+    # Whether `clauses` holds `clause`, or a copy of it or of what it copies.
+    def same?(clause : Clause, clauses : Array(Clause)) : Bool
+      clauses.any? { |each| each.text == clause.text && written(each) == written(clause) }
+    end
+
+    private def written(clause : Clause) : {Int32, Int32}
+      clause.source.try { |source| {source.line, source.col} } || {clause.line, clause.col}
+    end
+
+    # The methods of the traits and interfaces that `decl` includes or fits
+    # that a call may reach `decl`'s `m` through and that state `expects`,
+    # with their types, and whether `decl` includes it.
+    def callers(decl : TypeDecl, m : Method) : Array({TypeDecl, Method, Bool})
+      @named.values.compact_map do |each|
+        next if each.same?(decl) || !open?(each)
+        next unless conforms?(decl, each)
+        found = own(each, m.name)
+        {each, found, ancestors(decl).includes?(each)} if found && !found.expects.empty? && found.params.size == m.params.size
+      end
     end
 
     # Whether `decl` has a method `name`, its own or one it includes.
@@ -39,7 +78,7 @@ module Sparkle
       !own(decl, name).nil? || !method(decl, name).nil?
     end
 
-    private def open?(decl : TypeDecl) : Bool
+    def open?(decl : TypeDecl) : Bool
       decl.kind.in?("trait", "interface")
     end
 

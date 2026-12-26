@@ -79,6 +79,10 @@ module Sparkle
       @decl.methods.each do |method|
         validate(method)
         used = true if @all && loop_checks(method)
+        if method.body.nil?
+          methods << method
+          next
+        end
         guarantees = @all ? method.guarantees.reject { |clause| proved?([clause], Drops.guarantees(label(method))) } : [] of Clause
         checked = !maintains.empty? && maintained?(method) && !proved?(maintains, Drops.after(label(method)))
         any_checked ||= checked
@@ -112,6 +116,9 @@ module Sparkle
       if (g = m.guarantees.first?) && m.kind == "be"
         raise ParseError.new("a message handler cannot have `guarantees`: no caller sees its end", g.line, g.col)
       end
+      return if m.body || Contracts.returns_value?(m)
+      used = m.guarantees.find { |clause| Walk.find(clause.cond, &.is_a?(ResultRef)) } || return
+      raise ParseError.new("`result` in a method that returns nothing", used.line, used.col)
     end
 
     private def unsupported(at : Clause, what : String) : NoReturn
@@ -426,6 +433,9 @@ module Sparkle
     end
 
     private def place(clause : Clause) : String
+      if source = clause.source
+        return "#{File.basename(source.file)}:#{source.line}:#{source.col}"
+      end
       "#{@file}:#{clause.line}:#{clause.col}"
     end
 

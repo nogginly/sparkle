@@ -210,7 +210,7 @@ module Sparkle
           used = obligation.query.try(&.claim.scan(/[A-Za-z_]\w*/).map(&.[0]).to_set) || Set(String).new
           values = answer.values.compact_map { |sym, value| (name = obligation.names[sym]?) && used.includes?(sym) ? {name, value} : nil }
           if (through = obligation.through) && answer.verdict != :proved
-            hidden = obligation.copy_with(what: "not covered", reason: "#{obligation.what}: it can fail, if #{through}")
+            hidden = obligation.copy_with(what: "not covered", reason: "#{obligation.what}: #{through}")
             next Result.new(hidden, :not_covered, [] of {String, String})
           end
           Result.new(obligation, answer.verdict, values.sort)
@@ -251,6 +251,7 @@ module Sparkle
         decl.maintains.each { |clause| assume(clause) }
         @assumed.concat(maintainers(decl)) unless decl.maintains.empty?
       end
+      accepts(decl, m) unless m.self_recv || m.expects.empty?
       m.expects.each { |clause| assume(clause) }
       @entry = @vars.dup
       body = m.body || return
@@ -266,6 +267,30 @@ module Sparkle
       end
     end
 
+    # `m` must accept every call that a trait's or an interface's method
+    # allows, when `decl` includes it, or fits the interface: that method's
+    # `expects` must imply each of `m`'s own.
+    private def accepts(decl : TypeDecl, m : Method) : Nil
+      @dispatch.callers(decl, m).each do |open, declared, included|
+        saved = @facts.dup
+        scope = @vars.merge(declared.params.zip(m.params).compact_map { |theirs, own| @vars[own.name]?.try { |term| {theirs.name, term} } }.to_h)
+        in_scope(scope, scope, decl) { declared.expects.each { |clause| assume(clause) } }
+        (m.expects.reject { |clause| @dispatch.same?(clause, declared.expects) }).each { |clause| accept(clause, m, "#{open.name}.#{m.name}", included ? nil : "it can fail, if a `#{decl.name}` is used as `#{open.name}`") }
+        @facts = saved
+      end
+    end
+
+    private def accept(clause : Clause, m : Method, open : String, through : String?) : Nil
+      what = "expects #{clause.text}#{" of #{@label}" if clause.source} allows all that #{open} does"
+      through = "it reads the object's state, which `#{open}` says nothing of" if reads_state?(clause, m)
+      claim = bool(clause_term(clause.cond))
+      obligation(clause, what, claim)
+      @facts.pop
+      @obligations[-1] = @obligations[-1].copy_with(through: through) if through
+    rescue Untranslatable
+      uncovered(clause, "#{what}: #{through || "it uses something the prover cannot model"}")
+    end
+
     # The methods that must keep `decl`'s `maintains`.
     private def maintainers(decl : TypeDecl) : Array(String)
       decl.methods.select { |method| method.body && maintained?(method) }.map { |method| "#{decl.name}.#{method.name}" }
@@ -279,7 +304,7 @@ module Sparkle
       @result = result
       where = at ? " (return at #{at.line}:#{at.col})" : ""
       @promising = true
-      m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}#{where}", Drops.guarantees(@label)) }
+      m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}#{" in #{@label}" if clause.source}#{where}", Drops.guarantees(@label)) }
       decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}", Drops.after(@label)) } if maintained?(m)
     ensure
       @promising = false
@@ -412,8 +437,8 @@ module Sparkle
     private def obligation(at : Node, what : String, claim : String, op : String = "") : Nil
       return @facts << claim if @silent
       query = Smt::Query.new(@decls.dup, @definitions + @facts, claim, @inputs.keys)
-      col, inlined = column(at)
-      @obligations << Obligation.new(@file, at.line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id, op: op, path: @path, at: {at.line, at.col}, sizes: @stirred ? @sizes.dup : [] of String)
+      file, line, col, inlined = position(at)
+      @obligations << Obligation.new(file, line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id, op: op, path: @path, at: {at.line, at.col}, sizes: @stirred ? @sizes.dup : [] of String)
       @facts << claim
     end
 
@@ -421,8 +446,8 @@ module Sparkle
     # any; `stops` when the walk of the method ends there.
     private def uncovered(at : Node, reason : String, op : String = "", stops : Bool = false) : Nil
       return if @silent
-      col, inlined = column(at)
-      @obligations << Obligation.new(@file, at.line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"), method: @label, promise: @promising, node: at.object_id, op: op, path: @path, at: {at.line, at.col}, stops: stops)
+      file, line, col, inlined = position(at)
+      @obligations << Obligation.new(file, line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"), method: @label, promise: @promising, node: at.object_id, op: op, path: @path, at: {at.line, at.col}, stops: stops)
     end
 
     # `@f += 1`, or another literal: a counter, whose overflow is reported
@@ -431,6 +456,15 @@ module Sparkle
       return unless what == "overflow" && at.is_a?(OpAssign) && at.op == "+"
       target, amount = at.target, at.value
       "@#{target.name} += #{amount.text}" if target.is_a?(IVarRef) && amount.is_a?(IntLit)
+    end
+
+    # Where to report a check: a clause taken from a trait or an interface,
+    # where it was written.
+    private def position(at : Node) : {String, Int32, Int32, String}
+      if at.is_a?(Clause) && (source = at.source)
+        return {File.basename(source.file), source.line, source.col, ""}
+      end
+      {@file, at.line, *column(at)}
     end
 
     # A node's column, or column 1 and a note for a node copied in by
@@ -1496,13 +1530,22 @@ module Sparkle
       id = after_unseen(object, decl, m, e) || made
       after = after_call(scope, result, own, id)
       kept = (own || !id.nil?) && maintained?(m)
-      return result if @dispatch.overridden?(decl, m.name)
       in_scope(after, entry, decl) do
         m.guarantees.each { |clause| assume(clause) }
         decl.maintains.each { |clause| assume(clause) } if kept
       end
-      @assumed << "#{decl.name}.#{m.name}" if !m.guarantees.empty? || (kept && !decl.maintains.empty?)
+      trust(decl, m, kept && !decl.maintains.empty?)
       result
+    end
+
+    # Names the methods whose promises a call of `m` has just assumed: its
+    # `guarantees`, and the type's rule when `ruled`.
+    private def trust(decl : TypeDecl, m : Method, ruled : Bool) : Nil
+      if @dispatch.open?(decl)
+        @assumed.concat(@dispatch.keepers(decl, m)) unless m.guarantees.empty?
+      elsif ruled || !m.guarantees.empty?
+        @assumed << "#{decl.name}.#{m.name}"
+      end
     end
 
     # What the clauses of a method see once a call of it has returned.
@@ -1628,6 +1671,7 @@ module Sparkle
       end
       clauses.each do |clause, what|
         in_scope(scope, scope, decl) { obligation(e, what, bool(clause_term(clause.cond))) }
+        @facts.pop if @dispatch.open?(decl)
       rescue Untranslatable
         why = !own && reads_state?(clause, m) ? "it reads the object's state, which the prover does not know here#{lost_at(e)}" : "it uses something the prover cannot model"
         uncovered(e, "#{what}: #{why}")
@@ -1645,9 +1689,17 @@ module Sparkle
       end
       targets.uniq!(&.method.object_id).each do |target|
         scope = bindings(target.method, args, named)
-        hidden = target.through.try { |name| "this `#{name}` is a `#{target.decl.name}`" }
+        hidden = target.through.try { |name| "it can fail, if this `#{name}` is a `#{target.decl.name}`" }
+        next if hidden && accepted?(target, decls, e.name)
         target.method.expects.each { |clause| other_expects(e, target, clause, scope, hidden) }
       end
+    end
+
+    # Whether what `target` expects is proved where it is written, against
+    # what the trait or interface of the call states.
+    private def accepted?(target : Dispatch::Target, decls : Array(TypeDecl), name : String) : Bool
+      return false unless @root.any? { |i| @programs[i].items.any?(&.same?(target.decl)) }
+      decls.all? { |decl| @dispatch.declared(decl, name).try { |declared| !declared.expects.empty? } }
     end
 
     private def other_expects(e : Call, target : Dispatch::Target, clause : Clause, scope : Hash(String, Term), hidden : String?) : Nil
