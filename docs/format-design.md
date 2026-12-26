@@ -1,6 +1,6 @@
 # `sparkle format`: a code formatter
 
-A proposal; nothing here is built. `sparkle format` lays out Sparkle source in one way, as `crystal tool format` does for Crystal, so that nobody, person or model, spends thought on it. The trials below were run by hand on 2026-12-26.
+The design, agreed on 2026-12-26 and not yet built. `sparkle format` lays out Sparkle source in one way, as `crystal tool format` does for Crystal, so that nobody, person or model, spends thought on it. The trials below were run by hand on 2026-12-26.
 
 ## What it does
 
@@ -123,9 +123,7 @@ There are no options and no configuration file.
 
 ## Decisions
 
-Each needs the user's answer before the code is written.
-
-1. **A block after `=`.** Crystal lines the block up with its first word; we have written both ways, 1 against 3.
+1. **A block after `=` lines up with its first word,** A below, as in Crystal. Our files have it both ways, 1 against 3.
 
    ```crystal
    size = if n < 5        # A: as Crystal
@@ -141,13 +139,13 @@ Each needs the user's answer before the code is written.
    end
    ```
 
-   *Recommended: A.* It is what Crystal's formatter does, and what a model wrote unasked. B keeps a change of name from moving the lines below it.
+   It is also what a model wrote unasked. The price is that a change of name moves the lines below it, which B avoids.
 
-2. **Lining up columns.** Crystal lines up consecutive constants, `LIMIT       = 10`, one-line `when`s and trailing comments. *Recommended: as Crystal*, for the same reason.
+2. **Columns are lined up as in Crystal**: consecutive constants, `LIMIT       = 10`, one-line `when`s and trailing comments.
 
-3. **Sparkle in Markdown.** The skill and `learn/` hold 172 `crystal` blocks. *Recommended: not in the command*; a spec checks that each one that parses is already formatted, so that a model learns one layout.
+3. **The command leaves Sparkle in Markdown alone.** The skill and `learn/` hold 172 `crystal` blocks; a spec checks that each one that parses is already formatted, so that a model learns one layout.
 
-4. **In CI.** *Recommended: yes*, `sparkle format --check` on `examples/`, `bench/`, `stdlib/`, in the same change that formats them.
+4. **CI runs `sparkle format --check`** on `examples/`, `bench/` and `stdlib/`, from the change that formats them.
 
 ## How it is tested
 
