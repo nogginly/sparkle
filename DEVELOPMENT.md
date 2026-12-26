@@ -72,7 +72,7 @@ Command                          | Description
 `bin/sparkle run PATH [-- args]` | Compile, unoptimised, and run a program; `--release` optimises, and `--prove` drops the checks proved to hold, with `build` too
 `bin/sparkle caps PATH...`       | Count capability annotations per file
 `bin/sparkle spec [PATH]`        | Run a project's examples, `spec/**/*_spec.spk`; `-e TEXT`, `FILE:LINE`, `--timeout SECONDS`
-`bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`
+`bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`; `--strict` also fails when a public method states no contract
 `bin/sparkle verify-cert FILE`   | Re-check a certificate that `build --certificate FILE` wrote
 `bin/sparkle sign-cert FILE KEY` | Add a signature to a certificate
 

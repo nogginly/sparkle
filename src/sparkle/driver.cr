@@ -13,6 +13,7 @@ require "./ponyc/compiler"
 require "./ponyc/session"
 require "./openssl"
 require "./prover"
+require "./coverage"
 require "./certificate"
 
 module Sparkle
@@ -227,24 +228,31 @@ module Sparkle
     end
 
     # Proves what it can of the checks in the package at `path`, printing a
-    # line per obligation and wrapping operation to `output`. Returns 1 when a
-    # check may fail, the solver gave up, or the program does not compile.
-    def self.prove(path : String, output : IO = STDOUT, err : IO = STDERR) : Int32
+    # line per obligation and wrapping operation to `output`, then how many
+    # public methods state a contract. Returns 1 when a check may fail, the
+    # solver gave up, or the program does not compile. With `strict`, also
+    # lists the methods that state none, and returns 1 when there are any.
+    def self.prove(path : String, output : IO = STDOUT, err : IO = STDERR, strict : Bool = false) : Int32
       proof = proof(path, err) || return 1
       output.print proof.text
-      proof.results.any?(&.verdict.in?(:counterexample, :unknown)) ? 1 : 0
+      Coverage.summary(proof.coverage).try { |line| output.puts line }
+      silent = strict ? proof.coverage.reject(&.stated) : [] of Coverage::Entry
+      silent.each { |entry| output.puts "#{entry.file}:#{entry.line}:#{entry.col}: #{entry.label} states no contract" }
+      silent.empty? && proof.results.none?(&.verdict.in?(:counterexample, :unknown)) ? 0 : 1
     end
 
     # What `prove` found: its results, its report, the inliner's origins
     # for the positions it names, and the root package's files.
-    # `all` lists every source file.
-    private record Proof, results : Array(Prover::Result), text : String, origins : Hash({String, Int32, Int32}, Inliner::Origin), files : Set(String), all : Array(String)
+    # `all` lists every source file, and `coverage` the methods that could
+    # state a contract.
+    private record Proof, coverage : Array(Coverage::Entry), results : Array(Prover::Result), text : String, origins : Hash({String, Int32, Int32}, Inliner::Origin), files : Set(String), all : Array(String)
 
     # Runs the prover on the package at `path`; nil, with the reason on
     # `err`, when the program does not compile or z3 cannot be run.
     private def self.proof(path : String, err : IO) : Proof?
       project = load_project(path, err, lower_contracts: false) || return
       wrapping = wrapping_of(project)
+      coverage = project.units.last.files.flat_map { |i| Coverage.entries(project.files[i], project.programs[i]) }
       current = 0
       session = Ponyc::Session.new(project.home)
       begin
@@ -267,7 +275,7 @@ module Sparkle
         end.types
         root = project.units.last.files
         results = Prover.new(project.files, project.programs, root, types).collect.results
-        Proof.new(results, Rules.without_holders(ProofReport.text(results, wrapping)), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set, project.files)
+        Proof.new(coverage, results, Rules.without_holders(ProofReport.text(results, wrapping)), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set, project.files)
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)
         nil

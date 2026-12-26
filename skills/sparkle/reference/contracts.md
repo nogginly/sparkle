@@ -235,6 +235,26 @@ dropped 0 of 0 arithmetic checks and 2 of 2 contract checks
 - A block that ends with a checkpoint has the value `None`. For `map`, end with the value: `xs.map { |x| y = x * 2; maintains y >= x; y }`.
 - `sparkle prove` starts the loop at the checkpoint. It proves the clause where the first pass reaches it. Then, assuming the clause there, it walks the rest of the body and the next pass up to the checkpoint, and proves it again. After the loop, the last pass reached the checkpoint. For `times`, the last run's `i` is `count - 1`, so the clause above gives `@taken.size == count`. A clause at the top cannot name `i`, so it cannot say this.
 
+## Methods without a contract
+
+The prover checks what you wrote, and is silent about what you did not. The last line of its report says how much that is, and `--strict` names the methods:
+
+```text
+$ sparkle prove src --strict
+stack.spk:7:16: guarantees @items.size == old(@items.size) + 1: proved
+1 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping
+contracts: 1 of 2 public methods state one
+stack.spk:11:11: Stack.clear states no contract
+```
+
+With `--strict` the exit code is 1 while any is listed. To satisfy it:
+
+- A method needs an `expects` or a `guarantees`. Say what it did: `guarantees @items.empty?`.
+- A message handler that changes a field needs an `expects`, or a `maintains` on its actor.
+- `Main`, constructors, plain getters and setters, `_` helpers, and methods that only print or return text are not counted.
+
+The count shows that a clause is there, not that it is worth having. `guarantees true` counts, and proves nothing. A useful clause is one that a wrong body would break.
+
 ## Builds
 
 | Command | Checks |

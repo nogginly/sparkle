@@ -22,7 +22,7 @@ Run every command from the project's directory, `account/`.
 |---|---|---|
 | 1. Write a type with its contracts | `sparkle check src` | it prints nothing and exits 0 |
 | 2. Write its spec | `sparkle spec` | `0 failures` |
-| 3. Prove it | `sparkle prove src` | `0 unproved` |
+| 3. Prove it | `sparkle prove src --strict` | `0 unproved`, and no method is listed as stating no contract |
 | 4. Run it | `sparkle run src` | the output is right |
 
 Take one type through steps 1 to 3 before you start the next. After any change to the code, run steps 1 to 3 again: a fix for the prover can break an example.
@@ -93,11 +93,12 @@ $ sparkle spec
 ..
 2 examples, 0 failures
 
-$ sparkle prove src
+$ sparkle prove src --strict
 account.spk:2:13: maintains @balance >= 0 after Account.withdraw: proved
 account.spk:13:16: guarantees @balance == old(@balance) - amount: proved
 main.spk:7:5: expects amount <= @balance of Account.withdraw: proved
 11 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping
+contracts: 2 of 2 public methods state one
 
 $ sparkle run src
 balance: 70
@@ -109,7 +110,7 @@ balance: 70
 
 - **A type that holds state** gets a `maintains` for what is always true of it.
 - **A method that changes state or computes a value** gets a `guarantees` for what it did, and an `expects` for what it needs.
-- **A plain getter, or a `Main` that prints,** needs none. Do not write a clause that says nothing, such as `guarantees true`.
+- **A plain getter, or a `Main` that prints,** needs none. Do not write a clause that says nothing, such as `guarantees true`, to satisfy `--strict`.
 - **Each public method** gets an example of ordinary use and one at an edge: empty, zero, the largest value.
 - **Each `expects`** gets an `expect_stop`. Each condition is reported on its own, so name one: `"expects amount <= @balance"`.
 - **What the prover cannot model**, reported as `not covered`, needs an example most of all.

@@ -128,7 +128,7 @@ describe "language docs" do
     Process.find_executable("z3") || pending!("z3 not found")
     files, sessions = project_page(File.join(ROOT, "skills", "sparkle", "reference", "projects.md"))
     files.size.should eq 4
-    sessions.keys.should eq ["sparkle spec", "sparkle prove src", "sparkle run src"]
+    sessions.keys.should eq ["sparkle spec", "sparkle prove src --strict", "sparkle run src"]
     dir = File.tempname("project")
     begin
       files.each do |name, content|
