@@ -63,6 +63,7 @@ left 70
 - Between a program's own actors, `expects` is the right tool: `on square(n : USize)` with `expects n <= 100` is a promise the sender's code must keep, and `sparkle prove` checks it at each `<~`. Give the next actor the same clause, and the bound travels down the pipeline.
 - Through an interface, `sink <~ put(n)`, the prover checks the `expects` of every type of the program that fits the interface. One it cannot prove is `not covered`, and names the type.
 - An `expects` that reads the actor's fields, `expects @in_flight > 0`, is about when a message is processed, not when it is sent, so at each `<~` it is `not covered`. That is no fault in your program: keep the clause, which runs with each message, and test the whole exchange in a spec. Where a rule can be a `maintains` instead, the prover can prove it.
+- Do not repeat a type's `maintains` as an `expects` of its handlers or public methods. It already holds when they start, and the prover assumes it there. The copy proves nothing more, and is one more `not covered` line at each `<~`. Write only what the rule does not say: with `maintains @in_flight <= 5`, the handler needs `expects @in_flight > 0`.
 - Do not turn an impossible state into a silent skip, as `if @in_flight > 0` around `@in_flight -= 1` does: a stray message then goes unnoticed. Write `expects @in_flight > 0`.
 - A clause that the type already gives, such as `xs.size >= 0`, says nothing: a size is unsigned.
 - `expects`, `guarantees` and `maintains` are reserved words.

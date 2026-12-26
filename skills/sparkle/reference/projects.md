@@ -112,6 +112,8 @@ balance: 70
 - **A type that holds state** gets a `maintains` for what is always true of it.
 - **A method that changes state or computes a value** gets a `guarantees` for what it did, and an `expects` for what it needs.
 - **A plain getter, or a `Main` that prints,** needs none. Do not write a clause that says nothing, such as `guarantees true`, to satisfy `--strict`.
+- **An interface** needs no spec of its own: an example that sends to a stand-in tests the stand-in.
+- **Actors that work together** get one example with the real ones wired as `main.spk` does, and a stand-in only for the output.
 - **Each branch** gets an example, the error ones too: an unknown word, a bad number.
 - **Each public method** gets an example of ordinary use and one at an edge: empty, zero, the largest value.
 - **Each `expects`** gets an `expect_stop`. Each condition is reported on its own, so name one: `"expects amount <= @balance"`.

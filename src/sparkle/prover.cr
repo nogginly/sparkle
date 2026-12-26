@@ -166,6 +166,7 @@ module Sparkle
     @silent = false
     @foreign = false
     @copies = {} of String => Hash(String, String?)
+    @bare_calls = {} of UInt64 => Call
     @walks = 0
     @walking = [] of UInt64
 
@@ -1560,7 +1561,8 @@ module Sparkle
         return inline(body)
       end
       return unknown(e) if @clause || @decl.try { |decl| !@dispatch.method?(decl, e.name) }
-      call(Call.new(e.line, e.col, nil, e.name, [] of Expr, [] of NamedArg, nil, false, e.line, e.col))
+      made = @bare_calls[e.object_id] ||= Call.new(e.line, e.col, nil, e.name, [] of Expr, [] of NamedArg, nil, false, e.line, e.col)
+      call(made)
     end
 
     # The type and method a call reaches, and whether it is on the object

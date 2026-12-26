@@ -87,6 +87,8 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 
 - Branch `hidden-callees`, stacked on `helper-objects`, came from the third run of exercise 8b. A call through an interface, a trait or a union left the `expects` of the methods it may run out of the report, and a trait's `guarantees` were trusted though a type overrides the method, so `--prove` could drop a check that fails. `src/sparkle/dispatch.cr` now finds the methods a call may run (spec *Calls that may run one of several methods*). An abstract method still takes no clause; if it could, an interface could state the `expects` itself, and a sender be proved without knowing the receivers.
 
+- Branch `repeated-checks`, stacked on `hidden-callees`, came from the fourth run of exercise 8b: a bare call in a block that the prover unrolls was reported once per run, which inflated the count, and the skill now says not to repeat a `maintains` as an `expects`, and that an interface needs no spec.
+
 ## What's next
 
 1. **Tools.** `sparkle format`, then `sparkle lint`, a design note and a branch each. The formatter needs the lexer to keep comments, which it drops; the linter shares that. An exercise for the model experiment: write the specs of an earlier program.

@@ -2398,4 +2398,26 @@ describe "sparkle prove" do
     lines.count(&.includes?("guarantees @n == old(@n): counterexample")).should eq 2
     lines.count(&.includes?("expects n <= 10 of Bumper.add: counterexample")).should eq 3
   end
+
+  it "reports a check of a bare call once, however often a block runs" do
+    lines = prove(<<-SPK)[1]
+      class C
+        @n : USize = 0
+
+        def ref start
+          expects @n == 0
+          5.times do
+            step
+          end
+        end
+
+        def ref step
+          expects @n < 5
+          guarantees @n == old(@n) + 1
+          @n += 1
+        end
+      end
+      SPK
+    lines.count("p.spk:7:7: expects @n < 5 of C.step: proved").should eq 1
+  end
 end
