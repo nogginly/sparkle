@@ -163,9 +163,19 @@ module Sparkle
       elsif fresh || first_in?(top)
         top.header = nil
         top.element = top.inner
+      elsif operand?(token, top)
+        top.element
       else
         top.header || top.element + INDENT
       end
+    end
+
+    # Whether `token` goes on with a sum, or the like, that has its own lines
+    # in the bracket `top`: its operands stand in one column.
+    private def operand?(token : Token, top : Frame) : Bool
+      last = @prev || return false
+      return false if !top.bracket? || top.element != top.inner || token.op?(".")
+      last.kind.op? && !last.text.in?(".", ")", "]", "}")
     end
 
     # Whether the next token starts an element of the bracket `top`, or

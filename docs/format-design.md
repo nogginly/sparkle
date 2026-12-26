@@ -117,7 +117,7 @@ Crystal's, wherever Crystal has the same syntax, so that its formatter can settl
 - **The file** ends with one newline, has no trailing space, and tabs that indent become spaces.
 - **Left as written:** the inside of a string, `#{…}` included, numbers, and whether a space stands before a parenthesis or a bracket, as `f (x)` is not `f(x)`.
 
-Two differences from Crystal follow from moving tokens and nothing else. Crystal adds a comma after the last element of a list that spans lines, which would be a new token. And it lines up `a ||` with the `b` on the next line, where our files indent `b` one step.
+Two differences from Crystal follow from moving tokens and nothing else. Crystal adds a comma after the last element of a list that spans lines, which would be a new token. And it lines up `a ||` with the `b` on the next line, where our files indent `b` one step; inside a bracket, where the operands have lines of their own, both line them up.
 
 There are no options and no configuration file.
 

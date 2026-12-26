@@ -118,6 +118,13 @@ describe Sparkle::Formatter do
       end
       foo(1,
       2)
+      foo(
+      "a"+
+      "b"+
+      "c",
+      z
+      .y
+      )
       foo.bar
       .baz{|z|z+1}
       .each do|v|
