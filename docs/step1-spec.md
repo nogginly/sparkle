@@ -873,6 +873,13 @@ A proof says nothing of a promise nobody wrote, so after the report `prove` says
 - An actor's fields change only through its own code, but an array it shares may be changed by a call on any object that can reach an array of that type.
 - A call on a type's name, `Util.poke(x)` or `Poker.new(x)`, counts as one on another object when it is given an object. A method of a number, a tuple's part, and a method of a `String` given plain values reach nothing.
 
+**Calls that may run one of several methods.** The type a call is written on does not always name the method that runs.
+
+- **A trait or an interface:** each type of the program that includes the trait, or that has all of the interface's methods, may be the receiver. The `expects` of each one's method is an obligation at the call, `expects n <= 10 of Small.put`. Where it is not proved, the verdict is `not covered: …: it can fail, if this `Sink` is a `Small``, as the prover does not know which type it is.
+- **A union:** the `expects` of each member's method is an obligation.
+- **A method taken over from a trait:** a call on a type that includes the trait, and does not define the method, has the trait's `expects`.
+- **Nothing is assumed** of such an `expects` after the call. Nor are a trait's `guarantees` assumed at a call that may run another type's method, nor a trait's getter read in place when a type defines it again.
+
 **Comparisons.** Both sides of a comparison have one type, so where the type of one side is known, the other is within its range: in `while i < words.size`, with `i` a `USize`, `i += 1` cannot overflow, whatever `words` is.
 
 **Bits.** `a & m`, `m` a literal, lies from 0 to `m`; `a >> n`, `n` a literal below the width of `a`, is `a` divided by 2ⁿ and rounded down. Of `|`, `^` and `<<` the prover knows only the type.

@@ -561,6 +561,32 @@ describe "sparkle build --prove" do
     said.should contain "dropped 1 of 1 arithmetic checks"
   end
 
+  it "keeps a check that rests on a trait's promise when a type overrides the method" do
+    _, said, _, _ = build_proved(<<-SPK)
+      trait Shape
+        def ref grow : USize
+          guarantees result <= 10
+          5
+        end
+      end
+
+      class Round
+        include Shape
+        def ref grow : USize
+          900
+        end
+      end
+
+      primitive P
+        def by_trait(s : ref Shape) : USize
+          guarantees result <= 10
+          s.grow
+        end
+      end
+      SPK
+    said.should contain "1 of 2 contract checks"
+  end
+
   it "forgets a field another method assigns" do
     _, said, _, _ = build_proved(<<-SPK)
       class C

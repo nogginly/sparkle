@@ -3,6 +3,7 @@ require "./rules"
 require "./contracts"
 require "./audit"
 require "./smt"
+require "./dispatch"
 require "./reach"
 require "./drops"
 
@@ -22,7 +23,7 @@ module Sparkle
     # an operation, `op` names it as `Drops.op` does, `path` and `at` give
     # the file and the node's own position, and `sizes` lists the symbols
     # that stand for an array's size (see `Drops`).
-    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil
 
     # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
     # or `:not_covered`, with the inputs' values for a counterexample.
@@ -176,6 +177,7 @@ module Sparkle
         program.items.each { |item| @named[item.name] = item if item.is_a?(TypeDecl) }
       end
       @reach = Reach.new(@programs, @named)
+      @dispatch = Dispatch.new(@named)
       @programs.each_with_index { |program, i| program.items.each { |item| @homes[item.object_id] = @files[i] } }
     end
 
@@ -206,6 +208,10 @@ module Sparkle
         if answer.is_a?(Smt::Answer)
           used = obligation.query.try(&.claim.scan(/[A-Za-z_]\w*/).map(&.[0]).to_set) || Set(String).new
           values = answer.values.compact_map { |sym, value| (name = obligation.names[sym]?) && used.includes?(sym) ? {name, value} : nil }
+          if (through = obligation.through) && answer.verdict != :proved
+            hidden = obligation.copy_with(what: "not covered", reason: "#{obligation.what}: it can fail, if #{through}")
+            next Result.new(hidden, :not_covered, [] of {String, String})
+          end
           Result.new(obligation, answer.verdict, values.sort)
         else
           Result.new(obligation, :not_covered, [] of {String, String})
@@ -970,6 +976,7 @@ module Sparkle
       named = e.named.to_h { |arg| {arg.name, term(arg.value)} }
       @stirred = true if !reserves?(e) && stirs?(e, args + named.values)
       object = receiver.try { |found| tracked(found) }
+      others_expect(e, args, named)
       if target = callee(e, object)
         return contracted(e, target, args, named, object)
       end
@@ -1446,7 +1453,7 @@ module Sparkle
       return if @depth >= 3
       m = decl.try(&.methods.find { |each| each.name == name && !each.self_recv }) || return
       return unless m.params.empty? && m.kind == "def" && m.expects.empty?
-      return if mutates?(m)
+      return if mutates?(m) || (decl && @dispatch.overridden?(decl, name))
       body = m.body || return
       body.size == 1 ? body[0] : nil
     end
@@ -1471,7 +1478,7 @@ module Sparkle
       entry = own ? scope.merge(fields(@vars)) : scope
       entry = shared_vars(@vars).merge(scope).merge(state(object)) if object
       expects(e, decl, m, own, entry)
-      followed(e, target, terms, scope, entry, object) || unseen(e, target, terms, scope, entry, object)
+      (followed(e, target, terms, scope, entry, object) unless @dispatch.overridden?(decl, m.name)) || unseen(e, target, terms, scope, entry, object)
     end
 
     # A call whose body the walk does not follow: what it may change is
@@ -1488,6 +1495,7 @@ module Sparkle
       id = after_unseen(object, decl, m, e) || made
       after = after_call(scope, result, own, id)
       kept = (own || !id.nil?) && maintained?(m)
+      return result if @dispatch.overridden?(decl, m.name)
       in_scope(after, entry, decl) do
         m.guarantees.each { |clause| assume(clause) }
         decl.maintains.each { |clause| assume(clause) } if kept
@@ -1551,7 +1559,7 @@ module Sparkle
       if body = getter(e.name)
         return inline(body)
       end
-      return unknown(e) if @clause || @decl.try(&.methods.none? { |method| method.name == e.name && !method.self_recv })
+      return unknown(e) if @clause || @decl.try { |decl| !@dispatch.method?(decl, e.name) }
       call(Call.new(e.line, e.col, nil, e.name, [] of Expr, [] of NamedArg, nil, false, e.line, e.col))
     end
 
@@ -1572,6 +1580,20 @@ module Sparkle
       m ||= decl.methods.find { |each| each.name == e.name && !each.self_recv } if static && decl.kind == "primitive"
       m || return
       {decl, m, !static && (recv.nil? || recv.is_a?(SelfRef))}
+    end
+
+    # The types a call's receiver may have: more than one for a union.
+    private def receiver_decls(e : Call) : Array(TypeDecl)
+      case recv = e.recv
+      when Nil, SelfRef then [@decl].compact
+      when TypeRef      then [(type = recv.type).is_a?(NamedType) ? @named[type.name]? : nil].compact
+      else
+        printed = @receivers[{@path, e.name_line, e.name_col}]? || return [] of TypeDecl
+        while printed.includes?('[')
+          printed = printed.gsub(/\[[^\[\]]*\]/, "")
+        end
+        printed.split("->").last.scan(/\b[A-Z]\w*/).compact_map { |name| @named[name[0]]? }.uniq!
+      end
     end
 
     private def receiver_decl(e : Call) : TypeDecl?
@@ -1608,6 +1630,35 @@ module Sparkle
         why = !own && reads_state?(clause, m) ? "it reads the object's state, which the prover does not know here#{lost_at(e)}" : "it uses something the prover cannot model"
         uncovered(e, "#{what}: #{why}")
       end
+    end
+
+    # The `expects` of the methods that the call may run besides the one that
+    # `callee` finds. Nothing is assumed of them after it, as another may run.
+    private def others_expect(e : Call, args : Array(Term), named : Hash(String, Term)) : Nil
+      return if @silent
+      decls = receiver_decls(e)
+      targets = decls.flat_map { |decl| @dispatch.targets(decl, e.name) }
+      if decls.size > 1
+        decls.each { |decl| decl.methods.each { |each| targets << Dispatch::Target.new(decl, each, nil) if each.name == e.name && !each.self_recv } }
+      end
+      targets.uniq!(&.method.object_id).each do |target|
+        scope = bindings(target.method, args, named)
+        hidden = target.through.try { |name| "this `#{name}` is a `#{target.decl.name}`" }
+        target.method.expects.each { |clause| other_expects(e, target, clause, scope, hidden) }
+      end
+    end
+
+    private def other_expects(e : Call, target : Dispatch::Target, clause : Clause, scope : Hash(String, Term), hidden : String?) : Nil
+      what = "expects #{clause.text} of #{target.decl.name}.#{target.method.name}"
+      claim = nil
+      in_scope(scope, scope, target.decl) { claim = bool(clause_term(clause.cond)) }
+      return unless claim
+      obligation(e, what, claim)
+      @facts.pop
+      @obligations[-1] = @obligations[-1].copy_with(through: hidden) if hidden
+    rescue Untranslatable
+      why = reads_state?(clause, target.method) ? "it reads the object's state, which the prover does not know here" : "it uses something the prover cannot model"
+      uncovered(e, "#{what}: #{why}")
     end
 
     # Whether `clause` of `m` reads a field, or calls a method, of its object.

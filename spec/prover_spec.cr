@@ -2180,4 +2180,222 @@ describe "sparkle prove" do
       SPK
     lines.should contain "p.spk:10:16: guarantees @lines.size == old(@lines.size): proved"
   end
+
+  it "lists the expects of each type that may stand behind an interface" do
+    lines = prove(<<-SPK)[1]
+      interface tag Sink
+        abstract on put(n : USize)
+      end
+
+      interface Meter
+        abstract def ref add(n : USize)
+      end
+
+      actor Small
+        @total : USize = 0
+        on put(n : USize)
+          expects n <= 10
+          @total = n
+        end
+      end
+
+      class Gauge
+        @total : USize = 0
+        def ref add(n : USize)
+          expects n <= 10
+          @total = n
+        end
+      end
+
+      primitive Calls
+        def run
+          direct(Small.new)
+          through(Small.new)
+          call(Gauge.new)
+        end
+
+        def direct(s : Small)
+          s <~ put(50)
+        end
+
+        def through(s : Sink)
+          s <~ put(50)
+        end
+
+        def call(g : Meter)
+          g.add(50)
+        end
+      end
+      SPK
+    lines.should contain "p.spk:33:5: expects n <= 10 of Small.put: counterexample"
+    lines.should contain "p.spk:37:5: not covered: expects n <= 10 of Small.put: it can fail, if this `Sink` is a `Small`"
+    lines.should contain "p.spk:41:5: not covered: expects n <= 10 of Gauge.add: it can fail, if this `Meter` is a `Gauge`"
+  end
+
+  it "proves an expects through an interface for every type it may be" do
+    lines = prove(<<-SPK)[1]
+      interface tag Sink
+        abstract on put(n : USize)
+      end
+
+      interface Meter
+        abstract def ref add(n : USize)
+      end
+
+      actor Small
+        @total : USize = 0
+        on put(n : USize)
+          expects n <= 10
+          @total = n
+        end
+      end
+
+      class Gauge
+        @total : USize = 0
+        def ref add(n : USize)
+          expects n <= 10
+          @total = n
+        end
+      end
+
+      primitive Calls
+        def run
+          direct(Small.new)
+          through(Small.new)
+          call(Gauge.new)
+        end
+
+        def direct(s : Small)
+          s <~ put(5)
+        end
+
+        def through(s : Sink)
+          s <~ put(5)
+        end
+
+        def call(g : Meter)
+          g.add(5)
+        end
+      end
+      SPK
+    lines.count(&.ends_with?(": proved")).should eq 3
+  end
+
+  it "trusts no promise of a trait's method that a type overrides" do
+    lines = prove(<<-SPK)[1]
+      trait Shape
+        def ref grow(n : USize) : USize
+          guarantees result <= 10
+          5
+        end
+      end
+
+      class Round
+        include Shape
+        def ref grow(n : USize) : USize
+          expects n <= 3
+          900
+        end
+      end
+
+      class Flat
+        include Shape
+      end
+
+      class Box1
+        def ref put(n : USize)
+          expects n <= 10
+        end
+      end
+
+      class Box2
+        def ref put(n : USize)
+          expects n <= 20
+        end
+      end
+
+      primitive Calls
+        def run
+          by_trait(Round.new)
+        end
+
+        def by_trait(s : Shape) : USize
+          guarantees result <= 10
+          s.grow(50)
+        end
+
+        def by_union(s : Box1 | Box2)
+          s.put(50)
+        end
+      end
+      SPK
+    lines.should contain "p.spk:38:16: guarantees result <= 10: counterexample"
+    lines.should contain "p.spk:39:5: not covered: expects n <= 3 of Round.grow: it can fail, if this `Shape` is a `Round`"
+    lines.should contain "p.spk:43:5: expects n <= 10 of Box1.put: counterexample"
+    lines.should contain "p.spk:43:5: expects n <= 20 of Box2.put: counterexample"
+  end
+
+  it "follows a call to a method that a type takes over from a trait" do
+    lines = prove(<<-SPK)[1]
+      trait Bumper
+        abstract def ref bump_it
+
+        def ref bump
+          bump_it
+        end
+
+        def limit : USize
+          3
+        end
+
+        def ref add(n : USize) : USize
+          expects n <= 10
+          guarantees result <= limit
+          3
+        end
+      end
+
+      class C
+        include Bumper
+        @n : USize = 0
+
+        def limit : USize
+          1
+        end
+
+        def ref bump_it
+          @n = 7
+        end
+
+        def ref bare
+          guarantees @n == old(@n)
+          bump
+        end
+
+        def ref parens
+          guarantees @n == old(@n)
+          bump()
+        end
+
+        def ref inherited
+          add(50)
+        end
+      end
+
+      primitive Calls
+        def run
+          c = C.new
+          c.add(60)
+          given(c)
+        end
+
+        def given(c : C)
+          c.add(70)
+        end
+      end
+      SPK
+    lines.should contain "p.spk:14:16: not covered: guarantees result <= limit: it uses something the prover cannot model"
+    lines.count(&.includes?("guarantees @n == old(@n): counterexample")).should eq 2
+    lines.count(&.includes?("expects n <= 10 of Bumper.add: counterexample")).should eq 3
+  end
 end
