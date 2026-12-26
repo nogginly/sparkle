@@ -35,6 +35,7 @@ Each layer is one file in `src/sparkle/`, or a directory for the compiler, and d
 | Statistics | `cap_stats.cr` | Capability annotations are counted per file |
 | Compiler | `ponyc/lib_ponyc.cr`, `ponyc/shim.c`, `ponyc/compiler.cr`, `ponyc/session.cr`, `ponyc/tree.cr`, `ponyc/token_ids.cr` | An AST built node by node is type-checked or compiled in-process by the linked-in `libponyc`, and its errors come back as data and as text |
 | Contracts | `contracts.cr` | `expects`, `guarantees` and `maintains` become plain methods: a wrapper that checks around the renamed body |
+| Taken clauses | `inherited.cr` | A type's methods take the clauses of the traits and interfaces it includes |
 | Class methods | `class_methods.cr` | `def self.name` moves into a primitive beside its type, and `Foo.name(…)` calls it there |
 | Packages | `packages.cr`, `ponyc/packages.cr` | The files and library packages a build requires are found, parsed and ordered; the program's files become one in-memory Pony package, and each library package another |
 | Dispatch | `dispatch.cr` | Which types' methods a call through a trait, an interface or a union may run, for the prover |
@@ -184,7 +185,7 @@ flowchart TD
     style S4 stroke:#2e7d32,stroke-width:3px
 ```
 
-Steps 1 to 4 are built; step 2 lacks only `break` in a block whose `yield` value is used, step 3 does not yet take clauses on yielding, abstract or `tag` methods, and step 4's library has the first set of Enumerable's methods, on `Array` ([docs/enumerable-design.md](docs/enumerable-design.md)). Contracts come before the library because the user wants them sooner, and because how a contract fails and what it may call shape the rest ([docs/contracts-design.md](docs/contracts-design.md)). Arenas are deferred, perhaps for good: Pony's garbage collector stays, and with it the unmodified upstream `ponyc`. A fork, a small set of named patches rebased onto each release, is needed only if a rule must change the type checker mid-pass; type-check rounds have covered every rule so far ([docs/spike-yield.md](docs/spike-yield.md)).
+Steps 1 to 4 are built; step 2 lacks only `break` in a block whose `yield` value is used, step 3 does not yet take clauses on yielding or `tag` methods, and step 4's library has the first set of Enumerable's methods, on `Array` ([docs/enumerable-design.md](docs/enumerable-design.md)). Contracts come before the library because the user wants them sooner, and because how a contract fails and what it may call shape the rest ([docs/contracts-design.md](docs/contracts-design.md)). Arenas are deferred, perhaps for good: Pony's garbage collector stays, and with it the unmodified upstream `ponyc`. A fork, a small set of named patches rebased onto each release, is needed only if a rule must change the type checker mid-pass; type-check rounds have covered every rule so far ([docs/spike-yield.md](docs/spike-yield.md)).
 
 ### One binary
 
@@ -244,7 +245,7 @@ A spike has shown it works, on Linux with the unmodified 0.78.2 release: Crystal
 ## Not built
 
 - `break` in a block whose `yield` value is used, as in `map { |x| break … }`
-- Contract clauses on yielding, abstract or `tag` methods, and `maintains` in traits, interfaces and primitives
+- Contract clauses on yielding or `tag` methods, and `maintains` in traits, interfaces and primitives
 - Methods inside an `enum`, flag enums, and enums with a base type
 - Macros: `record`, `getter!`, `property!`
 - Calls with arguments but no parentheses (`puts "x"`)

@@ -57,7 +57,7 @@ module Sparkle
         item.fields.each { |field| field.init.try { |init| roots << init } }
         item.constants.each { |constant| roots << constant.value }
         item.methods.each do |method|
-          (method.expects + method.guarantees).each { |clause| roots << clause.cond }
+          (method.expects + method.guarantees).reject(&.source).each { |clause| roots << clause.cond }
           method.params.each { |param| param.default.try { |default| roots << default } }
           method.body.try { |body| roots.concat(body) }
         end

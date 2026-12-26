@@ -562,7 +562,7 @@ describe "sparkle build --prove" do
   end
 
   it "keeps a check that rests on a trait's promise when a type overrides the method" do
-    _, said, _, _ = build_proved(<<-SPK)
+    _, said, binary, _ = build_proved(<<-SPK, "P.by_trait(Round.new)")
       trait Shape
         def ref grow : USize
           guarantees result <= 10
@@ -584,7 +584,9 @@ describe "sparkle build --prove" do
         end
       end
       SPK
-    said.should contain "1 of 2 contract checks"
+    said.should contain "1 of 3 contract checks"
+    binary.should contain "main.spk:3:16: contract failed in Round.grow"
+    binary.should contain "main.spk:17:16: contract failed in P.by_trait"
   end
 
   it "forgets a field another method assigns" do
@@ -871,5 +873,29 @@ describe "sparkle build --prove" do
       SPK
     report.should contain "main.spk:9:5: overflow: proved"
     said.should contain "dropped 1 of 1 arithmetic checks"
+  end
+
+  it "keeps a check that rests on what an interface promises" do
+    code, _, binary, report = build_proved(<<-SPK, "Calls.above(Big.new)")
+      interface Sized
+        abstract def length : U8
+          guarantees result <= 100
+      end
+
+      class Big
+        def length : U8
+          255
+        end
+      end
+
+      primitive Calls
+        def above(s : Sized) : U8
+          s.length + 1
+        end
+      end
+      SPK
+    code.should eq 0
+    report.should contain "main.spk:14:5: overflow: proved, assuming every other Sized.length"
+    binary.should contain "main.spk:14:5"
   end
 end

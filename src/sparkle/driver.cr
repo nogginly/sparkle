@@ -99,7 +99,7 @@ module Sparkle
     # Everything `build` and `tree_text` need once the sources parse.
     # `files`, `sources` and `programs` hold the program's files and its
     # library packages'; `units` groups them, the program last.
-    private record Project, files : Array(String), package : String, sources : Array(String), programs : Array(Program), units : Array(PackageSet::Unit), home : String, primed : Hash(String, Set(String)), predicates : Rules::Predicates
+    private record Project, files : Array(String), package : String, sources : Array(String), programs : Array(Program), units : Array(PackageSet::Unit), home : String, primed : Hash(String, Set(String)), predicates : Rules::Predicates, origins : Hash({String, Int32, Int32}, Inliner::Origin)
 
     # Parses the Sparkle files at `path`, and the packages they require, and
     # finds ponyc; nil, with the reason on `err`, if either fails.
@@ -141,7 +141,7 @@ module Sparkle
           return
         end
       end
-      Project.new(files, package, sources, programs, set.units, home, Rules.primed_params(programs), Rules.enum_predicates(programs))
+      Project.new(files, package, sources, programs, set.units, home, Rules.primed_params(programs), Rules.enum_predicates(programs), set.origins)
     end
 
     # Lowers each package into its own tree: the root into the root's, and
@@ -200,7 +200,7 @@ module Sparkle
       current = 0
       session = Ponyc::Session.new(project.home)
       begin
-        rounds = tree_calls(session, project.units, project.files, project.sources, project.programs, project.primed, project.predicates) { |i| current = i }
+        rounds = tree_calls(session, project.units, project.files, project.sources, project.programs, project.primed, project.predicates, project.origins) { |i| current = i }
         calls, inliner = rounds.calls, rounds.inliner
         return 1 unless posts_match?(project, rounds, err) && signs_match?(project, rounds, err)
         ok, errors = session.verify do |packages|
@@ -256,7 +256,7 @@ module Sparkle
       current = 0
       session = Ponyc::Session.new(project.home)
       begin
-        rounds = tree_calls(session, project.units, project.files, project.sources, project.programs, project.primed, project.predicates) { |i| current = i }
+        rounds = tree_calls(session, project.units, project.files, project.sources, project.programs, project.primed, project.predicates, project.origins) { |i| current = i }
         return unless posts_match?(project, rounds, err) && signs_match?(project, rounds, err)
         ok, errors = session.verify do |packages|
           lower_project(packages, project, rounds.calls) { |i| current = i }
@@ -310,7 +310,7 @@ module Sparkle
     private def self.tree_calls(project : Project, & : Int32 -> Nil) : Rounds
       session = Ponyc::Session.new(project.home)
       begin
-        tree_calls(session, project.units, project.files, project.sources, project.programs, project.primed, project.predicates) { |i| yield i }
+        tree_calls(session, project.units, project.files, project.sources, project.programs, project.primed, project.predicates, project.origins) { |i| yield i }
       ensure
         session.close
       end
@@ -336,12 +336,12 @@ module Sparkle
     # types, and inlines the ones that reach a yielding method. Then the
     # yielding methods are dropped and the rounds go on, unstubbed, until no
     # new call is found. Programs are changed in place.
-    private def self.tree_calls(session : Ponyc::Session, units : Array(PackageSet::Unit), files : Array(String), sources : Array(String), programs : Array(Program), primed : Hash(String, Set(String)), predicates : Rules::Predicates, & : Int32 -> Nil) : Rounds
+    private def self.tree_calls(session : Ponyc::Session, units : Array(PackageSet::Unit), files : Array(String), sources : Array(String), programs : Array(Program), primed : Hash(String, Set(String)), predicates : Rules::Predicates, origins = {} of {String, Int32, Int32} => Inliner::Origin, & : Int32 -> Nil) : Rounds
       calls = Hash(String, Set({Int32, Int32})).new
       handled = Set({String, Int32, Int32}).new
       negated = {} of {String, Int32, Int32} => String
       clean = false
-      inliner = Inliner.new(files, programs)
+      inliner = Inliner.new(files, programs, origins)
       narrowing = Narrowing.new(files, programs)
       finished = !inliner.yielding?
       narrowing.stubbed = inliner.names unless finished

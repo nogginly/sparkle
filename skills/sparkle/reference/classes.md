@@ -319,6 +319,7 @@ end
 
 - `abstract def` has no body and no `end`.
 - `abstract on name(args)` does the same for a message: every actor that satisfies the interface has that `on`. See [actors](actors.md).
+- The lines after an `abstract def` or `abstract on` may state its contract, which the types that `include` it take over. See [contracts](contracts.md#on-an-interface-or-a-trait).
 - A trait's other methods are defaults. `include Shape` gives them to `Square`; several `include`s are allowed.
 - A type satisfies an `interface` by having the methods, with no `include`.
 - Write the trait or interface as the type of a parameter or array element: `[Square.new(2)] of Shape`.

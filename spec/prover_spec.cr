@@ -2329,7 +2329,7 @@ describe "sparkle prove" do
         end
       end
       SPK
-    lines.should contain "p.spk:38:16: guarantees result <= 10: counterexample"
+    lines.should contain "p.spk:38:16: guarantees result <= 10: proved, assuming Round.grow"
     lines.should contain "p.spk:39:5: not covered: expects n <= 3 of Round.grow: it can fail, if this `Shape` is a `Round`"
     lines.should contain "p.spk:43:5: expects n <= 10 of Box1.put: counterexample"
     lines.should contain "p.spk:43:5: expects n <= 20 of Box2.put: counterexample"
@@ -2419,5 +2419,138 @@ describe "sparkle prove" do
       end
       SPK
     lines.count("p.spk:7:7: expects @n < 5 of C.step: proved").should eq 1
+  end
+
+  it "proves a call against the interface's expects, and each type's own once" do
+    lines = prove(<<-SPK)[1]
+      interface tag Sink
+        abstract on put(count : USize)
+          expects count <= 10
+      end
+
+      actor Same
+        include Sink
+        @n : USize = 0
+        on put(n : USize)
+          @n = n
+        end
+      end
+
+      actor Small
+        include Sink
+        @n : USize = 0
+        on put(n : USize)
+          expects n <= 3, @n == 0
+          @n = n
+        end
+      end
+
+      actor Fits
+        @n : USize = 0
+        on put(n : USize)
+          expects n <= 5
+          @n = n
+        end
+      end
+
+      actor More
+        @n : USize = 0
+        on put(n : USize)
+          expects n <= 20
+          @n = n
+        end
+      end
+
+      primitive Use
+        def send(sink : Sink, n : USize)
+          sink <~ put(5)
+          sink <~ put(n)
+        end
+      end
+      SPK
+    lines.should contain "p.spk:18:13: expects n <= 3 allows all that Sink.put does: counterexample, when n = 4"
+    lines.should contain "p.spk:18:21: not covered: expects @n == 0 allows all that Sink.put does: it reads the object's state, which `Sink.put` says nothing of"
+    lines.should contain "p.spk:26:13: not covered: expects n <= 5 allows all that Sink.put does: it can fail, if a `Fits` is used as `Sink`"
+    lines.should contain "p.spk:34:13: expects n <= 20 allows all that Sink.put does: proved"
+    lines.should contain "p.spk:41:5: expects count <= 10 of Sink.put: proved"
+    lines.count(&.starts_with?("p.spk:42:5: expects count <= 10 of Sink.put: counterexample")).should eq 1
+    lines.count(&.includes?(":41:5:")).should eq 1
+  end
+
+  it "compares an expects taken from one trait with another interface" do
+    lines = prove(<<-SPK)[1]
+      trait Bounded
+        abstract def f(n : USize) : USize
+          expects n <= 10
+      end
+
+      interface Loose
+        abstract def f(n : USize) : USize
+          expects n <= 50
+      end
+
+      class C
+        include Bounded
+        def f(k : USize) : USize
+          k
+        end
+      end
+      SPK
+    lines.should contain "p.spk:3:13: not covered: expects n <= 10 of C.f allows all that Loose.f does: it can fail, if a `C` is used as `Loose`"
+  end
+
+  it "assumes a guarantee through a trait or an interface only by name" do
+    lines = prove(<<-SPK)[1]
+      trait Shape
+        abstract def sides : USize
+          guarantees result <= 100
+      end
+
+      class Square
+        include Shape
+        def sides : USize
+          4
+        end
+      end
+
+      trait Odd
+        abstract def sides : USize
+          guarantees result <= 7
+      end
+
+      class Bad
+        include Odd
+        def sides : USize
+          9
+        end
+      end
+
+      interface Sized
+        abstract def length : USize
+          guarantees result <= 100
+      end
+
+      primitive Use
+        def kept(s : Shape) : USize
+          guarantees result <= 100
+          s.sides
+        end
+
+        def broken(s : Odd) : USize
+          guarantees result <= 7
+          s.sides
+        end
+
+        def unseen(s : Sized) : USize
+          guarantees result <= 100
+          s.length
+        end
+      end
+      SPK
+    lines.should contain "p.spk:3:16: guarantees result <= 100 in Square.sides: proved"
+    lines.should contain "p.spk:15:16: guarantees result <= 7 in Bad.sides: counterexample"
+    lines.should contain "p.spk:32:16: guarantees result <= 100: proved"
+    lines.should contain "p.spk:37:16: guarantees result <= 7: proved, assuming Bad.sides"
+    lines.should contain "p.spk:42:16: guarantees result <= 100: proved, assuming every other Sized.length"
   end
 end

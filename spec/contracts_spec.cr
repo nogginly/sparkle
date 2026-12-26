@@ -427,6 +427,9 @@ describe Contracts do
   describe "errors" do
     it "rejects clauses it cannot check yet, or that cannot hold" do
       contract_error("class C\n  def each\n    expects true\n    yield 1\n  end\nend\n").should eq "3:13: clauses on a yielding method are not supported yet"
+      contract_error("interface T\n  abstract def tag f\n    expects true\nend\n").should eq "3:13: clauses on a `tag` method are not supported yet"
+      contract_error("interface tag T\n  abstract on f(n : U8)\n    guarantees n > 1\nend\n").should eq "3:16: a message handler cannot have `guarantees`: no caller sees its end"
+      contract_error("interface T\n  abstract def f\n    guarantees result\nend\n").should eq "3:16: `result` in a method that returns nothing"
       contract_error("class C\n  def tag f\n    expects true\n  end\nend\n").should eq "3:13: clauses on a `tag` method are not supported yet"
       contract_error("actor A\n  on go(x : U8)\n    guarantees x == 1\n  end\nend\n").should eq "3:16: a message handler cannot have `guarantees`: no caller sees its end"
       contract_error("class C\n  def ref f(x : U8)\n    guarantees result == 1\n  end\nend\n").should eq "3:16: `result` in a method that returns nothing"

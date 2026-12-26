@@ -156,6 +156,8 @@ end
 heard 3
 ```
 
+An `abstract on` may state what it `expects`, on the next line; an actor that says `include Listener` then checks it. See [contracts](contracts.md#on-an-interface-or-a-trait).
+
 Write `interface tag`: an actor reference is a `tag`, and a plain `interface` asks for a `ref`.
 
 ## Sending data
