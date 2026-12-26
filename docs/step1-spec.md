@@ -13,7 +13,7 @@ flowchart LR
 
 ## 1. Lexical rules
 
-- Comments run from `#` to end of line and are dropped. A line that starts with `//` is an error that says comments start with `#`.
+- Comments run from `#` to end of line and are dropped; `sparkle format` reads them from a list of their own. A line that starts with `//` is an error that says comments start with `#`.
 - Declarations from other languages are errors that name Sparkle's form: `var x = 1` and `let x = 1` (a first assignment declares a local), `const X = 1` or `X = 1` outside a type (a constant belongs to a type), `private def` (a name starting with `_`), and `State.Idle` (`State::Idle`). `var`, `let` and `const` stay ordinary names. So are `for x in xs` (`xs.each do |x| … end`), a tuple type `(A, B)` (`{A, B}`) and a tuple `(a, b)` (`{a, b}`); `for` stays an ordinary name too.
 - A newline ends a statement, except: after a binary operator (a ternary's `?` too, which has a space before it, as the one in `Int32?` does not), a comma, `.`, or an opening `(`/`[`/`{`; inside `(`…`)` and `[`…`]`; and when the next non-blank line starts with `.` (a method chain).
 - Identifiers: `[a-z_][A-Za-z0-9_]*`, optionally ending in `?` or `!` when that character follows immediately and is not itself followed by `=` (so `a != b` still lexes as `!=`). Constants: `[A-Z][A-Za-z0-9_]*` (never take a `?`/`!` suffix into the name).
@@ -861,6 +861,7 @@ sparkle verify-cert FILE [PATH] [--binary FILE] [--solver CMD] [--signers FILE] 
 sparkle sign-cert FILE KEY          # add a signature to a certificate
 sparkle caps PATH...                # capability statistics
 sparkle spec [PATH...] [-e TEXT] [--timeout SECONDS]  # run the examples of spec files
+sparkle format [PATH...] [--check]  # lay out .spk files in one way; `-` reads standard input
 sparkle prove PATH [--strict]       # spike: prove that checks cannot fail (needs z3)
 ```
 
@@ -1039,6 +1040,15 @@ The first says GitHub's workflow on this repository signed a Sparkle certificate
 - **The body** may use `env`, and may raise, which fails the example.
 - **An example fails** when its program exits with a code other than 0, crashes, is still running at the time limit (10 seconds, or `--timeout`), or ends before a `ready` it asked for. As many run at once as there are processors. The report lists the failures in order, with the output of each, though what was posted to `env.out` just before a failure may not have been written.
 - **Not supported:** statements in a `describe` outside an `it`, `before_each`, tags, and matchers other than `eq`, `be_nil`, `be_true`, `be_false` and `be_close`. An `expect_stop` that is not the last statement of its `it` is an error.
+
+### Format
+
+`sparkle format` lays out `.spk` files in one way, Crystal's wherever Crystal has the same syntax ([docs/format-design.md](format-design.md) has every rule). It has no options.
+
+- **Which files:** those named, and those under a directory named, or under the current one. Hidden files and directories, `.sparkle/` among them, are skipped unless named.
+- **What it prints:** `Format FILE` for each file it changed. With `--check` it changes nothing, prints `FILE is not formatted` for each file it would change, and exits 1 if there is one.
+- **What it may change:** space, blank lines and the last newline. It moves the source's tokens and writes none (`src/sparkle/formatter.cr`); the parser notes on a token what it is where its text does not tell, such as the `-` of `-1` (`Token#role`). The result is parsed again, and its tokens, comments and tree must be the source's, or the file is left alone.
+- **A file that does not parse** is left alone, with its error; the others are formatted, and the exit code is 1.
 
 ## 7. Not in step 1
 

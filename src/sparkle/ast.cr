@@ -13,6 +13,28 @@ module Sparkle
 
     def initialize(@line, @col)
     end
+
+    # Whether `other` is the same code: positions, and the space within the
+    # text of a clause, do not count.
+    def alike?(other : Node) : Bool
+      same?(other)
+    end
+
+    def self.alike?(a : Node, b : Node) : Bool
+      a.alike?(b)
+    end
+
+    def self.alike?(a : Array, b : Array) : Bool
+      a.size == b.size && a.zip(b).all? { |x, y| alike?(x, y) }
+    end
+
+    def self.alike?(a : String, b : String) : Bool
+      a.delete(&.whitespace?) == b.delete(&.whitespace?)
+    end
+
+    def self.alike?(a, b) : Bool
+      a == b
+    end
   end
 
   macro node(name, parent, *fields)
@@ -23,6 +45,16 @@ module Sparkle
 
       def initialize(line : Int32, col : Int32{% for f in fields %}, @{{ f.var }} : {{ f.type }}{% if !f.value.is_a?(Nop) %} = {{ f.value }}{% end %}{% end %})
         super(line, col)
+      end
+
+      def alike?(other : Node) : Bool
+        return false unless other.is_a?({{ name }})
+        {% for f in fields %}
+          {% unless %w[name_line name_col last].includes?(f.var.stringify) %}
+            return false unless Node.alike?(@{{ f.var }}, other.{{ f.var }})
+          {% end %}
+        {% end %}
+        true
       end
 
       def_clone
