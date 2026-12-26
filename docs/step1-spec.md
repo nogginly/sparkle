@@ -835,6 +835,7 @@ sparkle build PATH --certificate FILE [--sign KEY]                 # as --prove,
 sparkle verify-cert FILE [PATH] [--binary FILE] [--solver CMD] [--signers FILE]  # re-check a certificate
 sparkle sign-cert FILE KEY          # add a signature to a certificate
 sparkle caps PATH...                # capability statistics
+sparkle spec [PATH...] [-e TEXT] [--timeout SECONDS]  # run the examples of spec files
 sparkle prove PATH                  # spike: prove that checks cannot fail (needs z3)
 ```
 
@@ -966,6 +967,28 @@ sparkle verify-cert sha256:….jsonl bench/savina/nqueens --binary nqueens
 ```
 
 The first says GitHub's workflow on this repository signed a Sparkle certificate for this binary; the last, that the sources carry its proof.
+
+### Specs
+
+`sparkle spec` compiles spec files into one program and runs each `it` in a process of its own, as a broken contract, an overflow and `unreachable` stop the process they happen in ([docs/spec-design.md](spec-design.md)). `src/sparkle/specs.cr` rewrites the parsed files before the rounds; `src/sparkle/spec_runner.cr` runs the program.
+
+| Sparkle, in a spec file | Becomes |
+|---|---|
+| `describe X do`, `describe "x" do`, `context` | nothing: its name comes before those of the examples in it |
+| `it "name" do … end` | a method of a class made for the file, called by a generated `Main` when its argument is the example's number |
+| `it "name" do \|done\| … end` | the same, with `done : Done`, an actor whose `ready` tells the runner |
+| `pending "name"` | an example that is counted and not run |
+| `x.should m(v)`, `x.should_not m(v)` | `x`, then `v`, bound once; the test; and a call that prints `file:line:col: expected …, got …` and exits 1 |
+| `expect_raises { … }` | the block in a `begin`, and a failure when it reaches its end |
+| `expect_stop("text") { … }` | the block; the runner wants an exit code other than 0 and `text` on standard error |
+
+- **Words:** `describe`, `context`, `it` and `pending` are read so only at the top level, and `should` and `should_not` only before a matcher. In a program they are an error that names `sparkle spec`.
+- **Files:** the files named, those under a directory named `*_spec.spk`, or `spec/`; with what they require they are one program. `FILE:LINE` selects the examples whose lines include `LINE`. Every `actor Main` of the program is left out, and the generated one added.
+- **Types:** `eq` is `==`, so it follows *Comparing optionals* and *Comparing collections*, and a literal takes the subject's type. `be_close` is `(x - v).abs <= d`.
+- **What a failure shows:** an argument written out of literals is shown as its source; other values as `"#{[x]}"` shows them. A class of the program without a `string` is shown by its name.
+- **The body** may use `env`, and may raise, which fails the example.
+- **An example fails** when its program exits with a code other than 0, crashes, is still running at the time limit (10 seconds, or `--timeout`), or ends before a `ready` it asked for. As many run at once as there are processors. The report lists the failures in order, with the output of each, though what was posted to `env.out` just before a failure may not have been written.
+- **Not supported:** statements in a `describe` outside an `it`, `before_each`, tags, and matchers other than `eq`, `be_nil`, `be_true`, `be_false` and `be_close`. An `expect_stop` that is not the last statement of its `it` is an error.
 
 ## 7. Not in step 1
 

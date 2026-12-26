@@ -15,6 +15,10 @@ module Sparkle
         --release checks only `expects` clauses; add --contracts=all to keep all
         --prove leaves out the arithmetic checks prove shows cannot fail (needs z3);
         --certificate FILE also writes what the build relied on; --sign KEY signs it
+      sparkle spec [PATH...] [-e TEXT] [--timeout SECONDS]
+                                               run the examples in spec/**/*_spec.spk, or in
+                                               PATH: a directory, a file, or FILE:LINE;
+                                               -e runs those whose names contain TEXT
       sparkle verify-cert FILE [PATH] [--binary FILE] [--solver CMD] [--signers FILE]
                                                re-check a certificate against the sources
                                                at PATH (default .), with z3 or CMD
@@ -35,6 +39,7 @@ module Sparkle
       when "prove"       then exit args.size == 1 ? Driver.prove(args[0]) : usage
       when "build"       then exit build(args)
       when "run"         then exit run_program(args)
+      when "spec"        then exit spec(args)
       when "verify-cert" then exit verify_cert(args)
       when "sign-cert"   then exit args.size == 2 ? Driver.sign_cert(args[0], args[1]) : usage
       when "caps"        then exit caps(args)
@@ -98,6 +103,22 @@ module Sparkle
       end
       return usage unless paths.size == 1
       Driver.build(paths[0], out_dir, release: release, all_contracts: all, prove: prove, certificate: certificate, sign: sign)[0]
+    end
+
+    private def self.spec(args : Array(String)) : Int32
+      name = nil
+      timeout = SpecRunner::TIMEOUT
+      paths = [] of String
+      while arg = args.shift?
+        case arg
+        when "-e"        then name = args.shift? || return usage
+        when "--timeout" then timeout = args.shift?.try(&.to_f?).try(&.seconds) || return usage
+        else
+          return usage if arg.starts_with?('-')
+          paths << arg
+        end
+      end
+      Driver.spec(paths, name, timeout)
     end
 
     private def self.run_program(args : Array(String)) : Int32

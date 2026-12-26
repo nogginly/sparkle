@@ -70,6 +70,18 @@ private def doc_program(code : String) : String
   "actor Main\n  def self.new(env : Env)\n" + code.lines(chomp: false).map { |line| "    #{line}" }.join + "  end\nend\n"
 end
 
+# A block with a `describe` is a spec file. Its report must contain each line
+# of the `text` block after it; without one, every example must pass.
+private def check_spec(dir : String, example : DocExample) : Nil
+  file = File.join(dir, "main_spec.spk")
+  File.write(file, example.code)
+  output, err = IO::Memory.new, IO::Memory.new
+  code = inside(dir) { Sparkle::Driver.spec(["main_spec.spk"], output: output, err: err) }
+  expected = example.output || return code.should(eq(0), output.to_s + err.to_s)
+  report = output.to_s.lines.map(&.strip)
+  expected.each_line { |line| (report + err.to_s.lines).should contain(line.strip) }
+end
+
 # Runs a `console` block in a new directory `app` holding the program as
 # `main.spk`, with this checkout's `bin` first on the `PATH`. Its `$ ` lines are
 # the commands, run in order by `bash`, and a `> ` line continues the command
@@ -93,7 +105,46 @@ private def run_session(code : String, session : String) : Nil
   end
 end
 
+# The files a page gives as `text` blocks that open with `# path.spk`, and
+# the sessions in it, each command => the lines it prints.
+private def project_page(path : String) : {Hash(String, String), Hash(String, Array(String))}
+  files = {} of String => String
+  sessions = {} of String => Array(String)
+  File.read(path).scan(/^```text\n(.*?)^```$/m) do |match|
+    if named = match[1].match(/\A# (\S+\.spk)\n/)
+      files[named[1]] = named.post_match
+    elsif match[1].starts_with?("$ ")
+      match[1].split(/^\$ /m, remove_empty: true).each do |part|
+        sessions[part.lines[0]] = part.lines[1..].reject(&.blank?)
+      end
+    end
+  end
+  {files, sessions}
+end
+
 describe "language docs" do
+  it "runs the project on the projects page" do
+    DOCS_PONYC || pending!("ponyc not found")
+    Process.find_executable("z3") || pending!("z3 not found")
+    files, sessions = project_page(File.join(ROOT, "skills", "sparkle", "reference", "projects.md"))
+    files.size.should eq 4
+    sessions.keys.should eq ["sparkle spec", "sparkle prove src", "sparkle run src"]
+    dir = File.tempname("project")
+    begin
+      files.each do |name, content|
+        Dir.mkdir_p(File.dirname(File.join(dir, name)))
+        File.write(File.join(dir, name), content)
+      end
+      sessions.each do |command, expected|
+        output = IO::Memory.new
+        Process.run(File.join(ROOT, "bin", "sparkle"), command.split[1..], chdir: dir, output: output, error: output).success?.should be_true, output.to_s
+        expected.each { |line| output.to_s.lines.should contain(line) }
+      end
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
   files = (Dir.glob(File.join(ROOT, "skills", "sparkle", "**", "*.md")) + Dir.glob(File.join(ROOT, "learn", "**", "*.md"))).sort!
   files.each do |file|
     doc_examples(file).each do |example|
@@ -106,6 +157,7 @@ describe "language docs" do
         dir = File.join(Dir.tempdir, "sparkle-doc-#{Process.pid}-#{example.line}")
         Dir.mkdir_p(dir)
         begin
+          next check_spec(dir, example) if example.code.matches?(/^describe /m)
           File.write(File.join(dir, "main.spk"), doc_program(example.code))
           err = IO::Memory.new
           if example.output || example.proved

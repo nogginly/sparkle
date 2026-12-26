@@ -1,0 +1,117 @@
+# Projects
+
+Any program worth keeping has this shape: code in `src/`, tests in `spec/`, and one type per file.
+
+```text
+account/
+  src/
+    main.spk            actor Main, and little else
+    account.spk         class Account, with its contracts
+  spec/
+    spec_helper.spk     requires the code under test
+    account_spec.spk    the examples for Account
+```
+
+A file is part of the program only when something requires it. `main.spk` requires what it uses, each file requires what it uses, and `spec_helper.spk` requires every type that has a spec.
+
+## The work, in order
+
+Run every command from the project's directory, `account/`.
+
+| Step | Command | Done when |
+|---|---|---|
+| 1. Write a type with its contracts | `sparkle check src` | it prints nothing and exits 0 |
+| 2. Write its spec | `sparkle spec` | `0 failures` |
+| 3. Prove it | `sparkle prove src` | `0 unproved` |
+| 4. Run it | `sparkle run src` | the output is right |
+
+Take one type through steps 1 to 3 before you start the next. After any change to the code, run steps 1 to 3 again: a fix for the prover can break an example.
+
+A spec and a proof answer different questions. A spec shows that the code gives the right answer for the cases you chose. A proof shows that what you wrote in the contracts, and the arithmetic, holds for every case. The prover does not read specs, and says nothing of a promise you did not write.
+
+## An example
+
+```text
+# src/account.spk
+class Account
+  maintains @balance >= 0
+  getter balance : Int64 = 0
+
+  def ref deposit(amount : Int64)
+    expects amount > 0, amount <= Int64.max_value - @balance
+    guarantees @balance == old(@balance) + amount
+    @balance += amount
+  end
+
+  def ref withdraw(amount : Int64)
+    expects amount > 0, amount <= @balance
+    guarantees @balance == old(@balance) - amount
+    @balance -= amount
+  end
+end
+```
+
+```text
+# src/main.spk
+require "./account"
+
+actor Main
+  def self.new(env : Env)
+    account = Account.new
+    account.deposit(100)
+    account.withdraw(30)
+    env.out <~ print("balance: #{account.balance}")
+  end
+end
+```
+
+```text
+# spec/spec_helper.spk
+require "../src/account"
+```
+
+```text
+# spec/account_spec.spk
+require "./spec_helper"
+
+describe Account do
+  it "holds what is left after a withdrawal" do
+    account = Account.new
+    account.deposit(100)
+    account.withdraw(30)
+    account.balance.should eq(70)
+  end
+
+  it "refuses to be overdrawn" do
+    expect_stop("expects amount <= @balance") { Account.new.withdraw(1) }
+  end
+end
+```
+
+```text
+$ sparkle spec
+..
+2 examples, 0 failures
+
+$ sparkle prove src
+account.spk:2:13: maintains @balance >= 0 after Account.withdraw: proved
+account.spk:13:16: guarantees @balance == old(@balance) - amount: proved
+main.spk:7:5: expects amount <= @balance of Account.withdraw: proved
+11 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping
+
+$ sparkle run src
+balance: 70
+```
+
+(Some lines of the reports are left out.)
+
+## Choosing contracts and examples
+
+- **A type that holds state** gets a `maintains` for what is always true of it.
+- **A method that changes state or computes a value** gets a `guarantees` for what it did, and an `expects` for what it needs.
+- **A plain getter, or a `Main` that prints,** needs none. Do not write a clause that says nothing, such as `guarantees true`.
+- **Each public method** gets an example of ordinary use and one at an edge: empty, zero, the largest value.
+- **Each `expects`** gets an `expect_stop`. Each condition is reported on its own, so name one: `"expects amount <= @balance"`.
+- **What the prover cannot model**, reported as `not covered`, needs an example most of all.
+
+See [specs](specs.md) for `describe` and the matchers, [contracts](contracts.md) for reading `prove`'s report, and [files](packages.md) for `require`.

@@ -502,7 +502,7 @@ module Sparkle
       case e
       when StrLit
         e.parts.map! { |part| part.is_a?(Expr) ? f.call(part).as(String | Expr) : part.as(String | Expr) }
-      when Paren, Consume, AsCast, Old then e.expr = f.call(e.expr)
+      when Paren, Consume, AsCast, Old, Inspect then e.expr = f.call(e.expr)
       when Call
         e.recv = e.recv.try { |recv| f.call(recv) }
         e.args.map! { |arg| f.call(arg) }
@@ -519,6 +519,9 @@ module Sparkle
         e.left = f.call(e.left)
         e.right = f.call(e.right)
       when Unary then e.operand = f.call(e.operand)
+      when Expectation
+        e.subject = f.call(e.subject)
+        e.args.map! { |arg| f.call(arg) }
       when Ternary
         e.cond = f.call(e.cond)
         e.then_ = f.call(e.then_)

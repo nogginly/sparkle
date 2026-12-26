@@ -1248,6 +1248,7 @@ module Sparkle
       when Binary, Unary, Consume                                      then operation(e)
       when Recover                                                     then recover(e)
       when Ternary, Begin, If, While, Case, Break, Next, Raise, Return then control(e)
+      when Inspect                                                     then inspected(e)
       else                                                                  literal(e)
       end
     end
@@ -1275,6 +1276,11 @@ module Sparkle
       when Unreachable      then unreachable(e)
       else                       unsupported(e, "this expression")
       end
+    end
+
+    # A value whose type is not yet known, read so that a round reports it.
+    private def inspected(e : Inspect) : Node
+      @tree.node(Tk::SEQ, at(e), [expr(e.expr), @tree.named(Tk::STRING, "", at(e))])
     end
 
     # An expression that steers the flow of control, in value position.

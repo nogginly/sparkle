@@ -914,6 +914,7 @@ module Sparkle
         in RangeLit then RangeLit.new(*at(e), copy(e.from), copy(e.to), e.exclusive)
         in AsCast   then AsCast.new(*at(e), copy(e.expr), ty(e.type))
         in EnumRef  then EnumRef.new(*at(e), e.enum_name, e.member)
+        in Inspect  then Inspect.new(*at(e), copy(e.expr))
         in Expr     then raise "the inliner does not copy #{e.class}"
         end
       end
