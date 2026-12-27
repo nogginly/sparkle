@@ -22,7 +22,9 @@ module Sparkle
 
     # Rewrites the types of `program`, read from the file named `file`.
     # Keeps every clause when `all` is set, otherwise only `expects`, and
-    # leaves out the checks of the clauses `drops` names as proved.
+    # leaves out the checks of the clauses `drops` names as proved. With
+    # `drops`, a loop's or block's `maintains` that is not proved is kept
+    # even without `all`, as what `drops` names may rest on it.
     # Returns whether any check was generated.
     def self.apply(program : Program, file : String, all : Bool = true, drops : Drops? = nil) : Bool
       program.items.select(TypeDecl).map { |decl| new(File.basename(file), decl, all, drops, file).apply }.includes?(true)
@@ -78,7 +80,7 @@ module Sparkle
       methods = [] of Method
       @decl.methods.each do |method|
         validate(method)
-        used = true if @all && loop_checks(method)
+        used = true if (@all || @drops) && loop_checks(method)
         if method.body.nil?
           methods << method
           next

@@ -53,7 +53,7 @@ flowchart LR
 6. **Matching a proof to a check.** `prove` reads the program with its contracts as clauses, and `build` with them lowered, so the two are separate loads and a check is matched by name, not by node. A name is the operation and its node's kind (`Binary +`, `Unary neg`, `Call to_u8`), the file and position, and, for a node a yielding method's copy holds, the position it was copied from and the call it was copied into; the inliner numbers its copies, and the two loads need not number them alike. Several checks can share a name: `a + b + c` puts both `+` at the column where the expression starts. So a name is droppable only when **every** obligation with that name is proved, and then every check with that name is dropped. That is sound however the checks pair up.
 7. **The build reports it**: `sparkle: dropped 12 of 31 checks (see .sparkle/bin/nqueens.prove.txt)`, with the full `prove` report written beside the binary.
 
-`--prove` and `--release` are independent: `--release` optimises and drops `guarantees` and `maintains`; `--prove` drops what is proved. Both may be given.
+`--prove` and `--release` are independent: `--release` optimises and drops `guarantees` and `maintains`; `--prove` drops what is proved. Both may be given: a loop's or block's `maintains` that is not proved then stays, as `5 - i` after a loop that `maintains i <= 5` is proved from it. A `guarantees` or a type's `maintains` may still go, as what rests on one that is not proved is `proved, assuming`, and keeps its own check.
 
 ## A certificate
 

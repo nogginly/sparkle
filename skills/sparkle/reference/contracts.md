@@ -352,7 +352,7 @@ A clause that says little, but something, is not named.
 | `sparkle check`, `sparkle build`, `sparkle run` | every clause |
 | `--release` | `expects` only; a loop's or block's `maintains` is dropped |
 | `--release --contracts=all` | every clause |
-| `--prove` (with any of the above) | as above, less the `guarantees` and `maintains` checks `sparkle prove` proves outright; `expects` stays. Needs z3 |
+| `--prove` (with any of the above) | as above, less the `guarantees` and `maintains` checks `sparkle prove` proves outright; `expects` stays, and so does a loop's or block's `maintains` that is not proved, even with `--release`. Needs z3 |
 
 A proof that reads an array's size drops its check only when no other reference can change that array: it is `iso`, `trn` or `val`, or a field the type keeps to itself.
 
