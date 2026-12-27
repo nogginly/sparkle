@@ -396,6 +396,13 @@ A caller could not prove `stack.pop` after `stack.push(1)`: the callee's fields 
 3. **Losing track is the whole of soundness.** Any use the walk does not recognise ends the tracking. 420 random programs, about 30,000 calls with an `expects`, were compared with a model that ran them on every small input: no call proved could fail. With the losing step removed, the same test finds false proofs.
 4. **Results.** `examples/contracts` goes from 16 proved to 19, `examples/packages` from none to 4, and `examples/unreachable` is proved outright. No example lost a proof.
 
+### Step 12: wrapping arithmetic
+
+The result of `&+ &- &*` was an unknown value, so `(@n &+ 1) % 6` was reported to overflow. It is now the exact sum, difference or product, wrapped into its type, and clauses may use these operators and conversions of integers. Findings:
+
+1. **A clause's types come from the declarations** (`src/sparkle/clause_types.cr`). The type-check rounds never see a clause, and the prover's own table of types belongs to the caller when it reads a callee's clause.
+2. **No verdict changed** in the repository's 52 programs. It helps code that divides or bounds a wrapped sum, as a die or a ring buffer does.
+
 ## Conclusions
 
 **Can Sparkle prove that its checks cannot fail?** For the code Sparkle compiles today, yes, with loops and blocks that state what they `maintain`. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.
