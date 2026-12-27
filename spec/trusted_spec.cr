@@ -154,7 +154,7 @@ describe "a trusted method" do
         end
       end
       SPK
-    lines.should contain "9:5: maintains @a == @b before T.touch: counterexample"
+    lines.count(&.starts_with?("9:5: maintains @a == @b before T.touch: counterexample")).should eq 1
     lines.count(&.starts_with?("2:13: maintains @a == @b after T._set: counterexample")).should eq 1
     lines.should contain "2:13: maintains @a == @b after T.touch: proved, assuming T._set, T.go"
     code.should eq 1
