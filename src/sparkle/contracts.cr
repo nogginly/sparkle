@@ -24,7 +24,8 @@ module Sparkle
     # Keeps every clause when `all` is set, otherwise only `expects`, and
     # leaves out the checks of the clauses `drops` names as proved. With
     # `drops`, a loop's or block's `maintains` that is not proved is kept
-    # even without `all`, as what `drops` names may rest on it.
+    # even without `all`, as what `drops` names may rest on it. A `trusted`
+    # method keeps every clause.
     # Returns whether any check was generated.
     def self.apply(program : Program, file : String, all : Bool = true, drops : Drops? = nil) : Bool
       program.items.select(TypeDecl).map { |decl| new(File.basename(file), decl, all, drops, file).apply }.includes?(true)
@@ -74,19 +75,19 @@ module Sparkle
       if first && !WITH_STATE.includes?(@decl.kind)
         raise ParseError.new("`maintains` is not supported in a #{@decl.kind} yet", first.line, first.col)
       end
-      maintains = [] of Clause unless @all
       used = false
       any_checked = false
       methods = [] of Method
       @decl.methods.each do |method|
         validate(method)
-        used = true if (@all || @drops) && loop_checks(method)
+        kept = @all || method.trusted
+        used = true if (kept || @drops) && loop_checks(method)
         if method.body.nil?
           methods << method
           next
         end
-        guarantees = @all ? method.guarantees.reject { |clause| proved?([clause], Drops.guarantees(label(method))) } : [] of Clause
-        checked = !maintains.empty? && maintained?(method) && !proved?(maintains, Drops.after(label(method)))
+        guarantees = kept ? method.guarantees.reject { |clause| proved?([clause], Drops.guarantees(label(method))) } : [] of Clause
+        checked = kept && !maintains.empty? && maintained?(method) && !proved?(maintains, Drops.after(label(method)))
         any_checked ||= checked
         if method.expects.empty? && guarantees.empty? && !checked
           methods << method

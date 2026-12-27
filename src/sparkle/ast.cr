@@ -178,7 +178,9 @@ module Sparkle
 
   # `kind` is "def", "be" (a message handler, written `on`) or "abstract"; `self_recv` marks `def self.name`.
   # `forall` names the types each call fixes (`forall B`).
-  node Method, Node, kind : String, cap : String?, self_recv : Bool, name : String, params : Array(Param), ret : TypeNode?, body : Array(Expr)?, name_line : Int32, name_col : Int32, expects : Array(Clause) = [] of Clause, guarantees : Array(Clause) = [] of Clause, block : BlockParam? = nil, forall : Array(String) = [] of String
+  # A `trusted` method keeps its clauses' checks in every build, and the
+  # prover takes what it cannot prove of it as given.
+  node Method, Node, kind : String, cap : String?, self_recv : Bool, name : String, params : Array(Param), ret : TypeNode?, body : Array(Expr)?, name_line : Int32, name_col : Int32, expects : Array(Clause) = [] of Clause, guarantees : Array(Clause) = [] of Clause, block : BlockParam? = nil, forall : Array(String) = [] of String, trusted : Bool = false
 
   node TypeParam, Node, name : String, constraint : TypeNode?
   # `kind` is "class", "actor", …, or "module"; `reopens` marks a class

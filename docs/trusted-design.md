@@ -1,6 +1,6 @@
 # `trusted`: a contract for code the prover cannot see into
 
-A design, not yet built. It is for wrapping a library that states no contract, or too little. The trials below were run on 2026-12-27.
+For wrapping a library that states no contract, or too little. The four decisions were accepted, and all of it is built: the rules as they stand are in [step1-spec.md](step1-spec.md#trusted-methods). The trials below were run on 2026-12-27, before it was.
 
 ## The problem, in one example
 
@@ -80,7 +80,7 @@ So one of the two checks must stay. Keeping the wrapper's is better: there is on
 ## The rules
 
 1. **Where:** before `def`, in any form that may have `guarantees`. It needs a contract: a `trusted def` with no `expects` or `guarantees` is an error.
-2. **The body** has no obligations of its own: overflows, `expects` of what it calls and its `guarantees` are listed as trusted, not as unproved. Their checks stay when the program runs.
+2. **The body** has no obligations of its own: overflows, `expects` of what it calls and its `guarantees` are listed as trusted, not as unproved, unless the prover can prove them. Their checks stay when the program runs.
 3. **Its `guarantees`**, and its type's `maintains` after it, are checked in every build, `--release` included.
 4. **Callers** prove the method's `expects` as always, and may use its `guarantees` as proved. The report names the method, and `--prove` may drop their checks.
 5. **What stays an obligation in the body:** `maintains` before a call that relies on it. No check runs there, so nobody would catch a false one. In a trial, a body that broke the rule and then called another method of its type made that method's proof worthless. Where the prover cannot follow the body, the type's other methods say `assuming`, as today.
@@ -89,9 +89,9 @@ So one of the two checks must stay. Keeping the wrapper's is better: there is on
 The report:
 
 ```text
-main.spk:7:16: guarantees result >= 1 of Cup.roll: trusted, checked when it runs
+main.spk:7:16: guarantees result >= 1: trusted, checked when it runs
 main.spk:19:13: overflow: proved, trusting Cup.roll
-6 proved, 0 proved assuming, 0 unproved (…), 1 wrapping
+5 proved, 0 proved assuming, 0 unproved (…), 3 trusted, 1 wrapping
 trusted: 1 method, Cup.roll
 ```
 
@@ -117,11 +117,21 @@ The third is a rule about purpose. Our 52 programs have 197 checks that `prove` 
    | Callers | `proved`, and may lose their checks | `assuming`, and must keep them |
    | Cost | the clause runs at each call: trifling for `result <= 6`, a pass over the array for `all?` | none |
 
+   A warning for a costly clause would be one more thing to silence, and nobody can tell what is costly for every program. So the clause's own line in the report says it instead, with no effect on the exit code: `trusted, checked when it runs, by going through the whole array`.
+
 2. **What is it called?** I recommend **`trusted`**: Prusti uses the word for this, and it says who is taken at their word. `unsafe` says the opposite of what happens here, as the program is as safe as before.
 
 3. **Methods, or blocks too?** I recommend **methods only**. A block would need a place for its contract and a name for the report; a method has both. Moving three lines into a method is little work, and gives the library one door instead of many.
 
 4. **Does `--strict` limit where it may stand?** I recommend **yes**: only on a method that calls something outside the program. Without `--strict` it may stand anywhere, and is listed.
+
+## What building it found
+
+Three faults in what was there already, each of which let `--prove` drop a check that could fail. They were mended first:
+
+- A method that broke its type's `maintains` and then raised was neither checked nor proved. It is now held to the rule at each point where an error can leave it.
+- A `rescue` saw a local object's fields as they were before a call that the prover could not follow.
+- `--release --prove` dropped a loop's `maintains` that was not proved, along with the checks proved from it. Such a clause now stays, for the reason above: a proof may rest on a clause that is false only if the program stops at it.
 
 ## In steps
 

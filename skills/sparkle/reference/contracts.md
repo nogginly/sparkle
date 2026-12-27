@@ -146,6 +146,50 @@ actor Counter
 end
 ```
 
+## Around a library
+
+A library's method states no contract, so `sparkle prove` knows nothing of its answer. Wrap it in a method of your own, and mark that `trusted`:
+
+```crystal
+require "random"
+
+class Cup
+  @rand : Rand = Rand.new(7, 0)
+
+  trusted def ref roll : USize
+    guarantees result >= 1, result <= 6
+
+    @rand.int(6).usize + 1
+  end
+end
+
+class Player
+  def ref score(cup : Cup) : USize
+    guarantees result <= 5
+
+    cup.roll - 1
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    env.out <~ print("#{Player.new.score(Cup.new) <= 5}")
+  end
+end
+```
+
+```text
+main.spk:7:16: guarantees result >= 1: trusted, checked when it runs
+main.spk:17:5: overflow: proved, trusting Cup.roll
+```
+
+- The prover takes the `guarantees` as given. The program checks them each time, with `--release` too, so a wrong one stops it at the wrapper, not somewhere in a caller.
+- A clause with `all?` goes through the whole array at each call. The report says so.
+- Write only what the library promises. To cover what it may do wrong, test its answer instead: `return 1 if n > 6`. Then the clause is proved, and needs no trust.
+- Keep the wrapper small, in a type of its own with no `maintains`: just the call and the conversion.
+- It is not for your own code that is hard to prove. `--strict` fails for a `trusted` method that calls no library, or that is proved anyway.
+- `trusted` goes before `def` only. A handler cannot have it: let it call a `trusted def`.
+
 ## On an interface or a trait
 
 Write the clauses on the lines after the abstract method, which has no `end`:
@@ -350,7 +394,7 @@ A clause that says little, but something, is not named.
 | Command | Checks |
 |---|---|
 | `sparkle check`, `sparkle build`, `sparkle run` | every clause |
-| `--release` | `expects` only; a loop's or block's `maintains` is dropped |
+| `--release` | `expects`, and every clause of a `trusted` method; a loop's or block's `maintains` is dropped |
 | `--release --contracts=all` | every clause |
 | `--prove` (with any of the above) | as above, less the `guarantees` and `maintains` checks `sparkle prove` proves outright; `expects` stays, and so does a loop's or block's `maintains` that is not proved, even with `--release`. Needs z3 |
 

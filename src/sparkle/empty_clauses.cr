@@ -4,8 +4,9 @@ module Sparkle
   # Clauses that say nothing, and those that no call can satisfy.
   class Prover
     # A clause at `file:line:col`. `kind` is:
-    # - `:impossible` for the first of the `expects` of a method, or of the
-    #   `maintains` of a type, that cannot all hold;
+    # - `:impossible` for the first of the `expects` of a method, of the
+    #   `guarantees` of a `trusted` one, or of the `maintains` of a type,
+    #   that cannot all hold;
     # - `:hollow` for a `guarantees` or `maintains` that holds whatever the
     #   program does;
     # - `:known` for an `expects` that follows from what comes before it.
@@ -85,6 +86,9 @@ module Sparkle
       @entry = @vars.dup
       anything(decl, m)
       m.guarantees.each { |clause| ask(id, :hollow, clause, "guarantees #{clause.text} of #{name} says nothing: it holds whatever the body does") unless clause.source }
+      return unless m.trusted
+      m.guarantees.each { |clause| assume(clause) }
+      m.guarantees.first?.try { |clause| ask_false(id, :impossible, clause, "the guarantees of #{name} cannot all hold: it would always stop the program") }
     rescue Uncovered | Untranslatable | PathEnd
     end
 

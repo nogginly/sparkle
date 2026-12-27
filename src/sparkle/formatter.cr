@@ -190,7 +190,7 @@ module Sparkle
     # right above the item goes with it.
     private def apart?(token : Token, top : Frame) : Bool
       return false if !top.items? || token.role.try(&.under?)
-      defined = token.role.try(&.open?) || false
+      defined = token.role.try { |role| role.open? || role.lead? } || false
       before = top.defined
       top.defined = defined
       return false if before.nil? || !(defined || before)

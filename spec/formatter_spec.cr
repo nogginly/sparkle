@@ -267,6 +267,30 @@ describe Sparkle::Formatter do
     Sparkle::Formatter.format("\n\n  # a\n\n\n\t# b  ").should eq "# a\n\n# b\n"
     Sparkle::Formatter.format("class A\r\nend").should eq "class A\nend\n"
   end
+
+  it "sets a trusted method apart, as any method" do
+    formats(<<-SPK, <<-SPK)
+      class T
+        @a : USize = 0
+        trusted   def ref  go : USize
+            guarantees result<6
+          1
+        end
+        @b : USize = 1
+      end
+      SPK
+      class T
+        @a : USize = 0
+
+        trusted def ref go : USize
+          guarantees result < 6
+          1
+        end
+
+        @b : USize = 1
+      end
+      SPK
+  end
 end
 
 describe Sparkle::FormatFiles do

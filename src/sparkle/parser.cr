@@ -318,6 +318,8 @@ module Sparkle
           error("`be` is written `on` in Sparkle", t)
         elsif t.kw?("def") || t.kw?("on") || t.kw?("abstract")
           decl.methods << parse_method
+        elsif t.text == "trusted" && t.kind.ident? && peek.kind.kw?
+          decl.methods << parse_trusted
         else
           error("Sparkle has no `#{t.text}`: a name that starts with `_`, as in `def _name`, is private to its package", t) if {"private", "protected"}.includes?(t.text)
           error("unexpected #{t} in #{kw.text} body")
@@ -451,6 +453,18 @@ module Sparkle
     private def no_initialize(name : String, at : Token, kind : String, self_recv : Bool) : Nil
       return if name != "initialize" || kind != "def" || self_recv
       raise ParseError.new("a constructor is written `def self.new(…)`, not Crystal's `def initialize(…)`; call it as `Type.new(…)`", at.line, at.col)
+    end
+
+    # `trusted def …`, which must state a clause.
+    private def parse_trusted : Method
+      word = note(advance, :lead)
+      error("a message handler cannot be `trusted`, as it has no `guarantees`: let it call a `trusted def`", word) if tok.kw?("on")
+      error("an abstract method cannot be `trusted`: it has no body to trust. Mark the `def` that has one", word) if tok.kw?("abstract")
+      error("`trusted` must come before `def`", word) unless tok.kw?("def")
+      m = parse_method
+      m.trusted = true
+      error("a `trusted` method needs a contract: say what it leaves true, as in `guarantees result <= 6`", word) if m.expects.empty? && m.guarantees.empty?
+      m
     end
 
     private def parse_method : Method

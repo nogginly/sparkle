@@ -114,7 +114,7 @@ A signature covers the payload's bytes as they travel, not their meaning. A veri
 
 1. Read the envelope, and require an in-toto statement whose predicate is a Sparkle certificate.
 2. Hash the sources at `PATH` (default `.`), and compare; a `.spk` there that the statement does not list also fails.
-3. Run every query on the solver and require `unsat`.
+3. Print the `trusted` methods the statement lists, and run every query on the solver and require `unsat`.
 4. Derive the proof again: prove the sources with this `sparkle` and require each listed check, with the same queries. Only when the statement names this `sparkle`'s commit.
 5. With `--signers`, check that some signature is by a listed signer, and name them.
 6. With `--binary`, hash the binary and compare with the subject.
