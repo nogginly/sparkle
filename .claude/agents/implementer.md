@@ -46,6 +46,7 @@ $MAIN/bin/ameba src spec
 ```sh
 crystal tool format --check src spec
 bin/sparkle format --check
+bin/sparkle lint
 ```
 
 All four must pass. **A pending spec is a failure**: it means the generated Pony was never compiled. Report it, do not call the task done.

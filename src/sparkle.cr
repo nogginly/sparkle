@@ -1,6 +1,7 @@
 require "./sparkle/driver"
 require "./sparkle/cap_stats"
 require "./sparkle/format_files"
+require "./sparkle/lint_files"
 
 module Sparkle
   USAGE = <<-TXT
@@ -25,6 +26,8 @@ module Sparkle
       sparkle format [PATH...] [--check]       lay out the .spk files in PATH (default .) in
                                                one way; --check only names those that
                                                would change; `-` reads standard input
+      sparkle lint [PATH...]                   name what is probably a mistake in the .spk
+                                               files in PATH (default .)
       sparkle verify-cert FILE [PATH] [--binary FILE] [--solver CMD] [--signers FILE]
                                                re-check a certificate against the sources
                                                at PATH (default .), with z3 or CMD
@@ -47,6 +50,7 @@ module Sparkle
       when "run"         then exit run_program(args)
       when "spec"        then exit spec(args)
       when "format"      then exit format(args)
+      when "lint"        then exit lint(args)
       when "verify-cert" then exit verify_cert(args)
       when "sign-cert"   then exit args.size == 2 ? Driver.sign_cert(args[0], args[1]) : usage
       when "caps"        then exit caps(args)
@@ -133,6 +137,11 @@ module Sparkle
       return FormatFiles.new(check).filter(STDIN) if args == ["-"]
       return usage if args.any?(&.starts_with?('-'))
       FormatFiles.new(check).run(args.empty? ? ["."] : args)
+    end
+
+    private def self.lint(args : Array(String)) : Int32
+      return usage if args.any?(&.starts_with?('-'))
+      LintFiles.new.run(args.empty? ? ["."] : args)
     end
 
     private def self.run_program(args : Array(String)) : Int32

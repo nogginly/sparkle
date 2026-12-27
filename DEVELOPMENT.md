@@ -73,6 +73,7 @@ Command                          | Description
 `bin/sparkle caps PATH...`       | Count capability annotations per file
 `bin/sparkle spec [PATH]`        | Run a project's examples, `spec/**/*_spec.spk`; `-e TEXT`, `FILE:LINE`, `--timeout SECONDS`
 `bin/sparkle format [PATH]`      | Lay out `.spk` files in one way; `--check` only names those that would change
+`bin/sparkle lint [PATH]`        | Name what is probably a mistake in `.spk` files: unused names, the same thing twice, examples that test nothing
 `bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`; `--strict` also fails when a method states no contract, or a clause says nothing
 `bin/sparkle verify-cert FILE`   | Re-check a certificate that `build --certificate FILE` wrote
 `bin/sparkle sign-cert FILE KEY` | Add a signature to a certificate
@@ -180,7 +181,7 @@ flowchart LR
     X --> D["5. Document it in<br/>skills/sparkle/reference/"]
     D --> G["6. Regenerate goldens,<br/>read the diff"]
     G --> T["7. make test<br/>with ponyc installed"]
-    T --> L["8. make lint,<br/>crystal tool format,<br/>sparkle format"]
+    T --> L["8. make lint,<br/>sparkle lint,<br/>crystal tool format,<br/>sparkle format"]
 ```
 
 1. Write the rule in [docs/step1-spec.md](docs/step1-spec.md) first: Sparkle on the left, Pony on the right.
@@ -190,7 +191,7 @@ flowchart LR
 5. Describe it for users on its page in `skills/sparkle/reference/`, with a small example (see below). A new keyword also goes in `editors/vscode/syntaxes/sparkle-injection.tmLanguage.json`.
 6. Run `UPDATE_GOLDEN=1 crystal spec spec/e2e_spec.cr` and read the golden diff.
 7. Run `make test` with `ponyc` installed, so the end-to-end tier runs.
-8. Run `make lint`, `crystal tool format` and `bin/sparkle format`. Format before you regenerate the goldens if an example's lines move: they hold positions.
+8. Run `make lint`, `bin/sparkle lint`, `crystal tool format` and `bin/sparkle format`. Format before you regenerate the goldens if an example's lines move: they hold positions.
 
 ### Language docs
 
@@ -201,6 +202,7 @@ flowchart LR
 - A `prove` block anywhere below a `crystal` block, before the next one, lists lines that the program's `--prove` report, or what the build said, must contain.
 - A `console` block below a `crystal` block is a terminal session, run in a new directory `app` holding the program as `main.spk`, with `bin/` first on the `PATH` (so run `make build` first): `$ ` lines are commands, `> ` lines continue them, and every other line must appear in their output. Keep the commands portable between Linux and macOS.
 - A `crystal` block must be laid out as `sparkle format` does it: `spec/formatter_spec.cr` checks each one that parses. `bin/sparkle format -` formats what you paste.
+- A whole program in the skill must be clean under `sparkle lint`: `spec/linter_spec.cr` checks each one. Those of `learn/` need not be.
 - So a `crystal` block must compile. Show code that fails in prose, or as a compiler message in a `text` block that does not follow a `crystal` block.
 
 To see what a snippet becomes, use `bin/sparkle translate PATH`, which prints the lowered tree that `build` compiles. To read it as Pony, write the Pony you expect by hand and run `ponyc --pass=parse --astmodule` on it; the two trees should match. Do this when `ponyc` reports an error you do not understand.
@@ -209,7 +211,7 @@ Keep `vendor/ponyc` unmodified during step 1. To move to a newer Pony, check out
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request and on every push to `main`, on Linux (`ubuntu-24.04`, x86-64) and macOS (`macos-26`, arm64, whose default Xcode 26 can read the Pony release's bitcode; `macos-15`'s newest Xcode cannot). It installs the prebuilt `ponyc` (cached per `vendor/ponyc/VERSION`) and builds `ameba` (cached with `lib/` per Crystal version and `shard.lock`), then runs the build, the specs, `make lint`, `crystal tool format --check` and `sparkle format --check`. It fails if any spec is pending, so the end-to-end tier always runs. A `certify` job on Linux runs `make certify` and keeps `.certify/` as the `certificates` artifact; on a push to `main`, an `attest` job, one per program, signs each binary's certificate with `actions/attest` (Sigstore, keyless, with the workflow's `id-token` and `attestations` permissions).
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`, on Linux (`ubuntu-24.04`, x86-64) and macOS (`macos-26`, arm64, whose default Xcode 26 can read the Pony release's bitcode; `macos-15`'s newest Xcode cannot). It installs the prebuilt `ponyc` (cached per `vendor/ponyc/VERSION`) and builds `ameba` (cached with `lib/` per Crystal version and `shard.lock`), then runs the build, the specs, `make lint`, `sparkle lint`, `crystal tool format --check` and `sparkle format --check`. It fails if any spec is pending, so the end-to-end tier always runs. A `certify` job on Linux runs `make certify` and keeps `.certify/` as the `certificates` artifact; on a push to `main`, an `attest` job, one per program, signs each binary's certificate with `actions/attest` (Sigstore, keyless, with the workflow's `id-token` and `attestations` permissions).
 
 ### Keeping the documents current
 

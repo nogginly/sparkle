@@ -24,7 +24,18 @@ Run every command from the project's directory, `account/`.
 | 2. Write its spec | `sparkle spec` | `0 failures` |
 | 3. Prove it | `sparkle prove src --strict` | `0 unproved`, no method is listed as stating no contract, and no clause as saying nothing |
 | 4. Run it | `sparkle run src` | the output is right |
-| 5. Lay it out | `sparkle format` | always: it changes only space, so nothing needs to run again |
+| 5. Look for leftovers | `sparkle lint` | it prints nothing and exits 0; after a fix, run steps 1 to 4 again |
+| 6. Lay it out | `sparkle format` | always: it changes only space, so nothing needs to run again |
+
+`sparkle lint` names what compiles but looks like a mistake. Fix the cause: delete what nothing uses, or use it. A field that is set and never read, such as `@expected_total` in a test's actor, often means a check that was never written.
+
+```text
+src/account.spk:12:5: `fee` is never read
+src/account.spk:30:7: `_round` is never called
+spec/account_spec.spk:9:3: this example tests nothing: it has no `should` or `expect_…`
+```
+
+Run it on the whole project, as a method may be called from another file. It has no switch to silence a finding; a local that only fills a place can start with `_`.
 
 Take one type through steps 1 to 3 before you start the next. After any change to the code, run steps 1 to 3 again: a fix for the prover can break an example.
 

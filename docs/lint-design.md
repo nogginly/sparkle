@@ -1,6 +1,6 @@
 # `sparkle lint`, and clauses that say nothing
 
-Accepted. Part 1 is built, and *Clauses that say nothing* in [step1-spec.md](step1-spec.md) has its rules; part 2 is not. The design covers code that compiles, runs and may even be proved, yet is probably a mistake. The trials below were run on 2026-12-27.
+Accepted. Both parts are built; *Clauses that say nothing* and *Lint* in [step1-spec.md](step1-spec.md) have the rules. The design covers code that compiles, runs and may even be proved, yet is probably a mistake. The trials below were run on 2026-12-27.
 
 ## The problem, in one example
 
@@ -92,7 +92,7 @@ It reads the same files as `sparkle format`: no compiling, no z3. It looks at a 
 | Empty branch | `if ready?` with nothing before `end` |
 | Example that tests nothing | an `it` with no `should` or `expect_…`; one with `\|done\|` that never uses it |
 
-On the 125 files these found 4 problems, all of the last kind: `it "…" do |done|` around an `expect_stop`, which does not need `done`. On a file with each mistake planted they found every one. Two reasons for so few: the models had already run `check`, `spec` and `prove`, and our own files are reviewed.
+On the 125 files these found 4 problems, all of the last kind: `it "…" do |done|` around an `expect_stop`, which does not need `done`. The finished rules also see that `n += 1` alone reads nothing, and found 7 more in our own files, all true: counters and sums that no code looked at. On a file with each mistake planted they found every one. Two reasons for so few: the models had already run `check`, `spec` and `prove`, and our own files are reviewed.
 
 Tried, and left out:
 
