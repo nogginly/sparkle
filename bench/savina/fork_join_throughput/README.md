@@ -14,7 +14,7 @@ flowchart LR
 
 - **Actors.** K `Worker`s each compute `sin(θ)²` per message and keep a running total; one `Sink` waits for all of them.
 - **Ends** when every worker has had its N messages and told the sink.
-- **Prints** `workers: K messages: K×N`. Defaults: 8 workers, 10,000 messages each.
+- **Prints** `workers: K messages: K×N total: T`, the whole part of what the workers' arithmetic adds up to. Defaults: 8 workers, 10,000 messages each.
 
 ## What it exercises
 

@@ -120,7 +120,6 @@ actor Master
   @next : UInt64 = 0
   @outstanding : USize = 0
   @done : Bool = false
-  @terms : USize = 0
 
   def self.new(env : Env, digits : USize, workers : USize)
     @env = env
@@ -139,7 +138,6 @@ actor Master
   on result(term : val Array(UInt64), worker : Worker)
     expects term.all? { |limb| limb < Fixed.base }
     @outstanding -= 1
-    @terms += 1
     if Fixed.zero?(term)
       @done = true
     else

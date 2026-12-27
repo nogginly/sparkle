@@ -33,13 +33,13 @@ actor Main
     account = Account.new
     account.deposit(100)
     taken = account.withdraw(30)
-    env.out <~ print("left #{account.balance}")
+    env.out <~ print("took #{taken}, left #{account.balance}")
   end
 end
 ```
 
 ```text
-left 70
+took 30, left 70
 ```
 
 ## Clauses
@@ -111,7 +111,7 @@ actor Main
     cells = recover iso do
       [1.0, 2.0] of Float64
     end
-    grid = Grid.new(1, 2, consume cells)
+    Grid.new(1, 2, consume cells)
     env.out <~ print("made")
   end
 end

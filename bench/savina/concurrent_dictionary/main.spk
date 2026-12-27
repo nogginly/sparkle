@@ -27,7 +27,6 @@ actor Worker
   @keys : USize
   @writes : USize
   @rand : Rand
-  @found : USize = 0
 
   def self.new(id : USize, operations : USize, keys : USize, writes : USize, dictionary : Dictionary, master : Master)
     @dictionary = dictionary
@@ -43,7 +42,6 @@ actor Worker
   end
 
   on answer(value : USize?)
-    @found += 1 if value
     request
   end
 

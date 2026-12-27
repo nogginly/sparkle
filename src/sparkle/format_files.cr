@@ -1,5 +1,6 @@
 require "./driver"
 require "./formatter"
+require "./source_files"
 
 module Sparkle
   # `sparkle format`: formats files in place, or checks that they are.
@@ -13,7 +14,8 @@ module Sparkle
     # hidden directories apart, and names those that change. Returns 1 if a
     # file cannot be formatted or, under `check`, would change.
     def run(paths : Array(String)) : Int32
-      paths.flat_map { |path| files(path) }.uniq!.each { |file| format(file) }
+      files = SourceFiles.find(paths) { |path| failed "sparkle: #{path}: no such file or directory" }
+      files.each { |file| format(file) }
       @failed ? 1 : 0
     end
 
@@ -25,13 +27,6 @@ module Sparkle
       return text == source ? 0 : 1 if @check
       @output.print text
       0
-    end
-
-    private def files(path : String) : Array(String)
-      return Dir.glob(File.join(path, "**", "*.spk")).sort!.map { |file| path == "." ? file.lchop("./") : file } if File.directory?(path)
-      return [path] if File.file?(path)
-      failed "sparkle: #{path}: no such file or directory"
-      [] of String
     end
 
     private def format(file : String) : Nil

@@ -1074,6 +1074,23 @@ The first says GitHub's workflow on this repository signed a Sparkle certificate
 - **What it may change:** space, blank lines and the last newline. It moves the source's tokens and writes none (`src/sparkle/formatter.cr`); the parser notes on a token what it is where its text does not tell, such as the `-` of `-1` (`Token#role`). The result is parsed again, and its tokens, comments and tree must be the source's, or the file is left alone.
 - **A file that does not parse** is left alone, with its error; the others are formatted, and the exit code is 1.
 
+### Lint
+
+`sparkle lint [PATH...]` names what compiles and is probably a mistake, a line each, `FILE:LINE:COL: TEXT`, and exits 1 if there is a finding. It reads the files `format` would, as they were parsed: it does not compile, knows no types, and never runs z3. It has no options, and no way to switch off a rule ([docs/lint-design.md](lint-design.md) says why).
+
+| Rule | Found | Not found |
+|---|---|---|
+| Local never read | `n = 1`, and `n += 1` whose value nothing uses | a name that starts with `_`; one of `a, b = …`; a parameter |
+| Field never read | the same, for `@n`, in its type, a trait or module, or as `x.@n` | one with a `getter` |
+| Private method never called | `def _name` that no file names, except inside itself | one that Pony's runtime calls, such as `_final`; one of a type that includes something from elsewhere |
+| Same thing twice | both sides of a comparison, `&&` or `\|\|`; both branches of an `if`, `unless` or `? :` | sides that may differ: a float, a method that changes its object, or one that no file defines, other than `size` and `empty?`; what an example tests, `(a == a).should be_true` |
+| Empty branch | an `if`, `elsif`, `unless` or `else` with nothing before what ends it | a `when` or a `rescue` |
+| Example that tests nothing | an `it` with no `should` or `expect_…`, in it or in a method it calls; a `\|done\|` never used | a `pending` one |
+
+- **One program at a time:** a private method may be called, and a field read, from another file. Give the directory that holds all of them. When a file is named, those beside it, and below, are read for the names they use.
+- **By name:** `_step` in one type counts as called when any `_step` is. So the rules miss some mistakes, and do not invent any.
+- **A file that does not parse** is reported, with exit code 1, and nothing else is, as what it uses is unknown.
+
 ## 7. Not in step 1
 
 Macros (`record`, `getter!`, `property!`), methods inside an `enum`, calls with arguments but no parentheses (`puts "x"`), symbol literals, FFI, `let`/`embed` fields, generic method calls, reopening types.

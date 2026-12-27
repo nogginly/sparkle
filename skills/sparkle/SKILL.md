@@ -31,6 +31,7 @@ Hello, world!
 | `sparkle run PATH [-- args]` | Build a program, then run it |
 | `sparkle spec [PATH]` | Run the tests in `spec/`, or in `PATH`; see [specs](reference/specs.md) |
 | `sparkle format [PATH]` | Lay out the `.spk` files under `PATH` (default `.`) in the one standard way. `--check` only names those that would change |
+| `sparkle lint [PATH]` | Name likely mistakes in the `.spk` files under `PATH` (default `.`): what is never read or called, the same thing twice, an example that tests nothing |
 | `sparkle build PATH [-o DIR]` | Build into `.sparkle/bin/` (or `DIR`) |
 | `-D NAME` | A build flag for ponyc. Overrides the OpenSSL flag Sparkle detects for `net`, as `-D openssl_3.0.x` or `-D libressl` |
 | `--release` (with `build` or `run`) | Optimise the code, and check only `expects` contracts; builds take about twice as long |
@@ -45,7 +46,7 @@ Errors are reported at `.spk` lines with types in Sparkle syntax. Fix the first 
 
 ## Writing a program
 
-Unless asked for a single file, make a project: `src/main.spk` with `actor Main`, each type in its own file under `src/`, and `spec/spec_helper.spk` with a `spec/NAME_spec.spk` for each type. From the project's directory, repeat until all four pass, then run `sparkle format`:
+Unless asked for a single file, make a project: `src/main.spk` with `actor Main`, each type in its own file under `src/`, and `spec/spec_helper.spk` with a `spec/NAME_spec.spk` for each type. From the project's directory, repeat until all four pass, then run `sparkle lint`, which should print nothing, and `sparkle format`:
 
 1. `sparkle check src` prints nothing.
 2. `sparkle spec` reports `0 failures`.
