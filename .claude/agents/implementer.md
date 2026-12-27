@@ -31,6 +31,8 @@ You work in a git worktree, which lacks the gitignored `ponyc`, `ameba` and buil
 MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 ```
 
+`make build` also needs `.tools` and `vendor/ponyc`: link both from `$MAIN`, and remove the links when done, leaving `vendor/ponyc` an empty directory as it was.
+
 ```sh
 make build
 ```
@@ -60,4 +62,5 @@ All four must pass. **A pending spec is a failure**: it means the generated Pony
 ## Lessons from earlier tasks
 
 - Specs run on macOS and Linux. Do not hard-code system paths such as `/bin/true`; a stand-in `ponyc` is the `with_ponyc` helper in `spec/driver_spec.cr`, a `#!/bin/sh` script.
+- State in a document only what the brief says was checked, or what you checked. "Known exactly" was written of conversions, and is false of a float's.
 - Error messages and positions quoted in docs must come from running the CLI on a real case, not be written by hand: a hand-written cycle error named the wrong file.
