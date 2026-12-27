@@ -1036,6 +1036,90 @@ describe "sparkle prove" do
     ]
   end
 
+  it "proves maintains where a method raises" do
+    code, lines = prove(<<-SPK)
+      class T
+        maintains @a == @b
+        @a : USize = 0
+        @b : USize = 0
+
+        def ref bad!(n : USize)
+          @a = n
+          raise if n == 3
+          @b = n
+        end
+
+        def ref index!(xs : val Array(USize), n : USize)
+          @a = n
+          x : USize = xs[n]!
+          @a = x
+          @b = x
+        end
+
+        def ref good!(n : USize)
+          raise if n == 3
+          @a = n
+          @b = n
+        end
+
+        def ref mended!(n : USize)
+          @a = n
+          begin
+            raise if n == 3
+          rescue
+            @a = @b
+            raise
+          end
+          @b = n
+        end
+      end
+      SPK
+    lines.should contain "p.spk:2:13: maintains @a == @b after T.bad!: proved, assuming T.bad!, T.index!"
+    lines.should contain "p.spk:2:13: maintains @a == @b after T.bad! raises: counterexample, when @b = 0, n = 3"
+    lines.count(&.starts_with?("p.spk:2:13: maintains @a == @b after T.index! raises: counterexample")).should eq 1
+    lines.should contain "p.spk:2:13: maintains @a == @b after T.good! raises: proved, assuming T.bad!, T.index!"
+    lines.should contain "p.spk:2:13: maintains @a == @b after T.mended! raises: proved, assuming T.bad!, T.index!"
+    code.should eq 1
+  end
+
+  it "does not take an object's fields as they were before a call that raised" do
+    code, lines = prove(<<-SPK)
+      class Box
+        @n : USize = 0
+
+        def n : USize
+          @n
+        end
+
+        def ref add!
+          begin
+            @n = 5
+          ensure
+            @n = 5
+          end
+          raise
+        end
+      end
+
+      class User
+        def ref take(n : USize)
+          expects n == 0
+        end
+
+        def ref go
+          b = Box.new
+          begin
+            b.add!
+          rescue
+            take(b.n)
+          end
+        end
+      end
+      SPK
+    lines.should contain "p.spk:28:7: expects n == 0 of User.take: counterexample"
+    code.should eq 1
+  end
+
   it "does not let a helper take for granted a maintains its caller has broken" do
     code, lines = prove(<<-SPK)
       class T
@@ -1311,9 +1395,10 @@ describe "sparkle prove" do
       "p.spk:2:13: maintains @items.size <= @limit after Stack.push: proved, assuming Stack.add",
       "p.spk:2:13: maintains @items.size <= @limit after Stack.add: counterexample, when @items.size = 4, @limit = 4",
       "p.spk:2:13: maintains @items.size <= @limit after Stack.pop!: proved, assuming Stack.add",
+      "p.spk:2:13: maintains @items.size <= @limit after Stack.pop! raises: proved, assuming Stack.add",
       "p.spk:9:16: guarantees size == old(size) + 1: proved, assuming Stack.add",
       "p.spk:18:16: guarantees size == old(size) - 1: proved, assuming Stack.add",
-      "1 proved, 4 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+      "1 proved, 5 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 

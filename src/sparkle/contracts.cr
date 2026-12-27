@@ -162,7 +162,8 @@ module Sparkle
       stmts = views(m, !(m.expects.empty? && guarantees.empty?))
       stmts.concat(expects)
       stmts.concat(old_values)
-      call = Call.new(m.line, m.col, nil, body_name, m.params.map { |param| argument(param) }, [] of NamedArg, nil, true, m.line, m.col)
+      call : Expr = Call.new(m.line, m.col, nil, body_name, m.params.map { |param| argument(param) }, [] of NamedArg, nil, true, m.line, m.col)
+      call = Begin.new(m.line, m.col, [call] of Expr, [maintains_call(m), Raise.new(m.line, m.col)] of Expr, nil) if partial && checked
       ret = m.ret
       if value && ret
         stmts << Assign.new(m.line, m.col, ident(m, RESULT), call, nil)

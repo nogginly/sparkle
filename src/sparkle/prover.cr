@@ -253,6 +253,7 @@ module Sparkle
       m.expects.each { |clause| assume(clause) }
       @entry = @vars.dup
       body = m.body || return
+      failures = @raises = [] of Arm if keeps_when_raising?(decl, m)
       begin
         result = block(body, !m.ret.nil?)
         finish(result, nil)
@@ -263,6 +264,23 @@ module Sparkle
       ensure
         @promising = false
       end
+      failures.try &.each { |failure| finish_raising(decl, m, failure) }
+    end
+
+    # Whether an error may leave `m`, which must then keep `maintains`.
+    private def keeps_when_raising?(decl : TypeDecl, m : Method) : Bool
+      m.name.ends_with?('!') && !m.self_recv && !decl.maintains.empty? && (maintained?(m) || posed?(m))
+    end
+
+    # The `maintains` that `m` must keep where it raises, in the state
+    # `failure`.
+    private def finish_raising(decl : TypeDecl, m : Method, failure : Arm) : Nil
+      @vars, @facts, @assumed = failure.vars, failure.facts.dup, failure.assumed
+      @promising = true
+      op = maintained?(m) ? Drops.after(@label) : ""
+      decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label} raises", op) }
+    ensure
+      @promising = false
     end
 
     # What the prover knows where `m` starts: its parameters' types, and its
@@ -1591,18 +1609,16 @@ module Sparkle
       confined = confined?(e, decl, m, terms)
       terms.each { |arg| confined ? forget(arg) : passed(arg, e) } unless confined && reads_only?(m)
       havoc if !e.post && changes_self?(e, @reach.types(decl, m, mutates?(m))) && (!own || mutates?(m))
-      partial(e)
       made = m.self_recv && !e.post ? unseen_new(decl) : nil
       result = made ? object_term(made) : returned(e, decl, m)
       return result if e.post
       id = after_unseen(object, decl, m, e) || made
       after = after_call(scope, result, own, id)
       kept = (own || !id.nil?) && maintained?(m)
-      in_scope(after, entry, decl) do
-        m.guarantees.each { |clause| assume(clause) }
-        decl.maintains.each { |clause| assume(clause) } if kept
-      end
+      in_scope(after, entry, decl) { decl.maintains.each { |clause| assume(clause) } } if kept
       trust(decl, m, kept && !decl.maintains.empty?)
+      partial(e)
+      in_scope(after, entry, decl) { m.guarantees.each { |clause| assume(clause) } }
       result
     end
 
@@ -1774,6 +1790,7 @@ module Sparkle
       decl.maintains.each do |clause|
         prove_clause(clause, "maintains #{clause.text} before `#{e.name}`, which may call back into this `#{decl.name}`", "", e)
       end
+      @assumed << @label
     ensure
       @promising = false
     end
