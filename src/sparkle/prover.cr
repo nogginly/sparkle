@@ -22,8 +22,9 @@ module Sparkle
     # `node` is the object id of the node it was found at. For the check of
     # an operation, `op` names it as `Drops.op` does, `path` and `at` give
     # the file and the node's own position, and `sizes` lists the symbols
-    # that stand for an array's size (see `Drops`).
-    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil
+    # that stand for an array's size (see `Drops`). `before` names the helper
+    # that takes the `maintains` proved here for granted, if it need not.
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil, before : String? = nil
 
     # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
     # or `:not_covered`, with the inputs' values for a counterexample.
@@ -102,6 +103,12 @@ module Sparkle
     @assumed = Set(String).new
     @promising = false
     @walked = Set(String).new
+    # Which methods call each method on their own object, by name, and so
+    # answer for the `maintains` it starts from.
+    @callers = Hash(String, Set(String)).new { |hash, label| hash[label] = Set(String).new }
+    # The helpers called where `maintains` may be broken, by name.
+    @unruled = Set(String).new
+    @posed : Set(String)? = nil
     @loops = [] of LoopFrame
     @runs = [] of String
     @sizes = [] of String
@@ -200,11 +207,27 @@ module Sparkle
       self
     end
 
-    # Asks z3 about every obligation that has a query.
+    # Asks z3 about every obligation that has a query. A helper called where
+    # `maintains` is not proved to hold is walked again without it, and so
+    # is what relies on the helper.
     def results : Array(Result)
+      loop do
+        found = answered
+        broken = found.compact_map { |result| result.obligation.before unless result.verdict == :proved }
+        return Promises.new(found, @walked).link if broken.empty?
+        @unruled.concat(broken)
+        @obligations.clear
+        @walked.clear
+        @callers.clear
+        collect
+      end
+    end
+
+    private def answered : Array(Result)
+      @obligations.map! { |obligation| (callers = @callers[obligation.method]?) ? obligation.copy_with(assumed: obligation.assumed + callers) : obligation }
       queries = @obligations.compact_map(&.query)
       answers = Smt.answer(queries).each
-      linked = @obligations.map do |obligation|
+      @obligations.map do |obligation|
         answer = obligation.query ? answers.next : nil
         if answer.is_a?(Smt::Answer)
           used = obligation.query.try(&.claim.scan(/[A-Za-z_]\w*/).map(&.[0]).to_set) || Set(String).new
@@ -218,7 +241,6 @@ module Sparkle
           Result.new(obligation, :not_covered, [] of {String, String})
         end
       end
-      Promises.new(linked, @walked).link
     end
 
     private def method(decl : TypeDecl, m : Method) : Nil
@@ -248,8 +270,10 @@ module Sparkle
           term = @vars["@#{name}"]?
           @facts << "(= #{term.text} #{Smt.number(value)})" if term && term.int
         end
-        decl.maintains.each { |clause| assume(clause) }
-        @assumed.concat(maintainers(decl)) unless decl.maintains.empty?
+        unless decl.maintains.empty? || @unruled.includes?(label)
+          decl.maintains.each { |clause| assume(clause) }
+          @assumed.concat(maintainers(decl))
+        end
       end
       accepts(decl, m) unless m.self_recv || m.expects.empty?
       m.expects.each { |clause| assume(clause) }
@@ -293,7 +317,7 @@ module Sparkle
 
     # The methods that must keep `decl`'s `maintains`.
     private def maintainers(decl : TypeDecl) : Array(String)
-      decl.methods.select { |method| method.body && maintained?(method) }.map { |method| "#{decl.name}.#{method.name}" }
+      decl.methods.select { |method| method.body && (maintained?(method) || posed?(method)) }.map { |method| "#{decl.name}.#{method.name}" }
     end
 
     # The `guarantees` and `maintains` the method must establish where a
@@ -306,6 +330,7 @@ module Sparkle
       @promising = true
       m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}#{" in #{@label}" if clause.source}#{where}", Drops.guarantees(@label)) }
       decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}", Drops.after(@label)) } if maintained?(m)
+      decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}", "") } if posed?(m)
     ensure
       @promising = false
     end
@@ -360,6 +385,34 @@ module Sparkle
       m.self_recv || m.kind == "be" || mutates?(m)
     end
 
+    # Whether `m` is a `_` method that may change its object, and that other
+    # objects call, or that is a message: no caller of its own restores
+    # `maintains` after it.
+    private def posed?(m : Method) : Bool
+      return false if m.self_recv || m.body.nil? || !m.name.starts_with?('_')
+      m.kind == "be" || (mutates?(m) && posed.includes?(m.name))
+    end
+
+    # The names of the `_` methods called on something other than `self`.
+    private def posed : Set(String)
+      @posed ||= begin
+        names = Set(String).new
+        @programs.each do |program|
+          program.items.select(TypeDecl).flat_map(&.methods).each do |method|
+            method.body.try &.each do |stmt|
+              Walk.find(stmt) do |e|
+                recv = e.is_a?(Call) ? e.recv : nil
+                names << e.name if e.is_a?(Call) && recv && !recv.is_a?(SelfRef) && e.name.starts_with?('_')
+                names << e.name if e.is_a?(AmpMethod) && e.name.starts_with?('_')
+                false
+              end
+            end
+          end
+        end
+        names
+      end
+    end
+
     # Whether a method may change its receiver: a `ref` method, written so
     # or so by its name.
     private def mutates?(m : Method) : Bool
@@ -412,14 +465,14 @@ module Sparkle
     end
 
     # `op` names the clause's check as `Drops` does: a loop's or block's
-    # `maintains` unless given.
-    private def prove_clause(clause : Clause, what : String, op : String = Drops::MAINTAINS) : Nil
+    # `maintains` unless given. It is proved at `at`, if not where it is written.
+    private def prove_clause(clause : Clause, what : String, op : String = Drops::MAINTAINS, at : Node = clause) : Nil
       saved = @vars
       @vars = @vars.merge({"result" => @result}.compact)
       term = bool(clause_term(clause.cond))
-      obligation(clause, what, term, op)
+      obligation(at, what, term, op)
     rescue Untranslatable
-      uncovered(clause, "#{what}: it uses something the prover cannot model", op)
+      uncovered(at, "#{what}: it uses something the prover cannot model", op)
     ensure
       @vars = saved if saved
     end
@@ -1012,7 +1065,9 @@ module Sparkle
       @stirred = true if !reserves?(e) && stirs?(e, args + named.values)
       object = receiver.try { |found| tracked(found) }
       others_expect(e, args, named)
-      if target = callee(e, object)
+      target = callee(e, object)
+      exposed(e, target)
+      if target
         return contracted(e, target, args, named, object)
       end
       if made = empty_array(e) || default_object(e)
@@ -1662,13 +1717,11 @@ module Sparkle
     end
 
     # The callee's `expects` must hold at the call, and so must the type's
-    # `maintains` when the callee is on this object and assumes it.
+    # `maintains` when the callee is on this object (see `established`).
     private def expects(e : Call, decl : TypeDecl, m : Method, own : Bool, scope : Hash(String, Term)) : Nil
       label = "#{decl.name}.#{m.name}"
       clauses = m.expects.map { |clause| {clause, "expects #{clause.text} of #{label}"} }
-      if own && !e.post && !@silent && maintained?(m)
-        decl.maintains.each { |clause| clauses << {clause, "maintains #{clause.text} before #{label}"} }
-      end
+      established(e, decl, m, label, scope) if own && !e.post && !@silent && !m.self_recv
       clauses.each do |clause, what|
         in_scope(scope, scope, decl) { obligation(e, what, bool(clause_term(clause.cond))) }
         @facts.pop if @dispatch.open?(decl)
@@ -1676,6 +1729,40 @@ module Sparkle
         why = !own && reads_state?(clause, m) ? "it reads the object's state, which the prover does not know here#{lost_at(e)}" : "it uses something the prover cannot model"
         uncovered(e, "#{what}: #{why}")
       end
+    end
+
+    # The type's `maintains` must hold before a call of `m` on this object,
+    # as `m` takes it for granted. A helper need not (see `results`).
+    private def established(e : Call, decl : TypeDecl, m : Method, label : String, scope : Hash(String, Term)) : Nil
+      return if decl.maintains.empty? || @unruled.includes?(label)
+      saved, @promising = @promising, true
+      @callers[label] << @label
+      helper = maintained?(m) ? nil : label
+      decl.maintains.each do |clause|
+        what = "maintains #{clause.text} before #{label}"
+        begin
+          in_scope(scope, scope, decl) { obligation(e, what, bool(clause_term(clause.cond))) }
+        rescue Untranslatable
+          uncovered(e, "#{what}: it uses something the prover cannot model")
+        end
+        @obligations[-1] = @obligations[-1].copy_with(before: helper)
+      end
+    ensure
+      @promising = saved || false
+    end
+
+    # A call on another object that may call back into this one finds its
+    # `maintains` holding, as every method that it can call relies on it.
+    private def exposed(e : Call, target : {TypeDecl, Method, Bool}?) : Nil
+      decl = @decl
+      return if decl.nil? || decl.maintains.empty? || @silent || e.post || e.recv.nil? || e.recv.is_a?(SelfRef)
+      return unless changes_self?(e, target.try { |type, method, _| @reach.types(type, method, mutates?(method)) })
+      @promising = true
+      decl.maintains.each do |clause|
+        prove_clause(clause, "maintains #{clause.text} before `#{e.name}`, which may call back into this `#{decl.name}`", "", e)
+      end
+    ensure
+      @promising = false
     end
 
     # The `expects` of the methods that the call may run besides the one that

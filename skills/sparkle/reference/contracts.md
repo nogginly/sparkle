@@ -203,6 +203,8 @@ main.spk:23:5: expects count <= 10 of Sink.put: proved
 
 ## On a loop
 
+A type's `maintains` may be broken in the middle of a method, as long as it holds again at the end. A `_` helper called in the middle can put it right; the prover then does not let the helper take the rule for granted, so say in its `guarantees` what it leaves true. Do not call a public method, or hand `self` to another object, while the rule is broken: `sparkle prove` reports it, as `maintains @a == @b before T.touch`.
+
 A `maintains` at the top of a body holds before and after each step of that body: for a type, each method; for a loop, each pass.
 
 ```crystal
