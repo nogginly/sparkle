@@ -248,6 +248,26 @@ module Sparkle
       label = "#{decl.name}.#{m.name}"
       @method = m
       @label = label
+      starts(decl, m, label)
+      accepts(decl, m) unless m.self_recv || m.expects.empty?
+      m.expects.each { |clause| assume(clause) }
+      @entry = @vars.dup
+      body = m.body || return
+      begin
+        result = block(body, !m.ret.nil?)
+        finish(result, nil)
+      rescue PathEnd
+      rescue e : Uncovered
+        @promising = true
+        uncovered(e.node, "#{e.message}; the rest of #{label} is not checked", stops: true)
+      ensure
+        @promising = false
+      end
+    end
+
+    # What the prover knows where `m` starts: its parameters' types, and its
+    # object's fields, with the `maintains` that its callers establish.
+    private def starts(decl : TypeDecl, m : Method, label : String) : Nil
       m.params.each { |param| input(param.name, param.name, param.type, unshared_cap?(param.type)) }
       @params = m.params.compact_map { |param| unshared_cap?(param.type) ? @vars[param.name]?.try(&.array) : nil }.to_set
       @kept = kept_locals(m)
@@ -274,20 +294,6 @@ module Sparkle
           decl.maintains.each { |clause| assume(clause) }
           @assumed.concat(maintainers(decl))
         end
-      end
-      accepts(decl, m) unless m.self_recv || m.expects.empty?
-      m.expects.each { |clause| assume(clause) }
-      @entry = @vars.dup
-      body = m.body || return
-      begin
-        result = block(body, !m.ret.nil?)
-        finish(result, nil)
-      rescue PathEnd
-      rescue e : Uncovered
-        @promising = true
-        uncovered(e.node, "#{e.message}; the rest of #{label} is not checked", stops: true)
-      ensure
-        @promising = false
       end
     end
 
@@ -488,6 +494,7 @@ module Sparkle
     # would have stopped otherwise. `op` names the operation whose check
     # this is, if any.
     private def obligation(at : Node, what : String, claim : String, op : String = "") : Nil
+      @sides.try(&.<<(claim)) if @silent
       return @facts << claim if @silent
       query = Smt::Query.new(@decls.dup, @definitions + @facts, claim, @inputs.keys)
       file, line, col, inlined = position(at)
@@ -897,7 +904,10 @@ module Sparkle
                when "/" then Smt.quotient(x, y)
                else          Smt.remainder(x, y)
                end
-      return Term.new(result, true) if @clause
+      if @clause
+        fits(at, result, op == "/" || op == "%" ? y : nil)
+        return Term.new(result, true)
+      end
       return fresh("value") unless type
       name = Drops.op(at, op)
       obligation(at, "division by zero", "(not (= #{y} 0))", name) if op == "/" || op == "%"
@@ -910,7 +920,10 @@ module Sparkle
       @stirred ||= e.op == "!" ? operand.int : Smt.integer(e.checked).nil?
       return Term.new("(not #{bool(operand)})", false) if e.op == "!"
       result = "(- #{int(operand)})"
-      return Term.new(result, true) if @clause
+      if @clause
+        fits(e, result)
+        return Term.new(result, true)
+      end
       type = Smt.integer(e.checked) || return fresh("value")
       obligation(e, "overflow", Smt.in_range(result, type), Drops.op(e, "neg"))
       Term.new(result, true)

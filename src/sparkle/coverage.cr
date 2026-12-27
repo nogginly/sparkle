@@ -6,8 +6,17 @@ module Sparkle
   # Which methods of a program state a contract.
   class Coverage
     # A method that could state a contract; `label` is `Stack.push`, and
-    # `stated` whether it does.
-    record Entry, file : String, line : Int32, col : Int32, label : String, stated : Bool
+    # `clauses` where each clause that states one was written.
+    record Entry, file : String, line : Int32, col : Int32, label : String, clauses : Array({String, Int32, Int32}) do
+      def stated? : Bool
+        !clauses.empty?
+      end
+
+      # The entry, less the clauses written at `hollow`, which say nothing.
+      def without(hollow : Array({String, Int32, Int32})) : Entry
+        copy_with(clauses: clauses - hollow)
+      end
+    end
 
     # The methods of Crystal's and Pony's collections that change them, less
     # any `!` or `?`.
@@ -23,13 +32,13 @@ module Sparkle
     # - a method that cannot change its object and returns nothing, or a
     #   `String`, and a handler that does not change its actor's fields.
     def self.entries(file : String, program : Program) : Array(Entry)
-      new(program).entries(File.basename(file))
+      new(program).entries(file)
     end
 
     # `contracts: 3 of 8 methods state one`; nil when none could.
     def self.summary(entries : Array(Entry)) : String?
       return if entries.empty?
-      "contracts: #{entries.count(&.stated)} of #{entries.size} method#{"s" if entries.size > 1} state#{"s" if entries.size == 1} one"
+      "contracts: #{entries.count(&.stated?)} of #{entries.size} method#{"s" if entries.size > 1} state#{"s" if entries.size == 1} one"
     end
 
     @decls : Array(TypeDecl)
@@ -45,7 +54,7 @@ module Sparkle
         type = Rules.without_holders(decl.name)
         next [] of Entry if Rules.inline_only?(decl)
         decl.methods.select { |method| counts?(decl, method) }.map do |method|
-          Entry.new(file, method.name_line, method.name_col, "#{type}.#{method.name}", stated?(decl, method))
+          Entry.new(File.basename(file), method.name_line, method.name_col, "#{type}.#{method.name}", clauses(decl, method, file))
         end
       end
     end
@@ -94,9 +103,10 @@ module Sparkle
 
     # A handler cannot have `guarantees`, so the type's `maintains`, checked
     # after it, speaks for it, unless its name starts with `_`.
-    private def stated?(decl : TypeDecl, m : Method) : Bool
-      return true unless m.expects.empty? && m.guarantees.empty?
-      m.kind == "be" && !m.name.starts_with?('_') && !decl.maintains.empty?
+    private def clauses(decl : TypeDecl, m : Method, file : String) : Array({String, Int32, Int32})
+      found = m.expects + m.guarantees
+      found += decl.maintains if m.kind == "be" && !m.name.starts_with?('_')
+      found.map { |clause| (source = clause.source) ? {source.file, source.line, source.col} : {file, clause.line, clause.col} }
     end
 
     private def getter?(m : Method) : Bool

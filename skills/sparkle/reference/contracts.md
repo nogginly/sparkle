@@ -314,7 +314,19 @@ With `--strict` the exit code is 1 while any is listed. To satisfy it:
 - A `_` helper is a method like any other: its callers know of it only what its clauses say. Its type's `maintains` is not checked after it, so state what it leaves true.
 - Constructors, plain getters and setters, and methods that only print or return text are not counted.
 
-The count shows that a clause is there, not that it is worth having. `guarantees true` counts, and proves nothing. A useful clause is one that a wrong body would break.
+A useful clause is one that a wrong body would break. The report names those that no body could:
+
+```text
+tank.spk:4:13: the expects of Tank.fill cannot all hold: what is proved of it means nothing
+tank.spk:9:16: guarantees result >= 0 of Tank.level says nothing: it holds whatever the body does
+tank.spk:13:29: expects n < 200 already follows from the types, maintains and the clauses before it
+```
+
+- **`expects` that cannot all hold**, such as `expects n > 10, n < 5`: no call is allowed. The exit code is 1. Correct the clause.
+- **A `guarantees` or `maintains` that says nothing**, such as `result >= 0` for a `USize`: it does not count as a contract, and with `--strict` the exit code is 1. Say what the method did, `guarantees result == @level`, or delete it.
+- **An `expects` that already holds** is harmless. Delete it, or leave it.
+
+A clause that says little, but something, is not named.
 
 ## Builds
 

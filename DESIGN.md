@@ -40,6 +40,7 @@ Each layer is one file in `src/sparkle/`, or a directory for the compiler, and d
 | Packages | `packages.cr`, `ponyc/packages.cr` | The files and library packages a build requires are found, parsed and ordered; the program's files become one in-memory Pony package, and each library package another |
 | Dispatch | `dispatch.cr` | Which types' methods a call through a trait, an interface or a union may run, for the prover |
 | Reach | `reach.cr` | Which mutable types a call can reach, from declared types, so that the prover knows what the call leaves alone |
+| Empty clauses | `empty_clauses.cr` | Clauses that say nothing, or that no call can satisfy, for `prove`'s report |
 | Contract coverage | `coverage.cr` | Which methods state a contract, for the last line of `prove` and its `--strict` |
 | Specs | `specs.cr`, `spec_runner.cr` | For `sparkle spec`: the examples of spec files become one program that runs the example it is told to, and each runs in a process of its own |
 | Formatting | `formatter.cr`, `format_files.cr` | For `sparkle format`: a file's own tokens are laid out afresh, by the roles the parser noted on them, and the result is parsed again to show that it is the same program |

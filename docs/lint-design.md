@@ -1,6 +1,6 @@
 # `sparkle lint`, and clauses that say nothing
 
-A design, not yet built. It covers code that compiles, runs and may even be proved, yet is probably a mistake. The trials below were run on 2026-12-27.
+Accepted. Part 1 is built, and *Clauses that say nothing* in [step1-spec.md](step1-spec.md) has its rules; part 2 is not. The design covers code that compiles, runs and may even be proved, yet is probably a mistake. The trials below were run on 2026-12-27.
 
 ## The problem, in one example
 
