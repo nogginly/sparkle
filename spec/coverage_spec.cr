@@ -57,10 +57,6 @@ describe Coverage do
           @balance = value
         end
 
-        def ref _add(value : Int64)
-          @balance += value
-        end
-
         def show(env : Env)
           env.out <~ print("balance")
         end
@@ -78,6 +74,35 @@ describe Coverage do
 
       interface Sized
         abstract def size : USize
+      end
+
+      actor Main
+        def self.new(env : Env)
+          x = 1
+        end
+      end
+      SPK
+  end
+
+  it "counts a private method, and those of Main, as any other" do
+    labels(<<-SPK).should eq ["-A._add", "+A._half", "-A._on", "-Main.add"]
+      actor A
+        maintains @n >= 0
+        @n : Int32 = 0
+
+        def ref _add(x : Int32)
+          @n += x
+        end
+
+        def _half(x : Int32) : Int32
+          expects x > 1
+          y = x / 2
+          y
+        end
+
+        on _on(x : Int32)
+          @n = x
+        end
       end
 
       actor Main
@@ -111,7 +136,7 @@ describe Coverage do
   end
 
   it "counts a handler only when it changes a field" do
-    labels(<<-'SPK').should eq ["+Stack.heap", "-A.fill", "-A.put", "-A.push", "-A.set", "-A.indirect"]
+    labels(<<-'SPK').should eq ["+Stack.heap", "-A.fill", "-A.put", "-A.push", "-A.set", "-A.indirect", "-A._store"]
       class Stack
         @n : Int32 = 0
         def ref heap(x : Int32)
@@ -161,8 +186,8 @@ describe Coverage do
   end
 
   it "sums up in a line" do
-    Coverage.summary(coverage(STACK)).should eq "contracts: 1 of 2 public methods state one"
-    Coverage.summary(coverage(STACK).first(1)).should eq "contracts: 1 of 1 public method states one"
+    Coverage.summary(coverage(STACK)).should eq "contracts: 1 of 2 methods state one"
+    Coverage.summary(coverage(STACK).first(1)).should eq "contracts: 1 of 1 method states one"
     Coverage.summary([] of Coverage::Entry).should be_nil
   end
 
@@ -179,7 +204,7 @@ describe Coverage do
         code = Driver.prove(path, output, strict: strict)
         {code, output.to_s.lines.skip_while { |line| !line.starts_with?("contracts: ") }}
       end
-      summary = "contracts: 1 of 2 public methods state one"
+      summary = "contracts: 1 of 2 methods state one"
       results[0].should eq({0, [summary]})
       results[1].should eq({1, [summary, "p.spk:9:11: Stack.clear states no contract"]})
     ensure

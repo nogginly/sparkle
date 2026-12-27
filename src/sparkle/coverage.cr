@@ -3,7 +3,7 @@ require "./contracts"
 require "./rules"
 
 module Sparkle
-  # Which public methods of a program state a contract.
+  # Which methods of a program state a contract.
   class Coverage
     # A method that could state a contract; `label` is `Stack.push`, and
     # `stated` whether it does.
@@ -15,7 +15,7 @@ module Sparkle
 
     # The methods of `program`, read from `file`, that have something to
     # state, in order. Left out are:
-    # - `actor Main`, methods whose names start with `_`, and constructors;
+    # - constructors;
     # - methods that cannot take a clause: abstract, `tag`, yielding and
     #   inline-only ones;
     # - a getter whose body is one expression, which the prover reads in
@@ -26,10 +26,10 @@ module Sparkle
       new(program).entries(File.basename(file))
     end
 
-    # `contracts: 3 of 8 public methods state one`; nil when none could.
+    # `contracts: 3 of 8 methods state one`; nil when none could.
     def self.summary(entries : Array(Entry)) : String?
       return if entries.empty?
-      "contracts: #{entries.count(&.stated)} of #{entries.size} public method#{"s" if entries.size > 1} state#{"s" if entries.size == 1} one"
+      "contracts: #{entries.count(&.stated)} of #{entries.size} method#{"s" if entries.size > 1} state#{"s" if entries.size == 1} one"
     end
 
     @decls : Array(TypeDecl)
@@ -43,7 +43,7 @@ module Sparkle
     def entries(file : String) : Array(Entry)
       @decls.flat_map do |decl|
         type = Rules.without_holders(decl.name)
-        next [] of Entry if type == "Main" || Rules.inline_only?(decl)
+        next [] of Entry if Rules.inline_only?(decl)
         decl.methods.select { |method| counts?(decl, method) }.map do |method|
           Entry.new(file, method.name_line, method.name_col, "#{type}.#{method.name}", stated?(decl, method))
         end
@@ -51,7 +51,7 @@ module Sparkle
     end
 
     private def counts?(decl : TypeDecl, m : Method) : Bool
-      return false if m.name.starts_with?('_') || m.self_recv || m.body.nil? || m.cap == "tag" || Contracts.yields?(m)
+      return false if m.self_recv || m.body.nil? || m.cap == "tag" || Contracts.yields?(m)
       return changes_field?(decl, m) if m.kind == "be"
       return !setter?(m) if Contracts.changes?(m)
       ret = m.ret
@@ -93,10 +93,10 @@ module Sparkle
     end
 
     # A handler cannot have `guarantees`, so the type's `maintains`, checked
-    # after it, speaks for it.
+    # after it, speaks for it, unless its name starts with `_`.
     private def stated?(decl : TypeDecl, m : Method) : Bool
       return true unless m.expects.empty? && m.guarantees.empty?
-      m.kind == "be" && !decl.maintains.empty?
+      m.kind == "be" && !m.name.starts_with?('_') && !decl.maintains.empty?
     end
 
     private def getter?(m : Method) : Bool
