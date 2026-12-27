@@ -1,7 +1,7 @@
 require "./spec_helper"
 
 private DOCS_PONYC  = Sparkle::Driver.find_ponyc(exe_path: File.join(ROOT, "bin", "sparkle"), cwd: ROOT)
-private DECLARATION = /\A(class|struct|actor|primitive|trait|interface|enum|alias|use)\b/
+private DECLARATION = /\A(require|class|struct|actor|primitive|trait|interface|enum|alias|use)\b/
 
 # A `crystal` code block in the language docs or the learning questions.
 # `output` is the `text` block right after it: what the program prints.
@@ -61,7 +61,7 @@ private def doc_examples(path : String) : Array(DocExample)
 end
 
 # A block that declares `Main` is a whole program. One that starts with a
-# declaration gets an empty `Main`. Anything else is statements, run in
+# `require` or a declaration gets an empty `Main`. Anything else is statements, run in
 # `Main.new` with `env` in scope.
 private def doc_program(code : String) : String
   return code if code.includes?("actor Main")

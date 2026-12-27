@@ -2,12 +2,12 @@
 
 **Group:** [Contracts](../README.md#contracts)
 
-`Dice` wraps a library that knows nothing of contracts. The library counts from 0, which its wrapper has overlooked.
+`Cup` wraps a library that knows nothing of contracts. The library counts from 0, which its wrapper has overlooked.
 
 ```crystal
 require "random"
 
-class Dice
+class Cup
   @rand : Rand = Rand.new(7, 0)
 
   trusted def ref roll : USize
@@ -17,8 +17,8 @@ class Dice
 end
 
 class Pool
-  def ref share(dice : Dice) : USize
-    n = dice.roll
+  def ref share(cup : Cup) : USize
+    n = cup.roll
     n - 1
   end
 end
@@ -42,7 +42,7 @@ The prover believes the label, so it finds nothing wrong. It says whose word it 
 
 ```prove
 main.spk:7:16: guarantees result >= 1: trusted, checked when it runs
-main.spk:17:5: overflow: proved, trusting Dice.roll
+main.spk:15:5: overflow: proved, trusting Cup.roll
 ```
 
 `--prove` then drops the check of `n - 1`. Without one, 0 less 1 would be 18,446,744,073,709,551,615, and the program would carry on with it.
@@ -50,7 +50,7 @@ main.spk:17:5: overflow: proved, trusting Dice.roll
 It does not come to that. The program reads the label too, in every build, and stops where the lie is told rather than where it hurts:
 
 ```text
-main.spk:7:16: contract failed in Dice.roll: guarantees result >= 1
+main.spk:7:16: contract failed in Cup.roll: guarantees result >= 1
 ```
 
 An ordinary `guarantees` is not checked under `--release`. That is safe for another reason: a caller of one that is not proved is `proved, assuming`, and keeps its own check.

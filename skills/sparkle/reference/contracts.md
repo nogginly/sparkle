@@ -179,6 +179,10 @@ end
 ```
 
 ```text
+true
+```
+
+```prove
 main.spk:7:16: guarantees result >= 1: trusted, checked when it runs
 main.spk:17:5: overflow: proved, trusting Cup.roll
 ```
