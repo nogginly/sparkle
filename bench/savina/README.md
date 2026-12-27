@@ -57,6 +57,8 @@ Best of five, release builds, on a 4-core cloud machine with Pony 0.78.2; sizes 
 | [uct](uct/README.md) | an unbalanced tree of actors with cross links | works | 1.42 s (1.92 s) | 2.13 s (1.28 s) |
 | [facility_location](facility_location/README.md) | a quadtree of actors that splits under load | works | 0.96 s (1.28 s) | 1.66 s (0.64 s) |
 
+**Six changed in ways not timed.** cigarette_smokers, sleeping_barber and fork_join_throughput also print what their work adds up to, and concurrent_dictionary, dining_philosophers and precise_pi lost a counter that nothing read.
+
 **Eight of these changed after they were timed.** They now say `rescue unreachable` where an index cannot be out of range, instead of giving a default. CPU time on one thread before and after, best of five on one 4-core cloud machine, not the one the table was made on:
 
 | Benchmark | Before | After |

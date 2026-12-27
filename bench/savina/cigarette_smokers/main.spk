@@ -21,7 +21,7 @@ actor Smoker
   end
 
   on stop(id : USize)
-    @arbiter <~ stopped(id, @smoked)
+    @arbiter <~ stopped(id, @smoked, @checksum)
   end
 end
 
@@ -34,6 +34,7 @@ actor Arbiter
   @started : USize = 0
   @counts : Array(USize) = [0, 0, 0] of USize
   @stopped : USize = 0
+  @checksum : USize = 0
 
   def self.new(env : Env, rounds : USize, work : USize)
     @env = env
@@ -60,15 +61,16 @@ actor Arbiter
     end
   end
 
-  on stopped(id : USize, smoked : USize)
+  on stopped(id : USize, smoked : USize, checksum : USize)
     @stopped += 1
+    @checksum &+= checksum
     begin
       @counts[id]! = smoked
     rescue
       @env.out <~ print("no smoker #{id}")
     end
     if @stopped == @smokers.size
-      @env.out <~ print("rounds: #{@started} smoked: #{@counts.join(" ")}")
+      @env.out <~ print("rounds: #{@started} smoked: #{@counts.join(" ")} checksum: #{@checksum}")
     end
   end
 

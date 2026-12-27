@@ -12,7 +12,7 @@ flowchart LR
 
 - **Actors.** One `Arbiter` and three `Smoker`s. A smoker tells the arbiter it has started, then smokes, which is some work, so the next smoker can start while it does.
 - **Ends** after R rounds. The arbiter tells every smoker to stop, and each reports how many cigarettes it smoked.
-- **Prints** `rounds: R smoked: a b c`, the three counts adding up to R. The arbiter's random generator has a fixed seed, so its choices, and so the counts, are the same on every run. Defaults: 1,000 rounds.
+- **Prints** `rounds: R smoked: a b c checksum: X`, the three counts adding up to R and the checksum covering the work of smoking. The arbiter's random generator has a fixed seed, so its choices, and so the counts, are the same on every run. Defaults: 1,000 rounds.
 
 ## What it exercises
 

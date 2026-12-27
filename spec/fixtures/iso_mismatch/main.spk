@@ -9,5 +9,6 @@ actor Main
     shared = ["ada"]
     worker <~ process(shared)
     label : String = nil
+    env.out <~ print(label)
   end
 end

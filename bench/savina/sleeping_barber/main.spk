@@ -87,7 +87,7 @@ actor Barber
   end
 
   on report(env : Env)
-    env.out <~ print("haircuts: #{@haircuts}")
+    env.out <~ print("haircuts: #{@haircuts} checksum: #{@checksum}")
   end
 end
 

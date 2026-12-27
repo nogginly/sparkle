@@ -6,7 +6,6 @@ actor Philosopher
   @meals : USize
   @arbitrator : Arbitrator
   @eaten : USize = 0
-  @denied : USize = 0
 
   def self.new(id : USize, meals : USize, arbitrator : Arbitrator)
     @id = id
@@ -19,7 +18,6 @@ actor Philosopher
   end
 
   on denied
-    @denied += 1
     @arbitrator <~ hungry(self, @id)
   end
 

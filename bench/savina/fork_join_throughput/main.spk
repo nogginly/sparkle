@@ -15,7 +15,7 @@ actor Worker
     s = theta.sin
     @total += s * s
     @seen += 1
-    @sink <~ finished(@seen) if @seen == @expected
+    @sink <~ finished(@seen, @total) if @seen == @expected
   end
 end
 
@@ -24,16 +24,18 @@ actor Sink
   @workers : USize
   @done : USize = 0
   @messages : USize = 0
+  @total : Float64 = 0.0
 
   def self.new(env : Env, workers : USize)
     @env = env
     @workers = workers
   end
 
-  on finished(seen : USize)
+  on finished(seen : USize, total : Float64)
     @done += 1
     @messages += seen
-    @env.out <~ print("workers: #{@done} messages: #{@messages}") if @done == @workers
+    @total += total
+    @env.out <~ print("workers: #{@done} messages: #{@messages} total: #{@total.to_u64}") if @done == @workers
   end
 end
 
