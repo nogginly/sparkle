@@ -165,7 +165,7 @@ flowchart TD
 ```
 
 1. **The callee is found** for a call on `self`, on a type (`Box.new`), or on a receiver whose type one more type-check round reports. `prove` asks for that round; `check` never runs it.
-2. **A call on `self`** to a public method must also establish the type's `maintains`, which the callee assumes, and afterwards may assume the callee kept it.
+2. **A call on `self`** must also establish the type's `maintains`, which the callee assumes, and afterwards may assume that a public callee kept it. A helper called where the rule may be broken is proved without it.
 3. **A message** proves the handler's `expects` at the send. Its `guarantees` describe a later moment, so the sender assumes nothing.
 4. **A bare name** such as `release` is a call when the type has such a method. Steps 1 and 3 read it as an unknown value, so they did not forget the fields it may change. That was unsound, and is fixed.
 

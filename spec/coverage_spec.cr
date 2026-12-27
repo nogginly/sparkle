@@ -10,7 +10,7 @@ end
 # The labels of the methods in `source` that count, `+` before those that
 # state a contract and `-` before those that do not.
 private def labels(source : String) : Array(String)
-  coverage(source).map { |entry| "#{entry.stated ? '+' : '-'}#{entry.label}" }
+  coverage(source).map { |entry| "#{entry.stated? ? '+' : '-'}#{entry.label}" }
 end
 
 STACK = <<-SPK

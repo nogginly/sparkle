@@ -22,7 +22,7 @@ Run every command from the project's directory, `account/`.
 |---|---|---|
 | 1. Write a type with its contracts | `sparkle check src` | it prints nothing and exits 0 |
 | 2. Write its spec | `sparkle spec` | `0 failures` |
-| 3. Prove it | `sparkle prove src --strict` | `0 unproved`, and no method is listed as stating no contract |
+| 3. Prove it | `sparkle prove src --strict` | `0 unproved`, no method is listed as stating no contract, and no clause as saying nothing |
 | 4. Run it | `sparkle run src` | the output is right |
 | 5. Lay it out | `sparkle format` | always: it changes only space, so nothing needs to run again |
 

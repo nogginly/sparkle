@@ -49,7 +49,7 @@ Unless asked for a single file, make a project: `src/main.spk` with `actor Main`
 
 1. `sparkle check src` prints nothing.
 2. `sparkle spec` reports `0 failures`.
-3. `sparkle prove src --strict` reports `0 unproved` and lists no method that states no contract, or you can say why. It needs `z3`.
+3. `sparkle prove src --strict` reports `0 unproved` and lists no method that states no contract and no clause that says nothing, or you can say why. It needs `z3`.
 4. `sparkle run src` prints what it should.
 
 Read [projects](reference/projects.md) first: it has a complete small project to copy.

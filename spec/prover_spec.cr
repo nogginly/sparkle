@@ -1036,6 +1036,165 @@ describe "sparkle prove" do
     ]
   end
 
+  it "does not let a helper take for granted a maintains its caller has broken" do
+    code, lines = prove(<<-SPK)
+      class T
+        maintains @a == @b
+        @a : USize = 0
+        @b : USize = 0
+
+        def ref go
+          expects @a < 10
+          @a += 1
+          _check
+        end
+
+        def ref _check
+          guarantees @a == @b
+        end
+      end
+      SPK
+    lines.should contain "p.spk:2:13: maintains @a == @b after T.go: proved, assuming T._check"
+    lines.should contain "p.spk:13:16: guarantees @a == @b: counterexample, when @a = 1, @b = 0"
+    code.should eq 1
+  end
+
+  it "proves a helper that restores maintains, and its caller" do
+    code, lines = prove(<<-SPK)
+      class T
+        maintains @a == @b
+        @a : USize = 0
+        @b : USize = 0
+
+        def ref go
+          expects @a < 10
+          @a += 1
+          _fix
+        end
+
+        def ref _fix
+          guarantees @a == @b, @a == old(@a)
+          @b = @a
+        end
+      end
+      SPK
+    lines.should contain "p.spk:2:13: maintains @a == @b after T.go: proved"
+    lines.should contain "p.spk:13:16: guarantees @a == @b: proved"
+    code.should eq 0
+  end
+
+  it "does not let a method that only reads take a broken maintains for granted" do
+    code, lines = prove(<<-SPK)
+      class T
+        maintains @a == @b
+        @a : USize = 0
+        @b : USize = 0
+
+        def ref go
+          expects @a < 10
+          @a += 1
+          @b = same
+        end
+
+        def same : USize
+          guarantees result == @a
+          n = @b
+          n
+        end
+      end
+      SPK
+    lines.should contain "p.spk:13:16: guarantees result == @a: counterexample, when @a = 0, @b = 1"
+    code.should eq 1
+  end
+
+  it "passes on that maintains fails before a call on self" do
+    code, lines = prove(<<-SPK)
+      class T
+        maintains @a == @b
+        @a : USize = 0
+        @b : USize = 0
+
+        def ref go
+          expects @a < 10
+          @a += 1
+          touch
+        end
+
+        def ref touch
+          guarantees @a == @b
+          @b = @b
+        end
+      end
+      SPK
+    lines.should contain "p.spk:2:13: maintains @a == @b after T.touch: proved, assuming T.go"
+    lines.should contain "p.spk:9:5: maintains @a == @b before T.touch: counterexample, when @a = 0, @b = 0"
+    lines.should contain "p.spk:13:16: guarantees @a == @b: proved, assuming T.go"
+    code.should eq 1
+  end
+
+  it "asks a helper that other objects call to keep maintains" do
+    code, lines = prove(<<-SPK)
+      class T
+        maintains @a == @b
+        @a : USize = 0
+        @b : USize = 0
+
+        def ref _break
+          expects @a < 10
+          @a += 1
+        end
+
+        def ref touch
+          guarantees @a == @b
+          @a = @a
+        end
+      end
+
+      primitive Use
+        def run(t : T)
+          t._break
+          t.touch
+        end
+      end
+      SPK
+    lines.should contain "p.spk:2:13: maintains @a == @b after T._break: counterexample, when @a = 0, @b = 0"
+    lines.should contain "p.spk:12:16: guarantees @a == @b: proved, assuming T._break"
+    code.should eq 1
+  end
+
+  it "asks for maintains before a call that may call back" do
+    code, lines = prove(<<-SPK)
+      class Poker
+        def poke(t : T) : USize
+          t.same
+        end
+      end
+
+      class T
+        maintains @a == @b
+        @a : USize = 0
+        @b : USize = 0
+
+        def ref go(p : Poker) : USize
+          expects @a < 10
+          @a += 1
+          n = p.poke(self)
+          @b = @a
+          n
+        end
+
+        def same : USize
+          guarantees result == @a
+          n = @b
+          n
+        end
+      end
+      SPK
+    lines.should contain "p.spk:15:9: maintains @a == @b before `poke`, which may call back into this `T`: counterexample, when @a = 0, @b = 0"
+    lines.should contain "p.spk:21:16: guarantees result == @a: proved, assuming T.go"
+    code.should eq 1
+  end
+
   it "proves maintains before a call on self that assumes it" do
     _, lines = prove(<<-SPK)
       class C
@@ -1056,11 +1215,11 @@ describe "sparkle prove" do
       SPK
     lines.should eq [
       "p.spk:2:13: maintains @x >= 0 after C.new: proved",
-      "p.spk:2:13: maintains @x >= 0 after C.bump: proved",
-      "p.spk:2:13: maintains @x >= 0 after C.m: proved",
-      "p.spk:7:5: overflow: proved",
+      "p.spk:2:13: maintains @x >= 0 after C.bump: proved, assuming C.m",
+      "p.spk:2:13: maintains @x >= 0 after C.m: proved, assuming C.m",
+      "p.spk:7:5: overflow: proved, assuming C.m",
       "p.spk:12:5: maintains @x >= 0 before C.bump: counterexample, when a = -1",
-      "4 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+      "1 proved, 3 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 

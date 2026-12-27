@@ -13,6 +13,7 @@ require "./ponyc/compiler"
 require "./ponyc/session"
 require "./openssl"
 require "./prover"
+require "./empty_clauses"
 require "./coverage"
 require "./certificate"
 
@@ -228,28 +229,34 @@ module Sparkle
     end
 
     # Proves what it can of the checks in the package at `path`, printing a
-    # line per obligation and wrapping operation to `output`, then how many
-    # methods state a contract. Returns 1 when a check may fail, the
-    # solver gave up, or the program does not compile. With `strict`, also
-    # lists the methods that state none, and returns 1 when there are any.
+    # line per obligation and wrapping operation to `output`, then the
+    # clauses that say nothing, and how many methods state a contract.
+    # Returns 1 when a check may fail, a method's `expects` cannot all hold,
+    # the solver gave up, or the program does not compile. With `strict`,
+    # also lists the methods that state no contract, and returns 1 when
+    # there are any, or a `guarantees` or `maintains` that says nothing.
     def self.prove(path : String, output : IO = STDOUT, err : IO = STDERR, strict : Bool = false) : Int32
-      proof = proof(path, err) || return 1
+      proof = proof(path, err, empties: true) || return 1
       output.print proof.text
-      Coverage.summary(proof.coverage).try { |line| output.puts line }
-      silent = strict ? proof.coverage.reject(&.stated) : [] of Coverage::Entry
+      proof.empties.each { |empty| output.puts "#{empty.file}:#{empty.line}:#{empty.col}: #{empty.text}" }
+      hollow = proof.empties.select { |empty| empty.kind == :hollow }.map { |empty| {empty.path, empty.line, empty.col} }
+      coverage = proof.coverage.map(&.without(hollow))
+      Coverage.summary(coverage).try { |line| output.puts line }
+      silent = strict ? coverage.reject(&.stated?) : [] of Coverage::Entry
       silent.each { |entry| output.puts "#{entry.file}:#{entry.line}:#{entry.col}: #{entry.label} states no contract" }
+      return 1 if proof.empties.any? { |empty| empty.kind == :impossible } || (strict && !hollow.empty?)
       silent.empty? && proof.results.none?(&.verdict.in?(:counterexample, :unknown)) ? 0 : 1
     end
 
     # What `prove` found: its results, its report, the inliner's origins
     # for the positions it names, and the root package's files.
     # `all` lists every source file, and `coverage` the methods that could
-    # state a contract.
-    private record Proof, coverage : Array(Coverage::Entry), results : Array(Prover::Result), text : String, origins : Hash({String, Int32, Int32}, Inliner::Origin), files : Set(String), all : Array(String)
+    # state a contract. `empties` are the clauses that say nothing, if asked for.
+    private record Proof, coverage : Array(Coverage::Entry), results : Array(Prover::Result), text : String, origins : Hash({String, Int32, Int32}, Inliner::Origin), files : Set(String), all : Array(String), empties : Array(Prover::Empty)
 
     # Runs the prover on the package at `path`; nil, with the reason on
     # `err`, when the program does not compile or z3 cannot be run.
-    private def self.proof(path : String, err : IO) : Proof?
+    private def self.proof(path : String, err : IO, empties : Bool = false) : Proof?
       project = load_project(path, err, lower_contracts: false) || return
       wrapping = wrapping_of(project)
       coverage = project.units.last.files.flat_map { |i| Coverage.entries(project.files[i], project.programs[i]) }
@@ -274,8 +281,9 @@ module Sparkle
           lower_project(packages, project, rounds.calls) { |i| current = i }
         end.types
         root = project.units.last.files
-        results = Prover.new(project.files, project.programs, root, types).collect.results
-        Proof.new(coverage, results, Rules.without_holders(ProofReport.text(results, wrapping)), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set, project.files)
+        prover = Prover.new(project.files, project.programs, root, types).collect
+        results = prover.results
+        Proof.new(coverage, results, Rules.without_holders(ProofReport.text(results, wrapping)), rounds.inliner.origins, root.map { |i| project.files[i] }.to_set, project.files, empties ? prover.empty_clauses : [] of Prover::Empty)
       rescue e : ParseError
         err.print format_error(project.files[current], project.sources[current], e)
         nil
