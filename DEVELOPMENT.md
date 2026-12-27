@@ -188,7 +188,7 @@ flowchart LR
 2. Teach the lexer or parser the syntax, with a spec.
 3. Teach the lowerer the translation, with a spec in `spec/rules_spec.cr`: the Sparkle, and the Pony it must lower to.
 4. Use the feature in an example under `examples/`, or add a new one with `main.spk`, `expected.ast` and `expected.out`.
-5. Describe it for users on its page in `skills/sparkle/reference/`, with a small example (see below). A new keyword also goes in `editors/vscode/syntaxes/sparkle-injection.tmLanguage.json`.
+5. Describe it for users on its page in `skills/sparkle/reference/`, with a small example (see below). A new keyword also goes in `editors/vscode/syntaxes/sparkle-injection.tmLanguage.json`; `spec/editor_spec.cr` fails until it does.
 6. Run `UPDATE_GOLDEN=1 crystal spec spec/e2e_spec.cr` and read the golden diff.
 7. Run `make test` with `ponyc` installed, so the end-to-end tier runs.
 8. Run `make lint`, `bin/sparkle lint`, `crystal tool format` and `bin/sparkle format`. Format before you regenerate the goldens if an example's lines move: they hold positions.

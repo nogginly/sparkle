@@ -10,6 +10,11 @@ Syntax highlighting for `.spk` files. Crystal's grammar draws the shared syntax;
 | `iso`, `trn`, `ref`, `val`, `box`, `tag` | after `def`, before a type, after a type parameter's `:`, after `recover`, and as `iso^` |
 | `this->` | a viewpoint |
 | `consume`, `recover`, `expects`, `guarantees`, `maintains`, `unreachable`, `old(…)` | anywhere outside comments and strings |
+| `trusted` | before `def` |
+| `is`, `isnt` | between two values |
+| `pending` | before an example's name in a spec |
+
+All of them are coloured in the code inside a string's `#{…}` too.
 
 A capability used as a name, as `tag = 1`, stays a name.
 
@@ -59,4 +64,4 @@ After `make install`, run *Developer: Reload Window*. Install from location reco
 - `syntaxes/sparkle-injection.tmLanguage.json`: Sparkle's rules, injected ahead of Crystal's everywhere outside comments and strings.
 - `language-configuration.json`: comments, brackets and indentation, with `actor`, `on` and the other openers indenting as `def` does.
 
-When the language gains a keyword (`docs/step1-spec.md`), add it to the injection grammar.
+When the language gains a keyword (`docs/step1-spec.md`), add it to the injection grammar, and to `spec/editor_spec.cr`, which fails until each keyword is accounted for.
