@@ -259,9 +259,9 @@ module Sparkle
       when If       then if_(e)
       when Ternary  then ternary(e)
       when While    then while_(e)
-      when Binary   then CHECKED.includes?(e.op) ? checked(e) : logical(e)
+      when Binary   then CHECKED.includes?(e.op) ? checked(e) : WRAPPING.includes?(e.op) ? wrapping(e) : logical(e)
       when Unary    then not_(e)
-      when OpAssign then checked(e)
+      when OpAssign then WRAPPING.includes?(e.op) ? wrapping(e) : checked(e)
       when Call     then call(e)
       when FieldRead
         e.name == "string" && (shown = shown_nil(e, e.recv)) ? shown : children(e)
@@ -557,6 +557,17 @@ module Sparkle
     end
 
     CHECKED = {"+", "-", "*", "/", "%"}
+
+    WRAPPING = {"&+", "&-", "&*"}
+
+    # `a &+ b` or `a &+= b`, marked with its type, which only the prover reads.
+    private def wrapping(e : Binary | OpAssign) : Expr
+      e.left = expr(e.left) if e.is_a?(Binary)
+      e.is_a?(Binary) ? (e.right = expr(e.right)) : (e.value = expr(e.value))
+      printed = type_of(e)
+      e.wraps ||= PonyType.parse(printed) if printed && INTEGER.matches?(printed)
+      e
+    end
 
     # An integer operation, `a + b`, `-a` or `a += b`, marked to be checked
     # for overflow once a round gives its type (spec, *Checked arithmetic*).

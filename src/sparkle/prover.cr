@@ -2,6 +2,7 @@ require "./ast"
 require "./rules"
 require "./contracts"
 require "./audit"
+require "./clause_types"
 require "./smt"
 require "./dispatch"
 require "./reach"
@@ -190,6 +191,7 @@ module Sparkle
     @objects = {} of String => TypeDecl
     @lost = {} of String => {String, Int32}
     @leaky = {} of String => Bool
+    @clause_types = {} of UInt64 => String
     @self_object : String? = nil
     @returns : Array(Arm)? = nil
     @silent = false
@@ -208,6 +210,7 @@ module Sparkle
       end
       @reach = Reach.new(@programs, @named)
       @dispatch = Dispatch.new(@named)
+      @programs.each { |program| program.items.each { |item| @clause_types.merge!(ClauseTypes.of(item)) if item.is_a?(TypeDecl) } }
       @programs.each_with_index { |program, i| program.items.each { |item| @homes[item.object_id] = @files[i] } }
     end
 
@@ -907,6 +910,11 @@ module Sparkle
       when "+", "-", "*", "/", "%"
         @stirred ||= Smt.integer(e.checked).nil?
         arithmetic(e, e.op, value(e.left), value(e.right), Smt.integer(e.checked))
+      when "&+", "&-", "&*"
+        type = Smt.integer(e.wraps) || @clause_types[e.object_id]?
+        @stirred ||= type.nil?
+        l, r = value(e.left), value(e.right)
+        type ? Term.new(Smt.wrap("(#{e.op[1]} #{int(l)} #{int(r)})", type), true) : unknown(e)
       else
         @stirred = true
         if e.op == "<<" && (arr = array_value(e.left)) && (id = arr.array)
@@ -1087,7 +1095,7 @@ module Sparkle
         return
       end
       current = @vars[name]? || fresh(name)
-      type = @types[name]?
+      type = Smt.integer(e.wraps) || @types[name]?
       v = if e.op.starts_with?('&')
             type ? Term.new(Smt.wrap("(#{e.op[1]} #{int(current)} #{int(rhs)})", type), true) : fresh(name)
           elsif checked = Smt.integer(e.checked)
@@ -1139,7 +1147,7 @@ module Sparkle
         return bound
       end
       recv = e.recv
-      raise Untranslatable.new if @clause
+      return clause_conversion(e, recv) if @clause
       if body = e.block
         return in_place(e, recv, body) || raise Uncovered.new(e, "a block")
       end
@@ -2400,6 +2408,20 @@ module Sparkle
       v
     end
 
+    # `x.to_u8` in a clause, which is `x`, and `x.u8`, which is `x` wrapped,
+    # for an integer `x`. No other call can be read there.
+    private def clause_conversion(e : Call, recv : Expr?) : Term
+      raise Untranslatable.new if recv.nil? || !@clause_types.has_key?(e.object_id)
+      if target = PONY_TARGETS[e.name]?
+        return wrapped(value(recv), target)
+      end
+      target = Rules::CONVERSIONS[e.name]
+      raise Untranslatable.new unless Smt::RANGES.has_key?(target)
+      v = value(recv)
+      @sides.try(&.<<(Smt.in_range(int(v), target)))
+      v
+    end
+
     # Whether evaluating `e` may change a field of the object whose method
     # is being proved. An actor's fields change only through its own
     # methods; a class's, through any object that holds it.
@@ -3357,6 +3379,7 @@ module Sparkle
       when Binary
         case e.op
         when "+", "-", "*", "/", "%"                      then !Smt.integer(e.checked).nil?
+        when "&+", "&-", "&*"                             then !Smt.integer(e.wraps).nil?
         when "==", "!=", "<", "<=", ">", ">=", "&&", "||" then plain?(e.left) && plain?(e.right)
         else                                                   false
         end
@@ -3406,12 +3429,13 @@ module Sparkle
     # of a part.
     private def value_type(e : Expr) : String?
       case e
-      when Binary, Unary then Smt.integer(e.checked)
-      when Paren         then value_type(e.expr)
-      when Ternary       then value_type(e.then_) || value_type(e.else_)
-      when Ident         then @types[e.name]?
-      when IVarRef       then @types["@#{e.name}"]?
-      when Case          then narrowed_type(e)
+      when Binary  then Smt.integer(e.checked || e.wraps)
+      when Unary   then Smt.integer(e.checked)
+      when Paren   then value_type(e.expr)
+      when Ternary then value_type(e.then_) || value_type(e.else_)
+      when Ident   then @types[e.name]?
+      when IVarRef then @types["@#{e.name}"]?
+      when Case    then narrowed_type(e)
       end
     end
 

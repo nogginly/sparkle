@@ -58,6 +58,7 @@ took 30, left 70
 - A clause is not a call and takes no message: `expects x > 0, x < 10`, not `expects(x > 0, "too small")`. A failure quotes the condition's own text.
 - In `guarantees`, `result` is the return value and `old(expr)` is `expr` before the body ran. `old` needs a `val` value, such as a number or `Bool`: write `old(@items.size)`, not `old(@items)`.
 - A condition may call a method with a block. `expects cells.all? { |c| c < limit }` checks every element, so it costs a pass over the array each time it runs.
+- A condition may use `&+ &- &*` and conversions of integers: `guarantees result == n.u8`, `guarantees @count == old(@count) &+ 1`. `sparkle prove` knows exactly what they give. For a local in a loop's `maintains`, as in `maintains i &+ 0 <= n`, the clause is `not covered`.
 - `expects` is for what the caller must get right, not for what a user may type. A bound added only to make a proof pass stops the program on input that worked before.
 - An unproved check is not a fault: it stays in the program and runs. Do not change what the program computes to be rid of one, as by wrapping with `&+` or by taking other bits of a random number.
 - Between a program's own actors, `expects` is the right tool: `on square(n : USize)` with `expects n <= 100` is a promise the sender's code must keep, and `sparkle prove` checks it at each `<~`. Give the next actor the same clause, and the bound travels down the pipeline.
@@ -429,6 +430,24 @@ primitive Board
     true
   end
 end
+```
+
+In code too, the prover knows exactly what `&+ &- &*` give, wrapped into their type:
+
+```crystal
+class Ring
+  @n : USize = 0
+
+  def ref slot : USize
+    guarantees result < 6
+    (@n &+ 1) % 6
+  end
+end
+```
+
+```prove
+main.spk:5:16: guarantees result < 6: proved
+main.spk:6:5: overflow: proved
 ```
 
 An element of an array is any value of its type, unless a clause says otherwise. `a.all? { |x| P }` in an `expects` or a `maintains` says each element satisfies `P`, and the prover keeps that for each element the method reads, through `a[i]!`, `a[i]? || d`, `pop!` or `each`:
