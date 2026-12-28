@@ -1,6 +1,6 @@
 {
   "scopeName": "sparkle.injection",
-  "injectionSelector": "L:source.sparkle -comment -string -constant.other.symbol",
+  "injectionSelector": "L:source.sparkle -comment -string -constant.other.symbol, L:source.sparkle meta.embedded.line.crystal -comment",
   "patterns": [
     {
       "include": "#declaration"
@@ -25,6 +25,12 @@
     },
     {
       "include": "#keyword"
+    },
+    {
+      "include": "#identity"
+    },
+    {
+      "include": "#pending"
     },
     {
       "include": "#trusted"
@@ -124,6 +130,18 @@
     "keyword": {
       "match": "\\b(consume|expects|guarantees|maintains|unreachable)\\b",
       "name": "keyword.other.sparkle"
+    },
+    "identity": {
+      "match": "(?<=\\s)(isnt|is)(?=\\s)",
+      "name": "keyword.operator.identity.sparkle"
+    },
+    "pending": {
+      "match": "^\\s*(pending)(?=\\s+\")",
+      "captures": {
+        "1": {
+          "name": "keyword.control.sparkle"
+        }
+      }
     },
     "trusted": {
       "match": "\\b(trusted)(?=\\s+def\\b)",
