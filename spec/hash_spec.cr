@@ -120,5 +120,60 @@ describe "Hash" do
       code.should eq(0), output
       output.should eq "in 1\nin 2\nafter 5\n"
     end
+
+    it "runs the prelude's methods on fields, and on what a call gives" do
+      extra = <<-'SPK'
+        class Dog
+          getter name : String
+          def self.new(name : String)
+            @name = name
+          end
+        end
+        class Kennel
+          @dogs : Array(Dog) = [Dog.new("rex"), Dog.new("ann")]
+          @ages : Hash(String, USize) = {"rex" => 3, "ann" => 2} of String => USize
+          @by : Hash(String, Dog) = {} of String => Dog
+          def named(n : String) : String
+            d = @dogs.find { |x| x.name == n }
+            if d
+              d.name
+            else
+              "none"
+            end
+          end
+          def has?(n : String) : Bool
+            @ages.has_key?(n) || @by.has_key?(n)
+          end
+          def age(n : String) : USize
+            @ages.fetch(n, 0)
+          end
+          def names : Array(String)
+            @ages.keys.sort
+          end
+          def total : USize
+            @ages.values.sum
+          end
+          def big : Array(String)
+            @dogs.select { |x| x.name.size > 1 }.map { |x| x.name }.sort_by { |w| w.size }.reverse
+          end
+          def oldest : USize
+            @ages.values.max? || 0
+          end
+        end
+
+        SPK
+      body = <<-'SPK'
+        k = Kennel.new
+        env.out <~ print("#{k.named("ann")} #{k.named("zed")} #{k.has?("rex")} #{k.has?("zed")} #{k.age("rex")} #{k.age("q")} #{k.names.join(",")} #{k.total} #{k.oldest} #{k.big.join(",")}")
+        env.out <~ print(k.names.map { |n| n.upper }.join("/"))
+
+        SPK
+      run_main(body, extra).should eq({0, "ann none true false 3 0 ann,rex 5 3 ann,rex\nANN/REX\n"})
+    end
+
+    it "runs a block method on a field of an outer block's parameter" do
+      extra = "class Job\n  getter needs : Array(String) = [\"a\", \"b\"]\nend\n"
+      run_main("jobs = [Job.new, Job.new]\nfound = 0\njobs.each do |j|\n  found += 1 if j.needs.any? { |n| n == \"b\" }\nend\nenv.out <~ print(\"\#{found}\")\n", extra).should eq({0, "2\n"})
+    end
   end
 end

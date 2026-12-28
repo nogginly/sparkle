@@ -200,11 +200,20 @@ module Sparkle
       end
     end
 
-    # The method's type variables as the receiver's type arguments give them.
+    # Whether a value of `type` is the same read through any view.
+    protected def self.shared?(type : TypeNode) : Bool
+      type.is_a?(NamedType) && type.cap.in?("val", "tag")
+    end
+
+    # The method's type variables as the receiver's type arguments give them,
+    # read as the receiver is: `this->Array[Dog ref]` holds `this->Dog ref`.
     private def concrete(entry : Entry, receiver : TypeNode?) : Hash(String, TypeNode)
       owner_args = {} of String => TypeNode
-      if receiver.is_a?(NamedType)
-        entry.owner.tparams.each_with_index { |tparam, k| receiver.args[k]?.try { |arg| owner_args[tparam.name] = arg } }
+      view, seen = receiver.is_a?(ArrowType) ? {receiver.left, receiver.right} : {nil, receiver}
+      if seen.is_a?(NamedType)
+        entry.owner.tparams.zip(seen.args) do |tparam, arg|
+          owner_args[tparam.name] = view && !Inliner.shared?(arg) ? ArrowType.new(arg.line, arg.col, view, arg) : arg
+        end
       end
       return owner_args if entry.params.empty?
       entry.params.transform_values { |type| Types.substitute(type, owner_args) }.merge(owner_args)
@@ -320,6 +329,11 @@ module Sparkle
     end
 
     private def type_name(printed : String) : String?
+      type = PonyType.parse(printed)
+      while type.is_a?(ArrowType)
+        type = type.right
+      end
+      return type.name if type.is_a?(NamedType)
       name = printed.split("->").last.split(/[\[ ]/).first
       name.empty? ? nil : name
     end

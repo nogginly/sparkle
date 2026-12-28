@@ -348,7 +348,7 @@ module Sparkle
     # each round lowers the program stubbed, reads those calls' receiver
     # types, and inlines the ones that reach a yielding method. Then the
     # yielding methods are dropped and the rounds go on, unstubbed, until no
-    # new call is found. Programs are changed in place.
+    # new call is found. A call on another undecided call's value waits for it. Programs are changed in place.
     private def self.tree_calls(session : Ponyc::Session, units : Array(PackageSet::Unit), files : Array(String), sources : Array(String), programs : Array(Program), primed : Hash(String, Set(String)), predicates : Rules::Predicates, origins = {} of {String, Int32, Int32} => Inliner::Origin, & : Int32 -> Nil) : Rounds
       calls = Hash(String, Set({Int32, Int32})).new
       handled = Set({String, Int32, Int32}).new
@@ -374,7 +374,10 @@ module Sparkle
           grown = true if (calls[file] ||= Set({Int32, Int32}).new).add?({line, column})
         end
         decided = false
+        undecided = sites.map(&.call.as(Expr)).to_set
+        waiting = sites.select { |site| site.call.recv.try(&.in?(undecided)) }.map(&.call).to_set
         sites.reverse_each do |site|
+          next if waiting.includes?(site.call)
           yield files.index(site.file) || 0
           type = site.call.recv ? types[{site.file, site.call.name_line, site.call.name_col}]? : nil
           decided = true if inliner.decide(site, type)

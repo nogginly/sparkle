@@ -109,8 +109,9 @@ module Sparkle::Ponyc
     # The receiver in `callee`, null when it has none.
     private def receiver(callee : LibPonyc::Ast) : LibPonyc::Ast
       found = callee.null? ? callee : LibPonyc.ast_child(callee)
-      found = LibPonyc.ast_child(found) if !found.null? && LibPonyc.ast_id(found) == Tk::FUNREF.value
-      found
+      return found if found.null? || LibPonyc.ast_id(found) != Tk::FUNREF.value
+      args = LibPonyc.ast_sibling(found)
+      !args.null? && LibPonyc.ast_id(args) == Tk::TYPEARGS.value ? LibPonyc.ast_child(found) : found
     end
 
     # `type` as ponyc prints it, an alias by what it stands for:
