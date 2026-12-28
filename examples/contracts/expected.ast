@@ -1343,7 +1343,22 @@
               x
               x
             )
-            (= (var (id spk_result) x) (call (reference (id _spk_pop)) x x ?))
+            (=
+              (var (id spk_result) x)
+              (try
+                (seq:scope (call (reference (id _spk_pop)) x x ?))
+                (seq:scope
+                  (call
+                    (reference (id _spk_maintains))
+                    (positionalargs (seq "Stack.pop!"))
+                    x
+                    x
+                  )
+                  (error x)
+                )
+                x
+              )
+            )
             (if:scope
               (seq
                 (not

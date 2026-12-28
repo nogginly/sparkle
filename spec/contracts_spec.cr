@@ -427,6 +427,49 @@ describe Contracts do
             _items.pop()?
         PONY
     end
+
+    it "checks maintains when a method raises, before the error goes on" do
+      contract_rule(<<-SPK, <<-PONY)
+        class C
+          maintains @n < 9
+
+          @n : U8 = 0
+
+          def ref set!(n : U8) : U8
+            @n = n
+            raise if n == 3
+            n
+          end
+        end
+        SPK
+        class C
+          var _n: U8 = 0
+
+          new create() =>
+            _spk_maintains("C.new")
+
+          fun ref set(n: U8): U8 ? =>
+            var spk_result =
+              try
+                _spk_set(n)?
+              else
+                _spk_maintains("C.set!")
+                error
+              end
+            _spk_maintains("C.set!")
+            consume spk_result
+
+          fun ref _spk_set(n: U8): U8 ? =>
+            _n = n
+            if n == 3 then
+              error
+            end
+            n
+
+          fun box _spk_maintains(spk_after: String) =>
+            if not (_n < 9) then _SpkContract.fail("main.spk:2:13: contract failed after " + spk_after.string() + ": maintains @n < 9") end
+        PONY
+    end
   end
 
   describe "errors" do

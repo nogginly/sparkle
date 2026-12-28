@@ -52,6 +52,10 @@ module Sparkle
     # attestations are, whose signatures `gh attestation verify` checks.
     record Envelope, payload : String, signatures : Array(Signature), sigstore : Bool = false
 
+    # What the sources give when they are proved again: the droppable
+    # checks, each with its queries' hashes, and the `trusted` methods.
+    record Derived, checks : Hash(String, Array(String)), trusted : Array(String)
+
     # Raised when a certificate is not an envelope holding a Sparkle
     # statement.
     class Unreadable < Exception
@@ -63,16 +67,17 @@ module Sparkle
 
     # Writes the certificate of `build` to `file`: its statement in an
     # envelope with no signatures.
-    def self.write(file : String, build : Build, drops : Drops, report : String) : Nil
+    def self.write(file : String, build : Build, drops : Drops, report : String, trusted : Array(String) = [] of String) : Nil
       dir = File.dirname(file)
       Dir.mkdir_p(dir) unless dir.empty?
-      File.write(file, envelope(Envelope.new(statement(build, drops, report), [] of Signature)))
+      File.write(file, envelope(Envelope.new(statement(build, drops, report, trusted), [] of Signature)))
     end
 
     # The in-toto statement of `build`, its keys sorted: the binary as
     # subject, and the dropped checks with their queries, the report, the
-    # sources' hashes, the flags and the tools as predicate.
-    def self.statement(build : Build, drops : Drops, report : String) : String
+    # sources' hashes, the flags, the tools and, if there are any, the
+    # `trusted` methods with their clauses as predicate.
+    def self.statement(build : Build, drops : Drops, report : String, trusted : Array(String) = [] of String) : String
       recorded = build.files.to_h { |file| {file, record(file, build.package, build.library)} }
       checks = drops.used.map { |name| {name, drops.relied(name)} }.sort_by! do |_, relied|
         o = relied.first.obligation
@@ -105,6 +110,7 @@ module Sparkle
                 json.array { recorded.to_a.sort_by(&.[1]).each { |file, path| file_entry(json, path, File.read(file)) } }
               end
               json.field("tools") { json.object { build.tools.to_a.sort.each { |tool, version| json.field tool, version } } }
+              json.field("trusted") { json.array { trusted.each { |each| json.string each } } } unless trusted.empty?
             end
           end
           json.field "predicateType", PREDICATE_TYPE
@@ -205,9 +211,9 @@ module Sparkle
     # The hashes of the queries each droppable name in `names` relies on,
     # by the name as a certificate records it: what `verify` compares with
     # the statement when it derives the proof again.
-    def self.derived(names : Hash(String, Array(Drops::Relied)), files : Array(String), package : String, library : String?) : Hash(String, Array(String))
+    def self.derived(names : Hash(String, Array(Drops::Relied)), files : Array(String), package : String, library : String?, trusted : Array(String)) : Derived
       recorded = files.to_h { |file| {file, record(file, package, library)} }
-      names.to_h { |name, relied| {relative(name, recorded), relied.map { |each| sha256(Smt.script(each.query)) }} }
+      Derived.new(names.to_h { |name, relied| {relative(name, recorded), relied.map { |each| sha256(Smt.script(each.query)) }} }, trusted)
     end
 
     # Adds to the certificate in `file` a signature by the SSH private
@@ -263,20 +269,22 @@ module Sparkle
     # allowed-signers file, checks the signatures; with `binary`, hashes
     # it. Prints a line per step to `output`. Returns 1 when any step
     # fails.
-    def self.verify(file : String, package : String, library : String?, binary : String?, solver : String, output : IO, signers : String? = nil, derive : Proc(Hash(String, Array(String)) | String)? = nil, files : Proc(Array(String) | String)? = nil) : Int32
+    def self.verify(file : String, package : String, library : String?, binary : String?, solver : String, output : IO, signers : String? = nil, derive : Proc(Derived | String)? = nil, files : Proc(Array(String) | String)? = nil) : Int32
       e = read(file)
       statement = JSON.parse(e.payload)
       raise Unreadable.new("not an in-toto statement") unless statement["_type"]?.try(&.as_s?) == STATEMENT_TYPE
       raise Unreadable.new("not a Sparkle certificate") unless statement["predicateType"]?.try(&.as_s?) == PREDICATE_TYPE
       predicate = statement["predicate"]
       output.puts "statement: ok, digest #{sha256(e.payload)}"
+      trusted = predicate["trusted"]?.try(&.as_a.map(&.as_s)) || [] of String
+      trusted.each { |each| output.puts "trusted: #{each}" }
       proof = [
         step(output, "sources") { source_problems(predicate, package, library, files) },
         step(output, "queries") { query_problems(predicate, solver) },
       ].all?
       from = predicate["tools"]["sparkle"].as_s
       derived = if derive && from == SPARKLE
-                  step(output, "derived") { derive_problems(predicate, derive.call) }
+                  step(output, "derived") { derive_problems(predicate, trusted, derive.call) }
                 else
                   output.puts "derived: not checked (certificate from sparkle #{from}, this is #{SPARKLE})"
                   nil
@@ -346,8 +354,9 @@ module Sparkle
       {problems, "#{sources.size} files"}
     end
 
-    private def self.derive_problems(predicate : JSON::Any, found : Hash(String, Array(String)) | String) : {Array(String), String}
-      return {[found], ""} if found.is_a?(String)
+    private def self.derive_problems(predicate : JSON::Any, trusted : Array(String), derived : Derived | String) : {Array(String), String}
+      return {[derived], ""} if derived.is_a?(String)
+      found = derived.checks
       checks = predicate["checks"].as_a
       problems = checks.compact_map do |check|
         name = check["name"].as_s
@@ -355,6 +364,7 @@ module Sparkle
         next "#{name} is not proved droppable in these sources" unless hashes
         "#{name} has other queries in these sources" unless hashes == check["queries"].as_a.map { |query| sha256(query.as_s) }
       end
+      problems << "the sources trust other methods: #{derived.trusted.empty? ? "none" : derived.trusted.join("; ")}" unless derived.trusted == trusted
       count = checks.sum(&.["queries"].size)
       {problems, "#{count} #{count == 1 ? "query matches" : "queries match"} sparkle #{SPARKLE}"}
     end

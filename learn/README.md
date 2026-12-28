@@ -47,6 +47,7 @@ What a contract can state, and who answers for it when it fails.
 2. [A `property` under `maintains`](contracts/property-and-maintains.md): a setter is a public method.
 3. [A range on a type](contracts/range-on-a-type.md): constrained types and the prover.
 4. [`rescue unreachable`, or a default](contracts/unreachable-or-a-default.md): a claim against a decision.
+5. [A label that is wrong](contracts/a-wrong-label.md): what `trusted` rests on.
 
 ## Capabilities and classes
 

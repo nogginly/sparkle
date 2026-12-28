@@ -40,6 +40,8 @@ module Sparkle
     Params
     # The word of a clause on an abstract method.
     Under
+    # A word before a method's `def`, on its line.
+    Lead
   end
 
   # A comment, from its `#` to the end of its line; `start` is its index in

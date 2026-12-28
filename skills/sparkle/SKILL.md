@@ -91,7 +91,7 @@ Read the page for the feature at hand.
 | [collections](reference/collections.md) | `map`, `select`, `reduce`, `min?`, `join` and the rest on `Array` |
 | [library](reference/library.md) | Pony's `String`, parsing numbers, more `Array` methods, `env.args` and exit codes, in Sparkle's spelling |
 | [enums](reference/enums.md) | `enum`, members, predicates, exhaustive `case` with `in` |
-| [contracts](reference/contracts.md) | `expects`, `guarantees`, `maintains` on a type, loop or block, checkpoints, `old`, `result`, release builds |
+| [contracts](reference/contracts.md) | `expects`, `guarantees`, `maintains` on a type, loop or block, checkpoints, `old`, `result`, release builds, `trusted` wrappers around a library |
 | [errors](reference/errors.md) | Partial methods (`!`), `raise`, `begin … rescue … ensure`, `unreachable` |
 | [packages](reference/packages.md) | `require` of files, wildcards and libraries; laying out a project |
 | [specs](reference/specs.md) | Tests: `describe`, `it`, `should`, `expect_stop`, testing actors |

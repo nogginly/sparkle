@@ -4,7 +4,7 @@ require "./spec_helper"
 # Builds `source` with `--prove` as a one-file package whose `Main` runs
 # `call`; returns the exit code, what the build said, the binary's bytes
 # and the report. Pending when ponyc or z3 is not found.
-private def build_proved(source : String, call : String = "None") : {Int32, String, String, String}
+private def build_proved(source : String, call : String = "None", release : Bool = false) : {Int32, String, String, String}
   RULE_HOME || pending!("ponyc not found")
   Process.find_executable("z3") || pending!("z3 not found")
   dir = File.join(Dir.tempdir, "sparkle-drops-#{Process.pid}-#{Random.rand(1_000_000)}")
@@ -12,7 +12,7 @@ private def build_proved(source : String, call : String = "None") : {Int32, Stri
   begin
     File.write(File.join(dir, "main.spk"), source + "\nactor Main\n  def self.new(env : Env)\n    #{call}\n  end\nend\n")
     err = IO::Memory.new
-    code, binary = Sparkle::Driver.build(dir, File.join(dir, "bin"), err, prove: true)
+    code, binary = Sparkle::Driver.build(dir, File.join(dir, "bin"), err, release: release, prove: true)
     bytes = binary && File.exists?(binary) ? File.read(binary) : ""
     report = binary && File.exists?("#{binary}.prove.txt") ? File.read("#{binary}.prove.txt") : ""
     {code, err.to_s, bytes, report}
@@ -435,6 +435,25 @@ describe "sparkle build --prove" do
     binary.should_not contain "maintains @n <= 10"
   end
 
+  it "keeps a type's maintains after a method that breaks it and raises" do
+    code, said, binary, _ = build_proved(<<-SPK, "begin; C.new.set!(3); rescue; None; end")
+      class C
+        maintains @a == @b
+        @a : USize = 0
+        @b : USize = 0
+
+        def ref set!(n : USize)
+          @a = n
+          raise if n == 3
+          @b = n
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "1 of 2 contract checks"
+    binary.should contain "maintains @a == @b"
+  end
+
   it "leaves out a type's maintains, and the arithmetic in it, when no method checks it" do
     code, said, binary, _ = build_proved(<<-SPK, "c = C.new; c.reset")
       class C
@@ -490,6 +509,34 @@ describe "sparkle build --prove" do
       SPK
     code.should eq 0
     said.should contain "1 of 1 arithmetic checks and 1 of 1 contract checks"
+    binary.should_not contain "maintains i <= n"
+  end
+
+  it "keeps an unproved maintains of a loop with --release, as proofs rest on it" do
+    code, said, binary, _ = build_proved(<<-SPK, "P.left(9); P.right(9)", release: true)
+      primitive P
+        def left(n : UInt8) : UInt8
+          i : UInt8 = 0
+          while i < n
+            maintains i <= 5
+            i += 1
+          end
+          5 - i
+        end
+
+        def right(n : UInt8) : UInt8
+          i : UInt8 = 0
+          while i < n
+            maintains i <= n
+            i += 1
+          end
+          n - i
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "dropped 4 of 4 arithmetic checks and 1 of 2 contract checks"
+    binary.should contain "maintains i <= 5"
     binary.should_not contain "maintains i <= n"
   end
 

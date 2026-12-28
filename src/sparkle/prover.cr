@@ -24,13 +24,35 @@ module Sparkle
     # the file and the node's own position, and `sizes` lists the symbols
     # that stand for an array's size (see `Drops`). `before` names the helper
     # that takes the `maintains` proved here for granted, if it need not.
-    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil, before : String? = nil
+    # `checked` is false for what no check in the program would catch, and
+    # `passes` true for a clause whose check goes through an array.
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil, before : String? = nil, checked : Bool = true, passes : Bool = false
 
     # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
-    # or `:not_covered`, with the inputs' values for a counterexample.
-    # `assuming` lists, for a proved obligation, the methods whose
-    # promises are not proved and on which it rests.
-    record Result, obligation : Obligation, verdict : Symbol, values : Array({String, String}), assuming : Array(String) = [] of String
+    # or `:not_covered`, with the inputs' values for a counterexample; or
+    # `:trusted`, for one in a `trusted` method that is not proved but
+    # checked when the program runs. `assuming` lists, for a proved
+    # obligation, the methods whose promises are not proved and on which it
+    # rests, and `trusting` those whose promises are trusted.
+    record Result, obligation : Obligation, verdict : Symbol, values : Array({String, String}), assuming : Array(String) = [] of String, trusting : Array(String) = [] of String
+
+    # A `trusted` method: whether it is `needed`, as something in it is not
+    # proved, and whether it calls something `outside` the program.
+    # `clauses` is what it states.
+    record Trust, file : String, line : Int32, col : Int32, label : String, clauses : String, needed : Bool, outside : Bool do
+      # `Cup.roll guarantees result <= 6`, for a certificate.
+      def to_s(io : IO) : Nil
+        io << label << ' ' << clauses
+      end
+
+      # What is wrong with it, a line each; that it calls nothing outside
+      # only when `strict`.
+      def problems(strict : Bool) : Array(String)
+        at = "#{file}:#{line}:#{col}: #{label}"
+        return ["#{at} need not be `trusted`: all of it is proved"] unless needed
+        strict && !outside ? ["#{at} is `trusted`, but calls no library: `--strict` wants a proof of the program's own code"] : [] of String
+      end
+    end
 
     getter obligations = [] of Obligation
 
@@ -179,8 +201,8 @@ module Sparkle
 
     # `receivers` holds the printed receiver type of each call, by the
     # file, line and column of its method name, as a type-check round
-    # reports it.
-    def initialize(@files : Array(String), @programs : Array(Program), @root : Array(Int32), @receivers = {} of {String, Int32, Int32} => String)
+    # reports it; `libraries` the names of the types it takes from libraries.
+    def initialize(@files : Array(String), @programs : Array(Program), @root : Array(Int32), @receivers = {} of {String, Int32, Int32} => String, @libraries = Set(String).new)
       @programs.each do |program|
         program.items.each { |item| @named[item.name] = item if item.is_a?(TypeDecl) }
       end
@@ -214,12 +236,54 @@ module Sparkle
       loop do
         found = answered
         broken = found.compact_map { |result| result.obligation.before unless result.verdict == :proved }
-        return Promises.new(found, @walked).link if broken.empty?
+        return Promises.new(found, @walked, trusted_labels).link if broken.empty?
         @unruled.concat(broken)
         @obligations.clear
         @walked.clear
         @callers.clear
         collect
+      end
+    end
+
+    # The `trusted` methods of the root package, given its `results`.
+    def trusts(results : Array(Result)) : Array(Trust)
+      needed = results.reject { |result| result.verdict == :proved && result.assuming.empty? }.map(&.obligation.method).to_set
+      trusted_methods.map do |path, decl, method|
+        @path = path
+        label = "#{decl.name}.#{method.name}"
+        Trust.new(File.basename(path), method.line, method.col, Rules.without_holders(label), stated(method), needed.includes?(label), leaves?(method))
+      end
+    end
+
+    private def stated(m : Method) : String
+      [m.expects, m.guarantees].reject(&.empty?).join(", ") { |clauses| "#{clauses[0].kind} #{clauses.join(", ", &.text)}" }
+    end
+
+    private def trusted_methods : Array({String, TypeDecl, Method})
+      @root.flat_map do |i|
+        @programs[i].items.select(TypeDecl).flat_map { |decl| decl.methods.select(&.trusted).map { |method| {@files[i], decl, method} } }
+      end
+    end
+
+    private def trusted_labels : Set(String)
+      trusted_methods.map { |_, decl, method| "#{decl.name}.#{method.name}" }.to_set
+    end
+
+    # Whether `m` calls a library: a method of a type it declares, or one
+    # that makes such a type.
+    private def leaves?(m : Method) : Bool
+      (m.body || [] of Expr).any? do |stmt|
+        Walk.find(stmt) { |e| e.is_a?(Call) && !e.post && library?(e) }
+      end
+    end
+
+    private def library?(e : Call) : Bool
+      case recv = e.recv
+      when Nil, SelfRef then false
+      when TypeRef      then (type = recv.type).is_a?(NamedType) && @libraries.includes?(type.name)
+      else
+        printed = @receivers[{@path, e.name_line, e.name_col}]? || return false
+        printed.split("->").last.scan(/\b[A-Z]\w*/).any? { |name| @libraries.includes?(name[0]) }
       end
     end
 
@@ -253,16 +317,49 @@ module Sparkle
       m.expects.each { |clause| assume(clause) }
       @entry = @vars.dup
       body = m.body || return
+      failures = @raises = [] of Arm if keeps_when_raising?(decl, m)
       begin
         result = block(body, !m.ret.nil?)
         finish(result, nil)
       rescue PathEnd
       rescue e : Uncovered
         @promising = true
-        uncovered(e.node, "#{e.message}; the rest of #{label} is not checked", stops: true)
+        uncovered(e.node, "#{e.message}; the rest of #{label} is not checked", stops: true, checked: decl.maintains.empty?)
+        unreached(m) if m.trusted
       ensure
         @promising = false
       end
+      failures.try &.each { |failure| finish_raising(decl, m, failure) }
+    end
+
+    # The `guarantees` of the `trusted` method `m`, whose walk stopped
+    # before them: their checks stand in for proofs.
+    private def unreached(m : Method) : Nil
+      m.guarantees.each do |clause|
+        uncovered(clause, "")
+        @obligations[-1] = @obligations[-1].copy_with(what: "guarantees #{clause.text}", reason: nil, passes: passes?(clause)) unless @silent
+      end
+    end
+
+    # Whether the check of `clause` goes through an array.
+    private def passes?(clause : Clause) : Bool
+      !Walk.find(clause.cond) { |e| e.is_a?(Call) && !e.block.nil? }.nil?
+    end
+
+    # Whether an error may leave `m`, which must then keep `maintains`.
+    private def keeps_when_raising?(decl : TypeDecl, m : Method) : Bool
+      m.name.ends_with?('!') && !m.self_recv && !decl.maintains.empty? && (maintained?(m) || posed?(m))
+    end
+
+    # The `maintains` that `m` must keep where it raises, in the state
+    # `failure`.
+    private def finish_raising(decl : TypeDecl, m : Method, failure : Arm) : Nil
+      @vars, @facts, @assumed = failure.vars, failure.facts.dup, failure.assumed
+      @promising = true
+      op = maintained?(m) ? Drops.after(@label) : ""
+      decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label} raises", op, checked: maintained?(m)) }
+    ensure
+      @promising = false
     end
 
     # What the prover knows where `m` starts: its parameters' types, and its
@@ -316,9 +413,9 @@ module Sparkle
       claim = bool(clause_term(clause.cond))
       obligation(clause, what, claim)
       @facts.pop
-      @obligations[-1] = @obligations[-1].copy_with(through: through) if through
+      @obligations[-1] = @obligations[-1].copy_with(through: through, checked: false)
     rescue Untranslatable
-      uncovered(clause, "#{what}: #{through || "it uses something the prover cannot model"}")
+      uncovered(clause, "#{what}: #{through || "it uses something the prover cannot model"}", checked: false)
     end
 
     # The methods that must keep `decl`'s `maintains`.
@@ -336,7 +433,7 @@ module Sparkle
       @promising = true
       m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}#{" in #{@label}" if clause.source}#{where}", Drops.guarantees(@label)) }
       decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}", Drops.after(@label)) } if maintained?(m)
-      decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}", "") } if posed?(m)
+      decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}", "", checked: false) } if posed?(m)
     ensure
       @promising = false
     end
@@ -472,13 +569,13 @@ module Sparkle
 
     # `op` names the clause's check as `Drops` does: a loop's or block's
     # `maintains` unless given. It is proved at `at`, if not where it is written.
-    private def prove_clause(clause : Clause, what : String, op : String = Drops::MAINTAINS, at : Node = clause) : Nil
+    private def prove_clause(clause : Clause, what : String, op : String = Drops::MAINTAINS, at : Node = clause, checked : Bool = true) : Nil
       saved = @vars
       @vars = @vars.merge({"result" => @result}.compact)
       term = bool(clause_term(clause.cond))
-      obligation(at, what, term, op)
+      obligation(at, what, term, op, checked)
     rescue Untranslatable
-      uncovered(at, "#{what}: it uses something the prover cannot model", op)
+      uncovered(at, "#{what}: it uses something the prover cannot model", op, checked: checked)
     ensure
       @vars = saved if saved
     end
@@ -492,22 +589,22 @@ module Sparkle
 
     # Records that `claim` must hold here, then assumes it, as the program
     # would have stopped otherwise. `op` names the operation whose check
-    # this is, if any.
-    private def obligation(at : Node, what : String, claim : String, op : String = "") : Nil
+    # this is, if any, and `checked` whether one runs.
+    private def obligation(at : Node, what : String, claim : String, op : String = "", checked : Bool = true) : Nil
       @sides.try(&.<<(claim)) if @silent
       return @facts << claim if @silent
       query = Smt::Query.new(@decls.dup, @definitions + @facts, claim, @inputs.keys)
       file, line, col, inlined = position(at)
-      @obligations << Obligation.new(file, line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id, op: op, path: @path, at: {at.line, at.col}, sizes: @stirred ? @sizes.dup : [] of String)
+      @obligations << Obligation.new(file, line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id, op: op, path: @path, at: {at.line, at.col}, sizes: @stirred ? @sizes.dup : [] of String, checked: checked, passes: at.is_a?(Clause) && passes?(at))
       @facts << claim
     end
 
     # An obligation the prover cannot decide, for the check `op` names, if
     # any; `stops` when the walk of the method ends there.
-    private def uncovered(at : Node, reason : String, op : String = "", stops : Bool = false) : Nil
+    private def uncovered(at : Node, reason : String, op : String = "", stops : Bool = false, checked : Bool = true) : Nil
       return if @silent
       file, line, col, inlined = position(at)
-      @obligations << Obligation.new(file, line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"), method: @label, promise: @promising, node: at.object_id, op: op, path: @path, at: {at.line, at.col}, stops: stops)
+      @obligations << Obligation.new(file, line, col, "not covered", nil, {} of String => String, reason.sub(/;|$/, "#{inlined}\\0"), method: @label, promise: @promising, node: at.object_id, op: op, path: @path, at: {at.line, at.col}, stops: stops, checked: checked)
     end
 
     # `@f += 1`, or another literal: a counter, whose overflow is reported
@@ -1591,18 +1688,16 @@ module Sparkle
       confined = confined?(e, decl, m, terms)
       terms.each { |arg| confined ? forget(arg) : passed(arg, e) } unless confined && reads_only?(m)
       havoc if !e.post && changes_self?(e, @reach.types(decl, m, mutates?(m))) && (!own || mutates?(m))
-      partial(e)
       made = m.self_recv && !e.post ? unseen_new(decl) : nil
       result = made ? object_term(made) : returned(e, decl, m)
       return result if e.post
       id = after_unseen(object, decl, m, e) || made
       after = after_call(scope, result, own, id)
       kept = (own || !id.nil?) && maintained?(m)
-      in_scope(after, entry, decl) do
-        m.guarantees.each { |clause| assume(clause) }
-        decl.maintains.each { |clause| assume(clause) } if kept
-      end
+      in_scope(after, entry, decl) { decl.maintains.each { |clause| assume(clause) } } if kept
       trust(decl, m, kept && !decl.maintains.empty?)
+      partial(e)
+      in_scope(after, entry, decl) { m.guarantees.each { |clause| assume(clause) } }
       result
     end
 
@@ -1758,7 +1853,7 @@ module Sparkle
         rescue Untranslatable
           uncovered(e, "#{what}: it uses something the prover cannot model")
         end
-        @obligations[-1] = @obligations[-1].copy_with(before: helper)
+        @obligations[-1] = @obligations[-1].copy_with(before: helper, checked: false)
       end
     ensure
       @promising = saved || false
@@ -1772,8 +1867,9 @@ module Sparkle
       return unless changes_self?(e, target.try { |type, method, _| @reach.types(type, method, mutates?(method)) })
       @promising = true
       decl.maintains.each do |clause|
-        prove_clause(clause, "maintains #{clause.text} before `#{e.name}`, which may call back into this `#{decl.name}`", "", e)
+        prove_clause(clause, "maintains #{clause.text} before `#{e.name}`, which may call back into this `#{decl.name}`", "", e, checked: false)
       end
+      @assumed << @label
     ensure
       @promising = false
     end
@@ -3352,7 +3448,8 @@ module Sparkle
   # Which methods keep their promises, their `guarantees` and `maintains`,
   # and which proved obligations rest on one that is not proved.
   class Promises
-    def initialize(@results : Array(Prover::Result), @walked : Set(String))
+    # `trusted` names the methods whose promises need no proof.
+    def initialize(@results : Array(Prover::Result), @walked : Set(String), @trusted : Set(String))
       @by_method = @results.group_by(&.obligation.method).as(Hash(String, Array(Prover::Result)))
       @sound = @results.map { |result| result.verdict == :proved }.as(Array(Bool))
     end
@@ -3361,7 +3458,8 @@ module Sparkle
     # keeps its promises when it was walked to the end and each of its
     # promises is proved soundly; an obligation is sound when it is proved
     # and every method it assumes keeps its promises. Methods that rely on
-    # each other, as `maintains` does, keep them unless one fails.
+    # each other, as `maintains` does, keep them unless one fails. What a
+    # `trusted` method promises is checked in every build, so it keeps it.
     def link : Array(Prover::Result)
       loop do
         changed = false
@@ -3373,14 +3471,38 @@ module Sparkle
         break unless changed
       end
       @results.map_with_index do |result, i|
-        next result if @sound[i] || result.verdict != :proved
+        next result.copy_with(verdict: :trusted) if result.verdict != :proved && trusted?(result)
+        next result if result.verdict != :proved
+        next result.copy_with(trusting: trusting(result.obligation.assumed, Set(String).new).to_a.sort) if @sound[i]
         result.copy_with(assuming: roots(result.obligation.assumed, Set(String).new).to_a.sort)
       end
     end
 
     private def keeps?(name : String) : Bool
       return false unless @walked.includes?(name)
-      @results.each_with_index.all? { |result, i| result.obligation.method != name || !result.obligation.promise || @sound[i] }
+      @results.each_with_index.all? { |result, i| result.obligation.method != name || !result.obligation.promise || @sound[i] || trusted?(result) }
+    end
+
+    # Whether the check of `result`, in a `trusted` method, stands in for
+    # its proof.
+    private def trusted?(result : Prover::Result) : Bool
+      result.obligation.checked && @trusted.includes?(result.obligation.method)
+    end
+
+    # The `trusted` methods among `names`, and among those that they assume,
+    # with a promise that is not proved outright.
+    private def trusting(names : Set(String), seen : Set(String)) : Set(String)
+      found = Set(String).new
+      names.each do |name|
+        next unless seen.add?(name)
+        promises = (@by_method[name]? || [] of Prover::Result).select(&.obligation.promise)
+        if @trusted.includes?(name) && promises.any? { |result| result.verdict != :proved || result.obligation.assumed.any? { |each| !keeps?(each) } }
+          found << name
+        else
+          promises.each { |result| found.concat(trusting(result.obligation.assumed, seen)) }
+        end
+      end
+      found
     end
 
     # The methods that break a promise themselves, rather than through
@@ -3390,7 +3512,7 @@ module Sparkle
       names.each do |name|
         next if keeps?(name) || !seen.add?(name)
         promises = (@by_method[name]? || [] of Prover::Result).select(&.obligation.promise)
-        if !@walked.includes?(name) || promises.any? { |result| result.verdict != :proved }
+        if !@walked.includes?(name) || promises.any? { |result| result.verdict != :proved && !trusted?(result) }
           found << name
         else
           promises.each { |result| found.concat(roots(result.obligation.assumed, seen)) }
@@ -3401,7 +3523,7 @@ module Sparkle
   end
 
   module ProofReport
-    def self.text(results : Array(Prover::Result), wrapping : Array(Audit::Wrapping)) : String
+    def self.text(results : Array(Prover::Result), wrapping : Array(Audit::Wrapping), trusts : Array(Prover::Trust)) : String
       results = merged(results)
       counters = results.select { |result| counter?(result) }
       lines = (results - counters).map do |result|
@@ -3421,6 +3543,7 @@ module Sparkle
           end
         end
         io << totals(results) << ", #{wrapping.size} wrapping\n"
+        io << "trusted: " << trusts.size << " method" << (trusts.size == 1 ? "" : "s") << ", " << trusts.join(", ", &.label) << '\n' unless trusts.empty?
       end
     end
 
@@ -3432,7 +3555,7 @@ module Sparkle
       end
     end
 
-    RANK = {:proved => 0, :not_covered => 2, :unknown => 3, :counterexample => 4}
+    RANK = {:proved => 0, :trusted => 2, :not_covered => 3, :unknown => 4, :counterexample => 5}
 
     # A counter whose only counterexample is the counter itself, at its
     # largest value.
@@ -3447,18 +3570,31 @@ module Sparkle
       when :not_covered    then "not covered: #{o.reason}"
       when :counterexample then "#{o.what}: counterexample#{o.run.empty? ? "" : " in #{o.run}"}#{when_(result.values)}"
       when :unknown        then "#{o.what}: unknown"
-      else                      "#{o.what}: proved#{result.assuming.empty? ? "" : ", assuming " + result.assuming.join(", ")}"
+      when :trusted        then trusted(o)
+      else                      "#{o.what}: proved#{resting("assuming", result.assuming)}#{resting("trusting", result.trusting)}"
       end
+    end
+
+    private def self.resting(word : String, names : Array(String)) : String
+      names.empty? ? "" : ", #{word} #{names.join(", ")}"
+    end
+
+    private def self.trusted(o : Prover::Obligation) : String
+      if reason = o.reason
+        return "trusted, as the prover cannot follow it: #{reason.sub("is not checked", "is checked only when it runs")}"
+      end
+      "#{o.what}: trusted, checked when it runs#{", by going through the whole array" if o.passes}"
     end
 
     private def self.totals(results : Array(Prover::Result)) : String
       count = ->(verdict : Symbol) { results.count { |result| result.verdict == verdict } }
       proved = results.count { |result| result.verdict == :proved && result.assuming.empty? }
       assuming = count.call(:proved) - proved
-      unproved = results.size - count.call(:proved)
+      trusted = count.call(:trusted)
+      unproved = results.size - count.call(:proved) - trusted
       counters = results.count { |result| counter?(result) }
       counted = counters > 0 ? ", #{counters} unbounded counter#{"s" if counters > 1}" : ""
-      "#{proved} proved, #{assuming} proved assuming, #{unproved} unproved (#{count.call(:counterexample) - counters} counterexample#{counted}, #{count.call(:unknown)} unknown, #{count.call(:not_covered)} not covered)"
+      "#{proved} proved, #{assuming} proved assuming, #{unproved} unproved (#{count.call(:counterexample) - counters} counterexample#{counted}, #{count.call(:unknown)} unknown, #{count.call(:not_covered)} not covered)#{", #{trusted} trusted" if trusted > 0}"
     end
 
     private def self.when_(values : Array({String, String})) : String

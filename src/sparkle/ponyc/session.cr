@@ -68,7 +68,8 @@ module Sparkle::Ponyc
     # it requires, runs the passes up to `limit` over the program, lets
     # `inspect` read each of those packages, and removes them again.
     # After the expression pass a call is `(call (funref receiver name) ...)`,
-    # or `(call (beref receiver name) ...)` for a message handler.
+    # or `(call (beref receiver name) ...)` for a message handler. A
+    # generic method's is `(funref (funref receiver name) typeargs)`.
     private def inspect_calls(ast : LibPonyc::Ast, receivers : Set({String, Int32, Int32}), expressions : Set({String, Int32, Int32}), report : Report) : Nil
       types = report.types
       handled = report.handled
@@ -95,7 +96,7 @@ module Sparkle::Ponyc
           handled << at if !callee.null? && LibPonyc.ast_id(callee) == Tk::BEREF.value
           unsigned_negation(callee).try { |unsigned| report.negated[at] = unsigned }
           if receivers.includes?(at) && !types.has_key?(at)
-            receiver = callee.null? ? callee : LibPonyc.ast_child(callee)
+            receiver = receiver(callee)
             type = receiver.null? ? receiver : LibPonyc.ast_type(receiver)
             types[at] = printed(type) unless type.null?
           end
@@ -103,6 +104,13 @@ module Sparkle::Ponyc
         inspect_calls(child, receivers, expressions, report)
         child = LibPonyc.ast_sibling(child)
       end
+    end
+
+    # The receiver in `callee`, null when it has none.
+    private def receiver(callee : LibPonyc::Ast) : LibPonyc::Ast
+      found = callee.null? ? callee : LibPonyc.ast_child(callee)
+      found = LibPonyc.ast_child(found) if !found.null? && LibPonyc.ast_id(found) == Tk::FUNREF.value
+      found
     end
 
     # `type` as ponyc prints it, an alias by what it stands for:

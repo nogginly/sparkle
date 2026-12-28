@@ -699,12 +699,32 @@ fun box _spk_maintains(spk_after: String) =>
 - **Blocks.** A condition may call a method with a block, as code may. Its parameters are the block's own, and the rest of its body reads `self` and the arguments read-only, as the condition does: `expects cells.all? { |c| c < @limit }` checks each element against the field. `all?`, `any?` and the other inline-only methods are inlined into the check (step 4).
 - **`result`** is the return value, and **`old(expr)`** is `expr` evaluated before the body runs; both only in `guarantees`. `old`'s value must be `val`, which numbers, `Bool` and `String` literals are: `_SpkContract.keep` takes `Any val`, so `old(@items)` of a `ref` array is a type error. Write `old(@items.size)`.
 - **When.** `expects` is checked on entry, `guarantees` on each normal return; a partial method that fails promises nothing. Every call, recursive ones included, goes through the wrapper.
-- **`maintains`** is checked after each constructor, each public `ref` method and each message handler. A method whose name starts with `_` is a helper and is not checked, so it may leave the invariant broken for its caller to restore. A `class`, `struct` or `actor` with `maintains` and no constructor gets an empty `def self.new`, so the rule is checked, and proved, after the default constructor too: `@n : Int32 = 0` under `maintains @n >= 1` fails `after C.new`.
+- **`maintains`** is checked after each constructor, each public `ref` method and each message handler. It is checked after a public `ref` method that raises too, before the error reaches the caller, who may rescue it and go on using the object. A constructor that raises leaves no object to check. A method whose name starts with `_` is a helper and is not checked, so it may leave the invariant broken for its caller to restore. A `class`, `struct` or `actor` with `maintains` and no constructor gets an empty `def self.new`, so the rule is checked, and proved, after the default constructor too: `@n : Int32 = 0` under `maintains @n >= 1` fails `after C.new`.
 - **Constructors** are not wrapped: `expects` is checked before the body and `guarantees` and `maintains` after it. `result` and `old` are errors in a constructor's clauses, and so is `return` in a constructor with clauses or under `maintains`.
 - **Message handlers** take `expects`, checked when the message is processed, and `maintains`. `guarantees` on a handler is an error: no caller sees its end.
 - **Failure** writes `file:line:column: contract failed in Type.method: clause` to standard error and exits with status 1, through C's `fprintf` and `exit`, declared once per package with Pony FFI in a generated primitive `_SpkContract`. Output that other actors have not yet written, `env.out <~ print` included, may be lost.
 - **Builds.** `check` and `build` check every clause. `build --release` keeps only `expects`; `--contracts=all` keeps all three.
 - **Not yet**, each an error that says so: clauses on a yielding method or a `tag` method, and `maintains` in a trait, interface or primitive. A yielding `ref` method is not checked against `maintains`.
+
+#### Trusted methods
+
+`trusted` before a `def` says that the prover takes the method's contract as given ([trusted-design.md](trusted-design.md)). It is for a wrapper around a library that states no contract.
+
+```crystal
+trusted def ref roll : USize
+  guarantees result >= 1, result <= 6
+  @rand.int(6).usize + 1
+end
+```
+
+- **Where.** In a type, on the line of the `def`, in front of it. `trusted` is a name anywhere else. The method states an `expects` or a `guarantees`: without one it is an error, as is `trusted` on a handler, which cannot have `guarantees`, or on an abstract method, which has no body.
+- **Builds.** Its `guarantees`, its type's `maintains` after it, and the `maintains` of its loops and blocks are checked in every build, `--release` included.
+- **`prove`** lists what it cannot prove of the method as `trusted, checked when it runs`; for a clause with a block, such as `all?`, it adds `by going through the whole array`. What it can prove is `proved`, and `--prove` may drop its check. Where the walk of the body stops, the line is `trusted, as the prover cannot follow it: …`, and each `guarantees` is listed as trusted.
+- **Callers** use its `guarantees`. A proof that rests on a trusted one is `proved, trusting Cup.roll`; it counts as proved, and `--prove` may drop its check, as control never comes back from `roll` with a false clause.
+- **Not covered by trust**, as no check would catch it: `maintains … before T.m` in the body, a `_` method's `maintains` after it, and `expects … allows all that Sink.put does`. If the walk of the body stops and the type has a `maintains`, the type's other methods are `proved, assuming` it.
+- **The report** ends with `trusted: 1 method, Cup.roll`, and the totals count the trusted checks apart. `prove` also names a method that need not be trusted, as all of it is proved, and `guarantees` that cannot all hold, which exit with status 1.
+- **`--strict`** exits with status 1 for a method that need not be trusted, and for one that calls no library: no method of a type that a package the program requires declares.
+- **A certificate** lists each trusted method with its clauses as `predicate.trusted`, `"Cup.roll guarantees result >= 1, result <= 6"`, when there are any. `verify-cert` prints them, `trusted: Cup.roll …`, and its derived step fails when the sources trust others.
 
 #### Clauses on an abstract method
 
@@ -761,7 +781,7 @@ fun ref fill() =>
 - **When.** Each time the loop is about to test its condition: on entry, and after each pass, including one that `next` ends early. `until c` tests `not c`, and `loop do` tests `true`, so the rule is the same. `break`, `return` and `raise` leave in the middle of a pass, and nothing is checked on the way out. A `while v = expr` checks before it matches `expr`, so a condition cannot name `v`.
 - **Conditions** are `Bool` expressions, one or more, separated by commas, each checked and reported on its own, as a type's are. They see the locals, parameters and fields in scope at the loop. `old` and `result` are errors in them. A condition must not change anything: an assignment in one is an error; a call that changes something is not caught yet.
 - **Failure** reads `file:line:column: contract failed in Type.method: maintains clause`, at the clause, and exits as other contracts do.
-- **Builds.** As `guarantees` and a type's `maintains`: `check` and `build` keep it, `build --release` drops it, and `--contracts=all` keeps it.
+- **Builds.** As `guarantees` and a type's `maintains`: `check` and `build` keep it, `build --release` drops it, and `--contracts=all` keeps it. With `--prove`, `--release` drops it only when it is proved: the checks after it may have been proved from it.
 - **`prove`** proves the clauses on entry, from what is known before the loop. For a pass, it forgets what the body may change (the locals it assigns, the fields when the body calls or assigns one, and the sizes of arrays it changes), assumes the clauses and the condition, walks the body, and proves the clauses at its end and at each `next`. After the loop it assumes the clauses and that the condition is false, joined with the state at each `break`. A loop without `maintains` is walked the same way with nothing assumed, so the checks after it are still proved, from what the loop did not change. The report names each: `maintains clause on entry to the loop at L:C` and `maintains clause after a pass of the loop at L:C`. A forgotten integer keeps its type's bounds, and a counterexample names its value in the pass, as `@n in the loop` when the value before the loop is shown too.
 
 #### `maintains` in a block
@@ -886,6 +906,8 @@ main.spk:12:20: wraps: .u8
 - A call from outside finds it holding, as each public method and handler is proved to keep it. So is a `_` method that other objects call, and a `_` handler: `maintains @a == @b after T._break`. No check runs there.
 - A call on `self` may come while the rule is broken. `prove` asks for it first, `maintains @a == @b before T._check`. If that cannot be proved and the callee is a `_` method, or one that only reads, the callee is proved again without relying on the rule, so a helper may restore it. For another public method it is a failure.
 - A call on another object that may call back into this one must find the rule holding: ``maintains @a == @b before `poke`, which may call back into this `T` ``.
+
+A method that raises keeps the rule as one that returns does: `maintains @a == @b after T.go! raises`, proved from the state at each point where an error can leave it. It shares its run-time check with `after T.go!`, so `--prove` leaves that out only when both are proved.
 
 A caller that fails this is named by what relies on it: `proved, assuming T.go`.
 

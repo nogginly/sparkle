@@ -218,6 +218,19 @@ module Sparkle
       @inherited.origins
     end
 
+    # The names of the types that the program takes from the libraries it
+    # requires, Pony's packages included.
+    def library_types : Set(String)
+      root = @units.last? || return Set(String).new
+      own = root.files.flat_map { |index| @programs[index].items.select(TypeDecl).map(&.name) }
+      found = root.pony.reduce(Set(String).new) { |all, package| all.concat(pony_types(package)) }
+      @units.each do |unit|
+        next if unit == root || unit.dir == @prelude
+        unit.files.each { |index| found.concat(@programs[index].items.select(TypeDecl).map(&.name)) }
+      end
+      found.subtract(own)
+    end
+
     # Marks each class named after a type of the Pony `packages` as a
     # reopening, and checks that it and every module hold only methods.
     private def mark_reopenings(program : Program, index : Int32, packages : Array(String)) : Nil
