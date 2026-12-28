@@ -482,6 +482,7 @@ module Sparkle
       def initialize(@inliner : Inliner, @site : Site, @method : Method, @file : String, @tag : String, @types : Hash(String, TypeNode) = {} of String => TypeNode, @receiver_type : TypeNode? = nil, @owner : TypeDecl? = nil)
         @receiver = "#{@tag}self"
         @locals = @method.params.map(&.name).to_set
+        @tuples = {} of String => TupleType
         @method.body.try { |body| declared(body) }
       end
 
@@ -888,6 +889,29 @@ module Sparkle
         Call.new(*pos, Ident.new(*pos, @receiver), name, args, named, block, true, *pos)
       end
 
+      # `a < b` for two locals declared with a type that is a tuple in this
+      # copy, `later : B`: Pony's tuples have no `<`, so item by item.
+      private def tuples_less(e : Binary) : Expr?
+        left, right = e.left, e.right
+        return unless e.op == "<" && left.is_a?(Ident) && right.is_a?(Ident)
+        type = @tuples[left.name]?
+        less(e, type, copy(left), copy(right)) if type && @tuples.has_key?(right.name)
+      end
+
+      # `a < b` by the first item in which they differ. Only `<` is asked of
+      # an item, so an earlier one is equal when neither is less.
+      private def less(e : Expr, type : TypeNode, a : Expr, b : Expr) : Expr
+        pos = at(e)
+        return Paren.new(*pos, Binary.new(*pos, "<", a, b)) unless type.is_a?(TupleType)
+        pairs = type.types.map_with_index { |item, i| {item, FieldRead.new(*pos, a, "_#{i + 1}"), FieldRead.new(*pos, b, "_#{i + 1}")} }
+        last = pairs.pop
+        pairs.reverse.reduce(less(e, *last)) do |rest, (item, x, y)|
+          same = Unary.new(*pos, "!", less(e, item, y.clone, x.clone))
+          later = Paren.new(*pos, Binary.new(*pos, "&&", same, rest))
+          Paren.new(*pos, Binary.new(*pos, "||", less(e, item, x, y), later)).as(Expr)
+        end
+      end
+
       private def copy(e : Expr) : Expr
         case e
         in IntLit    then IntLit.new(*at(e), e.text, e.suffix)
@@ -908,11 +932,13 @@ module Sparkle
         in Index     then Index.new(*at(e), copy(e.recv), copy_all(e.args), e.bang, e.nilable)
         in Assign
           raise ParseError.new("writing a field in a yielding method is not supported yet", e.line, e.col) if e.target.is_a?(IVarRef)
-          Assign.new(*at(e), copy(e.target), copy(e.value), ty(e.type))
+          type = ty(e.type)
+          e.target.as?(Ident).try { |name| @tuples[name.name] = type if type.is_a?(TupleType) }
+          Assign.new(*at(e), copy(e.target), copy(e.value), type)
         in OpAssign
           raise ParseError.new("writing a field in a yielding method is not supported yet", e.line, e.col) if e.target.is_a?(IVarRef)
           OpAssign.new(*at(e), copy(e.target), e.op, copy(e.value))
-        in Binary           then Binary.new(*at(e), e.op, copy(e.left), copy(e.right))
+        in Binary           then tuples_less(e) || Binary.new(*at(e), e.op, copy(e.left), copy(e.right))
         in Unary            then Unary.new(*at(e), e.op, copy(e.operand))
         in Ternary          then Ternary.new(*at(e), copy(e.cond), copy(e.then_), copy(e.else_))
         in If               then If.new(*at(e), copy(e.cond), stmts(e.then_), e.else_.try { |blk| stmts(blk) }, e.negate, e.is_elsif, e.modifier)

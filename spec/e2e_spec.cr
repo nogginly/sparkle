@@ -631,6 +631,21 @@ describe "end to end" do
       stdout.should eq "true true true true true\ntrue true true true true\ntrue true true true true\n[1, 2, 3] [3, 1, 2] false true\n[3, 6, 1, 4, 5, 2]\n"
     end
 
+    it "sorts by a tuple, item by item" do
+      code, stdout, err = run_source(<<-'SPK')
+        actor Main
+          def self.new(env : Env)
+            counts = {"b" => 2, "a" => 2, "c" => 5, "ab" => 2} of String => Int32
+            env.out <~ print("#{counts.keys.sort_by { |w| {-(counts[w]? || 0), w} }}")
+            nested = [{1, {2, "b"}}, {1, {2, "a"}}, {0, {9, "z"}}, {1, {1, "z"}}]
+            env.out <~ print("#{nested.sort}")
+          end
+        end
+        SPK
+      code.should eq(0), err
+      stdout.should eq "[\"c\", \"a\", \"ab\", \"b\"]\n[{0, {9, \"z\"}}, {1, {1, \"z\"}}, {1, {2, \"a\"}}, {1, {2, \"b\"}}]\n"
+    end
+
     it "posts a message declared with abstract on to an actor typed as the interface" do
       source = <<-'SPK'
         interface tag Listener
