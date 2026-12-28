@@ -84,7 +84,7 @@ module Sparkle
     # `Objects` below). `present` says when the value is not nil: `true` for
     # one whose type has no nil, and nil when that is not known. A member of
     # the enum `members` is the integer of its place in it.
-    private record Term, text : String, int : Bool, array : String? = nil, present : String? = nil, object : String? = nil, members : String? = nil do
+    private record Term, text : String, int : Bool, array : String? = nil, present : String? = nil, object : String? = nil, members : String? = nil, parts : Array(Term)? = nil do
       # Whether its type is known to allow nil.
       def optional? : Bool
         !present.nil? && present != "true"
@@ -573,7 +573,7 @@ module Sparkle
       int = Smt.integer(type)
       bool = type.is_a?(NamedType) && type.name == "Bool"
       unless int || bool
-        @vars[name] = fresh(symbol, type: type) if optional?(type) || members(type)
+        @vars[name] = fresh(symbol, type: type) if optional?(type) || members(type) || type.is_a?(TupleType)
         return
       end
       sym = symbol(symbol)
@@ -601,6 +601,7 @@ module Sparkle
       if optional?(type) && (value = without_nil(type))
         return fresh(base, int, value).copy_with(present: flag)
       end
+      return tuple(type.types.map { |part| fresh(base, type: part) }) if type.is_a?(TupleType)
       bool = type.is_a?(NamedType) && type.name == "Bool"
       int ||= Smt.integer(type)
       enum_name = members(type)
@@ -612,6 +613,11 @@ module Sparkle
       Term.new(sym, !bool, present: never_nil?(type) ? "true" : nil, members: enum_name)
     end
 
+    # A tuple of `parts`. An array or object in it is read as an unknown one.
+    private def tuple(parts : Array(Term)) : Term
+      Term.new(fresh("tuple").text, true, present: "true", parts: parts.map(&.copy_with(array: nil, object: nil)))
+    end
+
     # An unknown `Bool`.
     private def flag : String
       fresh("flag", type: NamedType.new(0, 0, "Bool")).text
@@ -619,6 +625,7 @@ module Sparkle
 
     # A new unknown value for `name`, which held `old`.
     private def again(name : String, int : String?, old : Term) : Term
+      return fresh(name) if old.parts
       type = old.members.try { |enum_name| NamedType.new(0, 0, enum_name) } || (old.int ? nil : NamedType.new(0, 0, "Bool"))
       fresh(name, int, type).copy_with(present: old.optional? ? flag : old.present)
     end
@@ -647,7 +654,7 @@ module Sparkle
     # Whether no value of `type` is nil, as far as its name tells: an alias
     # or a type parameter may stand for an optional.
     private def never_nil?(type : TypeNode?) : Bool
-      return false unless type.is_a?(NamedType)
+      return type.is_a?(TupleType) unless type.is_a?(NamedType)
       return true if Smt.integer(type) || members(type)
       return true if type.name.in?("Bool", "String", "Array", "Hash", "Float32", "Float64")
       @named.has_key?(type.name) && !@decl.try(&.tparams.any? { |tparam| tparam.name == type.name })
@@ -850,6 +857,7 @@ module Sparkle
       case e
       when NilLit             then return nil_term
       when ArrayLit           then return array_literal(e)
+      when TupleLit           then return tuple(e.items.map { |item| value(item) })
       when Index              then return index(e)
       when If                 then return if_(e)
       when Ternary            then return ternary(e)
@@ -868,7 +876,7 @@ module Sparkle
       @stirred ||= stirs_node?(e)
       Walk.map_children(e) { |child| value(child); child }
       found = unknown(e)
-      e.is_a?(StrLit | FloatLit | CharLit | HashLit | TupleLit) ? found.copy_with(present: "true") : found
+      e.is_a?(StrLit | FloatLit | CharLit | HashLit) ? found.copy_with(present: "true") : found
     end
 
     private def nil_term : Term
@@ -1026,7 +1034,15 @@ module Sparkle
       presents = options.compact_map { |guard, term| (present = term.present) ? {guard, present} : nil }
       enums = options.compact_map { |_, term| term.members unless term.present == "false" }.to_set
       whole = options.all? { |_, term| term.members || term.present == "false" }
-      Term.new(text, same ? first.int : true, array, presents.size == options.size ? ite(presents) : nil, members: whole && enums.size == 1 ? enums.first : nil)
+      Term.new(text, same ? first.int : true, array, presents.size == options.size ? ite(presents) : nil, members: whole && enums.size == 1 ? enums.first : nil, parts: joined_parts(options))
+    end
+
+    # The parts of the tuple that each guard selects, when all are tuples of
+    # one size.
+    private def joined_parts(options : Array({String, Term})) : Array(Term)?
+      sizes = options.map { |_, term| term.parts.try(&.size) }.uniq!
+      return unless sizes.size == 1 && (size = sizes[0])
+      Array.new(size) { |i| choose(options.map { |guard, term| {guard, term.parts.as(Array(Term))[i]} }) }
     end
 
     private def ite(options : Array({String, String})) : String
@@ -1124,6 +1140,8 @@ module Sparkle
       equal = e.op.in?("==", "!=")
       compared = if equal && (tested = {e.left, e.right}.index { |side| nil_literal?(side) })
                    (tested == 0 ? r : l).present.try { |present| "(not #{present})" }
+                 elsif equal && l.parts && r.parts
+                   same(l, r)
                  elsif l.int != r.int || (equal && contents?(l) && contents?(r))
                    nil
                  elsif equal && (l.optional? || r.optional?)
@@ -1135,6 +1153,16 @@ module Sparkle
       raise Untranslatable.new if @clause && compared.nil?
       compared ||= flag
       Term.new(e.op == "!=" ? "(not #{compared})" : compared, false, present: "true")
+    end
+
+    # That two values are equal, a tuple part by part; nil when unknown.
+    private def same(l : Term, r : Term) : String?
+      if (ls = l.parts) && (rs = r.parts) && ls.size == rs.size
+        each = ls.zip(rs).map { |a, b| same(a, b).as(String?) }.compact
+        return each.size == ls.size ? "(and #{each.join(' ')})" : nil
+      end
+      return if l.int != r.int || (contents?(l) && contents?(r))
+      l.optional? || r.optional? ? same_optional(l, r) : "(= #{l.text} #{r.text})"
     end
 
     private def nil_literal?(e : Expr) : Bool
@@ -2288,8 +2316,16 @@ module Sparkle
     private def held(e : Expr) : Term?
       case e
       when SelfRef   then self_term
-      when FieldRead then field_of(e)
+      when FieldRead then field_of(e) || part_of(e)
       end
+    end
+
+    # `t._1`, which a round makes of `t[0]` for a tuple.
+    private def part_of(e : FieldRead) : Term?
+      place = e.name[/\A_(\d+)\z/, 1]?.try(&.to_i) || return
+      found = value(e.recv).parts.try(&.[place - 1]?)
+      raise Untranslatable.new if @clause && found.nil?
+      found || fresh("value")
     end
 
     # `x.@name` on a followed object.
@@ -2860,6 +2896,12 @@ module Sparkle
 
     # `a[i]` and `a[i]!`: the second raises when `i` is out of range.
     private def index(e : Index) : Term
+      if (place = ClauseTypes.part(e)) && array_value(e.recv).nil?
+        found = value(e.recv).parts.try(&.[place]?)
+        raise Untranslatable.new if @clause && found.nil?
+        @stirred ||= found.nil?
+        return found || fresh("value")
+      end
       raise Untranslatable.new if @clause
       arr = array_value(e.recv)
       @stirred ||= arr.nil?

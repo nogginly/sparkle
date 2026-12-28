@@ -212,7 +212,7 @@ Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]
 | `Message.new(payload: s)`, where some `def self.new(payload …)` in the package has its `payload` primed | `Message.create(where payload' = s)` | a named argument is primed when a Sparkle method of the same Pony name, anywhere in the package, primes that parameter *(typeless: matched by method name, not by receiver type)* |
 | `a[i]` / `a[i]!` | `a(i)` / `a(i)?` | |
 | `a[i] = v` / `a[i]! = v` | `a(i) = v` / `a(i)? = v` | `Array`'s update can fail, so it needs `a[i]! = v`; the error points at the line |
-| `a.empty?`, `a.sort`, `a.sort_by { \|x\| key }` | from the prelude: `size == 0`; the elements in order, a stable merge sort comparing with `<` |
+| `a.empty?`, `a.sort`, `a.sort_by { \|x\| key }` | from the prelude: `size == 0`; the elements in order, a stable merge sort comparing with `<`; a key that is a tuple is compared by the first item in which two differ, `{-count, word}` |
 | `Math.sqrt(x)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `cbrt`, `hypot`; `Math::PI`, `Math::E` | from the prelude, on `Float64`: Pony's methods, `x.sqrt()` and so on; the constants as above |
 | `a.shift?`, `a.pop?` | `try a.shift()? else None end` | from the prelude: the first or last element, removed, or `nil` when empty; `shift!` and `pop!` are Pony's partial `shift` and `pop` |
 | `a.last?` | the prelude's `last?` | the last element, or `nil` when empty |
@@ -234,7 +234,7 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 | `if x … else … end` | `match x \| let x1: T => … else … end` | `x` in the first branch |
 | `if a && b && a > b` | `match (a, b) \| (let a1: Ta, let b1: Tb) if a1 > b1 => …` | `a` and `b`, guard included |
 | `if x.nil? … else … end`, `unless x` with `else` | the branches swapped | `x` in the `else` branch |
-| `unless x.nil? … end` | as `if x` | `x` in the branch |
+| `unless x.nil? … end` | as `if x`; only the test when `x` is not a local, as `unless t[0].nil?` | `x` in the branch |
 | `if v = expr` | `match expr \| let v: T => …` | `v`, which exists only in the branch, as any local first assigned in one |
 | `while v = expr`, `while x` | `while true do match expr \| let v: T => … else break end end` | `v` or `x` in the body, each turn |
 | `while x && c` | `while true do match x \| let x1: T if c1 => … else break end end` | `x` in `c` and in the body, each turn; as `if`, any `v = expr` terms first |
@@ -547,6 +547,7 @@ end
 - **When it is settled.** A call is copied as soon as a round gives its receiver's type. One whose receiver's type has no such method is left as an ordinary call only after a round that copies nothing: until then the type may still be Pony's for a call not yet replaced, as `h.keys` is an iterator before the prelude's `keys` gives an `Array`.
 - **Names.** The copy's receiver, parameters and locals get a fresh prefix (`y1_`), so they cannot clash with the caller's. Error messages print them without it.
 - **Fields.** Pony fields are private to their type, so the copy reads `@items` through a generated method `spk_yf_items`, with the yielding method's capability and the return type `this->` the field's type. It is public, so that a copy in another package can call it; the `spk_` prefix keeps it out of Sparkle code.
+- **Tuples.** Pony's tuples have no `<`. Where the yielding method declares two locals with a type variable, `later : B` and `earlier : B`, that stands for a tuple in the copy, `later < earlier` compares them item by item, asking only `<` of each.
 - **Constants.** A bare `N` in the copy that names a constant of the yielding method's type becomes `D::N`, so it keeps that type's value wherever the copy lands.
 - **Errors** inside the copy are reported at the yielding method's line, with a note giving the call.
 - **Nesting.** A yielding method may call another with a block. Each level is one more type-checking round. A yielding method that reaches itself is an error.
@@ -919,6 +920,7 @@ main.spk:12:20: wraps: .u8
 | an optional, `T?` | when it is `nil`, as a condition of its own: `x.nil?`, `x == nil`, `x` tested in an `if`, `x && …` in a clause. Two optionals are equal when both are `nil`, or neither is and they are the same |
 | a parameter, a field, or a result declared `T?` | nothing at first of whether it is `nil`; a loop that assigns it forgets it again |
 | a member of an enum | its place among the members: two members differ, and a value is one of them. `x.red?` is read where the program declares no other method of that name on `x` |
+| a tuple | each of its parts, as its type or the literal gives it: `result[0] == n`, `result == {n, true}`. An array or an object in one is unknown, and so is a tuple that a loop assigns |
 | a narrowed value, `if x = …`, or one that a check converts or adds | that it lies within the type the round gives it |
 | `s[i]?` on a parameter or field that is a `String` | present only where `i` is below 2^63 - 1; a `UInt8` |
 | any other value, such as a `String` or a float | nothing. Comparing two of them is an unknown `Bool` in code, and `not covered` in a clause. So is testing for `nil` a value whose type the prover does not know, as an alias's |

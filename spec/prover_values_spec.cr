@@ -245,4 +245,59 @@ describe "what the prover knows of values" do
       end
       SPK
   end
+
+  it "knows a tuple's parts, but not after a loop that assigns it" do
+    judged(<<-SPK).should eq ["10 proved", "10 proved", "10 proved", "11 counterexample", "21 proved", "26 proved", "27 counterexample", "32 proved", "33 counterexample", "34 proved", "37 counterexample", "42 proved", "47 not covered"]
+      enum Door
+        Open
+        Shut
+      end
+
+      class C
+        @door : Door = Door::Open
+
+        def ref swap(n : Int64) : {Int64, Bool, Door}
+          guarantees result[0] == n, result[1] == (n > 0), result[2] == old(@door)
+          guarantees result[2] == Door::Shut
+          was = @door
+          @door = Door::Shut
+          if n > 0
+            {n, true, was}
+          else
+            {n, false, was}
+          end
+        end
+        def ref user(n : Int64) : Int64
+          guarantees result == n
+          t = swap(n)
+          t[0]
+        end
+        def same(p : {Int64, Int64}) : {Int64, Int64}
+          guarantees result == p
+          guarantees result == {p[1], p[0]}
+          p
+        end
+        def sum(p : {Int64, Int64}) : Int64
+          expects p[0] < 100, p[1] < 100, p[0] > 0, p[1] > 0
+          guarantees result < 200
+          guarantees result < 150
+          p[0] + p[1]
+        end
+        def looped(n : Int64) : Bool
+          guarantees result
+          t : {Int64, Door} = {n, Door::Open}
+          i : Int64 = 0
+          while i < 3
+            t = {i, Door::Shut}
+            i += 1
+          end
+          t[1] == Door::Open
+        end
+        def list : {Array(Int64), Int64}
+          guarantees result[0].size == 0
+          {[] of Int64, 1}
+        end
+      end
+      SPK
+  end
 end
