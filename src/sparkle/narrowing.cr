@@ -627,6 +627,9 @@ module Sparkle
       return shift(e) if e.op == "<<"
       return equality(e) if {"==", "!="}.includes?(e.op)
       return children(e) unless {"&&", "||"}.includes?(e.op)
+      if held = assigned_first(e)
+        return expr(held)
+      end
       if chained = right_grouped(e) || chain_first(e)
         return logical(chained)
       end
@@ -644,6 +647,29 @@ module Sparkle
       e.left = truth(e.left)
       e.right = truth(e.right)
       e
+    end
+
+    # `a && (v = b) && c` as `a && (v = b; v && c)`, so that `c` reads `v`
+    # once it is assigned; nil when no part but the last assigns a local.
+    private def assigned_first(e : Binary) : Expr?
+      return unless e.op == "&&"
+      parts = [] of Expr
+      flatten(e, parts)
+      index = parts[...-1].index { |part| assigned_local(part) } || return
+      assign = assigned_local(parts[index]) || return
+      rest = all_of(parts[index + 1], [assign.target.clone.as(Expr)] + parts[index + 1..])
+      held = Sequence.new(e.line, e.col, [assign, rest] of Expr)
+      @decided = true
+      index == 0 ? held : Binary.new(e.line, e.col, "&&", all_of(e, parts[...index]), held)
+    end
+
+    private def assigned_local(e : Expr) : Assign?
+      e = unwrapped(e)
+      e if e.is_a?(Assign) && e.target.is_a?(Ident)
+    end
+
+    private def all_of(at : Expr, parts : Array(Expr)) : Expr
+      parts.reduce { |left, right| Binary.new(at.line, at.col, "&&", left, right).as(Expr) }
     end
 
     # `a && b && c`, with `a` or `b` an optional local, as `a && (b && c)`,
@@ -1163,6 +1189,10 @@ module Sparkle
 
     # A condition made a `Bool`: an optional becomes a test for nil.
     private def truth(cond : Expr) : Expr
+      chain = unwrapped(cond)
+      if chain.is_a?(Binary) && (held = assigned_first(chain))
+        return Paren.new(cond.line, cond.col, expr(held))
+      end
       found = terms(cond) || return pending_chain(cond)
       conjunction(cond, found)
     end
