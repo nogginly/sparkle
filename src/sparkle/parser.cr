@@ -1154,6 +1154,7 @@ module Sparkle
         until tok.op?("|")
           n = expect_kind(Kind::Ident, "a block parameter name")
           params << Param.new(n.line, n.col, n.text, nil, nil)
+          raise ParseError.new("a block's parameter takes its type from the method it is given to: write `|#{n.text}|`", tok.line, tok.col) if tok.op?(":")
           break unless accept_op(",")
         end
         note(expect_op("|"), :bar_close)
