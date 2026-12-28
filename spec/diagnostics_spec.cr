@@ -24,6 +24,12 @@ describe Diagnostics do
       text.should contain "the block names 2 parameters, which take a tuple apart, and is given an `Int32`: name one parameter, or yield a tuple"
     end
 
+    it "says that a block's parameter needs no type" do
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    [1].each { |x : Int32| env.out <~ print(\"\#{x}\") }\n  end\nend\n")
+      code.should eq 1
+      text.should contain "main.spk:3:19: a block's parameter takes its type from the method it is given to: write `|x|`"
+    end
+
     it "says how to convert a number, once, and leaves out what only follows" do
       code, text = check_source("actor Main\n  def self.new(env : Env)\n    n : USize = 8\n    range : USize = 80_u64 / n.to_u64\n    from = n.to_u64 * range\n    env.out <~ print(from.string)\n  end\nend\n")
       code.should eq 1

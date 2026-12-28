@@ -59,4 +59,4 @@ The check stays as soon as the call is handed a reference: an object, `Log.note_
 
 </details>
 
-**Read more:** [A call in the loop that never names the array](a-call-in-the-loop.md), [Contracts: what the prover may rely on](../../skills/sparkle/reference/contracts.md)
+**Read more:** [A call in the loop that never names the array](a-call-in-the-loop.md), [Contracts: what the prover may rely on](../../skills/sparkle/reference/prover.md)

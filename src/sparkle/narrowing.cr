@@ -42,6 +42,10 @@ module Sparkle
     # types it by the method's return type, though `break` can make it nil.
     property stubbed = Set(String).new
 
+    # What a round lowers in place of a call, by the position of the call's
+    # name (`Inliner#probes`): narrowed as the call is.
+    property stand_ins = {} of {String, Int32, Int32} => Expr
+
     def initialize(@files : Array(String), @programs : Array(Program))
     end
 
@@ -353,7 +357,9 @@ module Sparkle
       if e.negate
         return negated_chain(e) if conjunction?(e.cond)
         term = single_term(e.cond, true) || return pending_if(e)
-        if term.kind == :present
+        if term.local.nil?
+          return plain_if(e)
+        elsif term.kind == :present
           return branch(e, [term], e.then_, e.else_)
         elsif term.kind == :absent && (else_ = e.else_)
           return branch(e, [term.class.new(:present, term.expr, term.subject, term.local, term.type)], else_, e.then_)
@@ -627,6 +633,9 @@ module Sparkle
       return shift(e) if e.op == "<<"
       return equality(e) if {"==", "!="}.includes?(e.op)
       return children(e) unless {"&&", "||"}.includes?(e.op)
+      if held = assigned_first(e)
+        return expr(held)
+      end
       if chained = right_grouped(e) || chain_first(e)
         return logical(chained)
       end
@@ -644,6 +653,29 @@ module Sparkle
       e.left = truth(e.left)
       e.right = truth(e.right)
       e
+    end
+
+    # `a && (v = b) && c` as `a && (v = b; v && c)`, so that `c` reads `v`
+    # once it is assigned; nil when no part but the last assigns a local.
+    private def assigned_first(e : Binary) : Expr?
+      return unless e.op == "&&"
+      parts = [] of Expr
+      flatten(e, parts)
+      index = parts[...-1].index { |part| assigned_local(part) } || return
+      assign = assigned_local(parts[index]) || return
+      rest = all_of(parts[index + 1], [assign.target.clone.as(Expr)] + parts[index + 1..])
+      held = Sequence.new(e.line, e.col, [assign, rest] of Expr)
+      @decided = true
+      index == 0 ? held : Binary.new(e.line, e.col, "&&", all_of(e, parts[...index]), held)
+    end
+
+    private def assigned_local(e : Expr) : Assign?
+      e = unwrapped(e)
+      e if e.is_a?(Assign) && e.target.is_a?(Ident)
+    end
+
+    private def all_of(at : Expr, parts : Array(Expr)) : Expr
+      parts.reduce { |left, right| Binary.new(at.line, at.col, "&&", left, right).as(Expr) }
     end
 
     # `a && b && c`, with `a` or `b` an optional local, as `a && (b && c)`,
@@ -818,6 +850,8 @@ module Sparkle
     # `x.try { |v| … }` runs the block when `x` is not nil, and is nil
     # otherwise.
     private def call(e : Call) : Expr
+      key = {@file, e.name_line, e.name_col}
+      @stand_ins[key]?.try { |other| @stand_ins[key] = children(other) }
       return BoolLit.new(e.line, e.col, false) if narrowed_nil?(e)
       recv = e.recv
       return conversion(e, recv) if recv && Rules::CONVERSIONS.has_key?(e.name) && e.args.empty? && e.named.empty? && !e.block
@@ -1163,6 +1197,10 @@ module Sparkle
 
     # A condition made a `Bool`: an optional becomes a test for nil.
     private def truth(cond : Expr) : Expr
+      chain = unwrapped(cond)
+      if chain.is_a?(Binary) && (held = assigned_first(chain))
+        return Paren.new(cond.line, cond.col, expr(held))
+      end
       found = terms(cond) || return pending_chain(cond)
       conjunction(cond, found)
     end

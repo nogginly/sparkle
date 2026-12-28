@@ -337,5 +337,68 @@ describe Narrowing do
     it "narrows an optional whose type is written as an alias" do
       run_main("n : Name = \"a\"\nif n\n  env.out <~ print(n + \"b\")\nend\n", "alias Name = String?\n").should eq({0, "ab\n"})
     end
+
+    it "assigns in an && chain whose value is used, before the parts that read it" do
+      extra = <<-SPK
+        enum St
+          Ready
+          Done
+        end
+        class C
+          @h : Hash(String, St) = {"a" => St::Ready, "b" => St::Done} of String => St
+          @n : Hash(String, Int64) = {"a" => 5_i64} of String => Int64
+          def ready?(k : String) : Bool
+            (s = @h[k]?) && s == St::Ready
+          end
+          def both(k : String) : Bool
+            ok = k != "z" && (s = @h[k]?) && (n = @n[k]?) && s == St::Ready && n > 4
+            ok
+          end
+          def either(k : String) : Bool
+            if ((s = @h[k]?) && s == St::Done) || k == "q"
+              true
+            else
+              false
+            end
+          end
+          def count : USize
+            ["a", "b", "c"].count { |k| (s = @h[k]?) && s == St::Ready }
+          end
+          def value(k : String) : Int64?
+            (n = @n[k]?) && n + 1
+          end
+        end
+
+        SPK
+      body = <<-'SPK'
+        c = C.new
+        env.out <~ print("#{c.ready?("a")} #{c.ready?("b")} #{c.ready?("c")}")
+        env.out <~ print("#{c.both("a")} #{c.both("b")} #{c.both("z")}")
+        env.out <~ print("#{c.either("a")} #{c.either("b")} #{c.either("q")}")
+        env.out <~ print("#{c.count} #{c.value("a")} #{c.value("b")}")
+
+        SPK
+      run_main(body, extra).should eq({0, "true false false\ntrue false false\nfalse true true\n1 6 nil\n"})
+    end
+
+    it "tests what is not a local with unless and nil?" do
+      extra = <<-SPK
+        class C
+          @x : Int64? = nil
+          @t : {Int64?, Int64} = {4, 5}
+          def f : Int32
+            unless @x.nil?
+              return 1
+            end
+            unless @t[0].nil?
+              return 2
+            end
+            3
+          end
+        end
+
+        SPK
+      run_main("env.out <~ print(\"\#{C.new.f}\")\n", extra).should eq({0, "2\n"})
+    end
   end
 end

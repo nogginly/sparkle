@@ -212,7 +212,7 @@ Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]
 | `Message.new(payload: s)`, where some `def self.new(payload …)` in the package has its `payload` primed | `Message.create(where payload' = s)` | a named argument is primed when a Sparkle method of the same Pony name, anywhere in the package, primes that parameter *(typeless: matched by method name, not by receiver type)* |
 | `a[i]` / `a[i]!` | `a(i)` / `a(i)?` | |
 | `a[i] = v` / `a[i]! = v` | `a(i) = v` / `a(i)? = v` | `Array`'s update can fail, so it needs `a[i]! = v`; the error points at the line |
-| `a.empty?`, `a.sort`, `a.sort_by { \|x\| key }` | from the prelude: `size == 0`; the elements in order, a stable merge sort comparing with `<` |
+| `a.empty?`, `a.sort`, `a.sort_by { \|x\| key }` | from the prelude: `size == 0`; the elements in order, a stable merge sort comparing with `<`; a key that is a tuple is compared by the first item in which two differ, `{-count, word}` |
 | `Math.sqrt(x)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `cbrt`, `hypot`; `Math::PI`, `Math::E` | from the prelude, on `Float64`: Pony's methods, `x.sqrt()` and so on; the constants as above |
 | `a.shift?`, `a.pop?` | `try a.shift()? else None end` | from the prelude: the first or last element, removed, or `nil` when empty; `shift!` and `pop!` are Pony's partial `shift` and `pop` |
 | `a.last?` | the prelude's `last?` | the last element, or `nil` when empty |
@@ -234,7 +234,7 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 | `if x … else … end` | `match x \| let x1: T => … else … end` | `x` in the first branch |
 | `if a && b && a > b` | `match (a, b) \| (let a1: Ta, let b1: Tb) if a1 > b1 => …` | `a` and `b`, guard included |
 | `if x.nil? … else … end`, `unless x` with `else` | the branches swapped | `x` in the `else` branch |
-| `unless x.nil? … end` | as `if x` | `x` in the branch |
+| `unless x.nil? … end` | as `if x`; only the test when `x` is not a local, as `unless t[0].nil?` | `x` in the branch |
 | `if v = expr` | `match expr \| let v: T => …` | `v`, which exists only in the branch, as any local first assigned in one |
 | `while v = expr`, `while x` | `while true do match expr \| let v: T => … else break end end` | `v` or `x` in the body, each turn |
 | `while x && c` | `while true do match x \| let x1: T if c1 => … else break end end` | `x` in `c` and in the body, each turn; as `if`, any `v = expr` terms first |
@@ -253,6 +253,7 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 - **Order.** A `v = expr` term in an `&&` chain must come before the other terms, so that matching the subjects first keeps left-to-right order. Pony cannot read `v` in the rest of the chain, where it may not be assigned, so the leading terms of an `if` become statements before it: `if (v = a) && v > 0` is `v = a`, then `if v && v > 0`. A `while` whose chain starts with one becomes `while true` around that `if`, whose `else` is `break`; its `maintains` is checked at each test of `true`, as for a narrowed `while`. A `v = expr` term after another term, when a later term reads `v`, is an error: "to narrow `v`, put `v = …` first in the `&&` chain, or test the terms before it in an `if` around this one". One that no later term reads is tested, not narrowed.
 - **`unless` with an `&&` chain** narrows as `if` does, in its `else` branch, where the chain holds. With no `else`, the chain is tested the same way and nothing runs where it holds, so `unless x && x > 6` reads `x` narrowed in `x > 6`.
 - **`x && c` as a value** is `c`, or `nil` when `x` is `nil`, as in Crystal; but when `c` is a `Bool`, the value is a `Bool` too, `false` when `x` is `nil`. A round gives the type of `c`. A condition on a union that has `Bool` and other types besides `Nil`, as `(Bool | Int64)?`, is an error, as its `false` would read as present.
+- **`(v = b) && c` as a value** assigns `v`, then is `v && c`: `(v; …)` in parentheses, with the `match` above inside. After other parts, as in `a && (v = b) && c`, the assignment is made only when they hold, `a && (v = b; v && c)`, as in Crystal. The `v = expr` terms that lead an `if` are handled as in *Order*.
 - **Jumps as values.** `return`, `next` and `break` with no value end at a closing bracket or a comma, so `(h[k]? || return)` is a jump inside parentheses. `x.try { … } || d` narrows the `try`'s value as any optional.
 - **A default for a number.** `a[i]? || d` and `h[k]? || d`, on an `Array` or a `Hash` whose elements are numbers or tuples, are lowered as `a[i]! rescue d`, `try a(i)? else d end`: the same value, without making a `T?`, for which Pony allocates. The receiver's type comes from a round. Elements that may be `nil` themselves keep the `match`, as a stored `nil` also gives `d`.
 - **Chains.** `a[i]? || b || c` is grouped from the right, `a[i]? || (b || c)`, which is the same value.
@@ -543,8 +544,10 @@ end
 ```
 
 - **Which method.** The receiver's type decides, read from a type-checking round as for fields and methods (see *Fields and methods*). A call with no receiver inside a type is that type's. A call whose receiver's type has no yielding method of that name is lowered as before, as loop sugar or a lambda, so `xs.each do … end` on an `Array` is still a `for` loop.
+- **When it is settled.** A call is copied as soon as a round gives its receiver's type. One whose receiver's type has no such method is left as an ordinary call only after a round that copies nothing: until then the type may still be Pony's for a call not yet replaced, as `h.keys` is an iterator before the prelude's `keys` gives an `Array`.
 - **Names.** The copy's receiver, parameters and locals get a fresh prefix (`y1_`), so they cannot clash with the caller's. Error messages print them without it.
 - **Fields.** Pony fields are private to their type, so the copy reads `@items` through a generated method `spk_yf_items`, with the yielding method's capability and the return type `this->` the field's type. It is public, so that a copy in another package can call it; the `spk_` prefix keeps it out of Sparkle code.
+- **Tuples.** Pony's tuples have no `<`. Where the yielding method declares two locals with a type variable, `later : B` and `earlier : B`, that stands for a tuple in the copy, `later < earlier` compares them item by item, asking only `<` of each.
 - **Constants.** A bare `N` in the copy that names a constant of the yielding method's type becomes `D::N`, so it keeps that type's value wherever the copy lands.
 - **Errors** inside the copy are reported at the yielding method's line, with a note giving the call.
 - **Nesting.** A yielding method may call another with a block. Each level is one more type-checking round. A yielding method that reaches itself is an error.
@@ -645,6 +648,8 @@ y1_result
 - **Which types reopen.** A `class` whose name is a type of Pony's `builtin` or `collections` package, or of a Pony package the file requires, reopens that type. It may hold methods and `include`s only: a field, a constructor or a `maintains` is an error, so a reopened type gains no state and its own rules still hold. Reopening a Sparkle type is not supported.
 - **Modules.** `module Name(A)` holds inline-only methods. `include Name(T)` in a reopening gives the type those methods, with the module's `A` read as `T`.
 - **Calls.** A call to the name of an inline-only method is a site, with or without a block. As for yielding methods, the receiver's type decides: `Array[U32 val] ref` names `Array`. A receiver whose type has no such method is lowered as before, so a Sparkle class's own `count` is unaffected. A site whose receiver's type is not known yet waits for a later round.
+- **On another call's value**, as in `h.keys.sort`, the outer call waits until the inner one is copied: Pony's own `keys` gives an iterator.
+- **On a field**, the receiver is seen through `self`: `this->Array[Dog ref] ref`. `A` is then `this->Dog ref`, as Pony reads an element of it; an element that is `val` or `tag` is the same through any view.
 - **Clashing names.** The reopening's method wins over Pony's method of the same name: `xs.find { … }` is Crystal's `find`.
 - **Type parameters.** In the copy, the type's parameters are the receiver's type arguments: `A` is `U32` above, so `[] of A` is `Array[U32]` and `total : A = 0` is `var total: U32 = 0`.
 - **The block's type.** `&block : A -> B` declares the block's parameter types and its value's type; `&block : A, USize -> B` takes two. `forall B` after the return type names a type that each call fixes. For a site whose method has `forall` names, one more type-check round lowers the site as a loop over an empty array of the block's parameter types, binding the block's value to a local `spk_probe_<n>`; the local's type, read after ponyc's expression pass, is `B`. The loop is only type-checked, never run. A fresh `iso` or `trn` value, such as an interpolated string, gives the type with its own capability, `String` rather than `iso String`, as a local takes it, unless the block ends with a `recover` or `consume`.
@@ -695,7 +700,7 @@ fun box _spk_maintains(spk_after: String) =>
 
 - **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods, or a loop's or block's body ([loop](#maintains-on-a-loop), [block](#maintains-in-a-block)), or follow statements in that body ([checkpoint](#maintains-after-statements)). A clause anywhere else is an error. The three words are reserved.
 - **Conditions.** A clause holds one or more conditions, separated by commas; each is checked, and reported, on its own. Each is a `Bool` expression. A clause is not a call: a parenthesis right after the word, as in `expects(x > 0, "message")`, is an error that says so; `expects (x > 0)`, with a space, is a condition in parentheses.
-- **Read-only.** Conditions in the wrapper see `self` through `spk_view`, a `box` alias, and each argument through a `box->` alias, so calling a `ref` method in a condition is a type error. `maintains` is checked in a `box` method. An `iso` argument or result seen through `box->` is a `tag`, which a condition cannot read, but for one thing: an `expects` may ask an `iso` argument's `size` and `empty?`, which it asks the argument itself, `d.size()`.
+- **Read-only.** Conditions in the wrapper see `self` through `spk_view`, a `box` alias (a call without a receiver included: `ok(n)` is `self.ok(n)`), and each argument through a `box->` alias, so calling a `ref` method in a condition is a type error. `maintains` is checked in a `box` method. An `iso` argument or result seen through `box->` is a `tag`, which a condition cannot read, but for one thing: an `expects` may ask an `iso` argument's `size` and `empty?`, which it asks the argument itself, `d.size()`.
 - **Blocks.** A condition may call a method with a block, as code may. Its parameters are the block's own, and the rest of its body reads `self` and the arguments read-only, as the condition does: `expects cells.all? { |c| c < @limit }` checks each element against the field. `all?`, `any?` and the other inline-only methods are inlined into the check (step 4).
 - **`result`** is the return value, and **`old(expr)`** is `expr` evaluated before the body runs; both only in `guarantees`. `old`'s value must be `val`, which numbers, `Bool` and `String` literals are: `_SpkContract.keep` takes `Any val`, so `old(@items)` of a `ref` array is a type error. Write `old(@items.size)`.
 - **When.** `expects` is checked on entry, `guarantees` on each normal return; a partial method that fails promises nothing. Every call, recursive ones included, goes through the wrapper.
@@ -907,6 +912,20 @@ main.spk:12:20: wraps: .u8
 - **A float's conversion** is an unknown value in code, and `not covered` in a clause.
 
 **A clause's own arithmetic.** The program computes a clause with the same checks as any code, so a clause is `proved` only when computing it cannot stop the program either: its sums and checked conversions fit, and it divides by nothing that may be zero. `guarantees result + 1 > 0` is a counterexample when `result` may be the largest value. What stands to the right of `&&` and `||` is computed only when the left side leaves it open, so `b == 0 || a / b <= a` divides safely. A clause taken as given, as an `expects` is in its own method, gives the same assurance: its sums fitted.
+
+**What is known of a value.**
+
+| Value | The prover knows |
+|---|---|
+| an optional, `T?` | when it is `nil`, as a condition of its own: `x.nil?`, `x == nil`, `x` tested in an `if`, `x && …` in a clause. Two optionals are equal when both are `nil`, or neither is and they are the same |
+| a parameter, a field, or a result declared `T?` | nothing at first of whether it is `nil`; a loop that assigns it forgets it again |
+| a member of an enum | its place among the members: two members differ, and a value is one of them. `x.red?` is read where the program declares no other method of that name on `x` |
+| a tuple | each of its parts, as its type or the literal gives it: `result[0] == n`, `result == {n, true}`. An array or an object in one is unknown, and so is a tuple that a loop assigns |
+| a narrowed value, `if x = …`, or one that a check converts or adds | that it lies within the type the round gives it |
+| `s[i]?` on a parameter or field that is a `String` | present only where `i` is below 2^63 - 1; a `UInt8` |
+| any other value, such as a `String` or a float | nothing. Comparing two of them is an unknown `Bool` in code, and `not covered` in a clause. So is testing for `nil` a value whose type the prover does not know, as an alias's |
+
+A clause that uses what the prover cannot model is `not covered`. One about a value it can model but does not know, such as the result of a method with no `guarantees`, has a counterexample.
 
 **An array's size** is taken to be at most 2^63 - 1, as no machine's memory holds more elements. So `old(@items.size) + 1` cannot overflow. This is an assumption about machines, not a check.
 

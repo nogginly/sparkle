@@ -55,4 +55,4 @@ The general lesson: a precondition must bound the values the operation actually 
 
 </details>
 
-**Read more:** [Contracts: `all?`](../../skills/sparkle/reference/contracts.md), `bench/savina/nqueens/main.spk`
+**Read more:** [The prover: `all?`](../../skills/sparkle/reference/prover.md#elements-of-arrays), `bench/savina/nqueens/main.spk`

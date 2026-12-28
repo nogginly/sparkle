@@ -102,8 +102,16 @@ module Sparkle
       when Unary      then keep(e, walk(e.operand))
       when Binary     then binary(e)
       when Call       then call(e)
-      else                 Smt.integer(declared(e))
+      else                 integer(declared(e))
       end
+    end
+
+    # The integer type that `type` is, or holds besides nil: a clause does
+    # arithmetic on an optional only where it is narrowed.
+    private def integer(type : TypeNode?) : String?
+      return Smt.integer(type) unless type.is_a?(UnionType)
+      rest = type.types.reject { |each| each.is_a?(NamedType) && each.name.in?("Nil", "None") }
+      Smt.integer(rest[0]) if rest.size == 1
     end
 
     private def keep(e : Expr, type : String?) : String?
@@ -148,7 +156,7 @@ module Sparkle
         keep(e, from)
         return target
       end
-      Smt.integer(declared(e))
+      integer(declared(e))
     end
 
     private def run(block : Lambda, element : TypeNode?) : Nil
@@ -160,13 +168,21 @@ module Sparkle
       @blocks = saved if saved
     end
 
+    # The place that `t[1]` reads in the tuple `t`.
+    def self.part(e : Index) : Int32?
+      place = e.args[0]?
+      place.text.to_i? if place.is_a?(IntLit) && e.args.size == 1 && !e.bang && !e.nilable
+    end
+
     # The type that the declarations give `e`, if any.
     private def declared(e : Expr) : TypeNode?
       case e
       when Paren, Old then declared(e.expr)
       when ResultRef  then @method.try(&.ret)
       when IVarRef    then @decl.fields.find { |field| field.name == e.name }.try(&.type)
-      when Index      then element(declared(e.recv))
+      when Index
+        type = declared(e.recv)
+        type.is_a?(TupleType) ? ClauseTypes.part(e).try { |i| type.types[i]? } : element(type)
       when Ident
         return @blocks[e.name] if @blocks.has_key?(e.name)
         param = @method.try(&.params.find { |found| found.name == e.name })

@@ -479,11 +479,10 @@ module Sparkle
       else
         return e if e.is_a?(Call) && sizes?(e, locals)
         block = e.is_a?(Call) ? e.block : nil
-        if e.is_a?(Call)
-          e.recv = viewed(e) if e.recv.nil? && !locals.includes?(e.name) && !params.includes?(e.name)
-          e.block = nil
-        end
+        own = e.is_a?(Call) && e.recv.nil? && !locals.includes?(e.name) && !params.includes?(e.name)
+        e.block = nil if e.is_a?(Call)
         Walk.map_children(e) { |child| view(child, params, locals) }
+        e.recv = viewed(e) if own && e.is_a?(Call)
         e.block = view(block, params, locals).as(Lambda) if block && e.is_a?(Call)
         e
       end

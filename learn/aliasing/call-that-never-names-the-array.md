@@ -45,4 +45,4 @@ Declare `xs : val Array(USize)` and the check is dropped: a `val` array can't ch
 
 </details>
 
-**Read more:** [Contracts](../../skills/sparkle/reference/contracts.md), [Capabilities](../../skills/sparkle/reference/capabilities.md)
+**Read more:** [The prover](../../skills/sparkle/reference/prover.md), [Capabilities](../../skills/sparkle/reference/capabilities.md)

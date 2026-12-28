@@ -98,7 +98,8 @@ Beyond the methods on [collections](collections.md):
 |---|---|
 | `slice(from, to)` | a new array of the elements from `from` up to `to` |
 | `reverse` | a new array, reversed |
-| `contains(x)` | whether an element `==` `x` |
+| `includes?(x)` | whether an element `==` `x` |
+| `contains(x)` | whether `x` itself is in it: the same object, not one equal to it. On numbers it agrees with `includes?`. Use `includes?(x)` |
 | `clone` | a copy; `copy = xs.clone` can be changed without changing `xs` |
 | `insert!(i, x)` | puts `x` at `i`; fails past the end |
 | `delete!(i)` | removes and returns the element at `i`; fails past the end |
@@ -109,7 +110,7 @@ Indexes are `USize`.
 xs = [10, 20, 30, 40]
 copy = xs.clone
 copy << 50
-env.out <~ print("#{xs.slice(1, 3)} #{xs.reverse} #{xs.contains(20)} #{copy.size}")
+env.out <~ print("#{xs.slice(1, 3)} #{xs.reverse} #{xs.includes?(20)} #{copy.size}")
 begin
   xs.insert!(0, 5)
   gone = xs.delete!(1)

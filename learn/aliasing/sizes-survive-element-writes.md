@@ -40,4 +40,4 @@ A `push` on `ys` is different: it changes a size, which may be `xs`'s, so neithe
 
 </details>
 
-**Read more:** [Contracts: `all?`](../../skills/sparkle/reference/contracts.md), [Collections](../../skills/sparkle/reference/collections.md)
+**Read more:** [The prover: `all?`](../../skills/sparkle/reference/prover.md#elements-of-arrays), [Collections](../../skills/sparkle/reference/collections.md)

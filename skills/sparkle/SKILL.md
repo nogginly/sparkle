@@ -35,7 +35,7 @@ Hello, world!
 | `sparkle build PATH [-o DIR]` | Build into `.sparkle/bin/` (or `DIR`) |
 | `-D NAME` | A build flag for ponyc. Overrides the OpenSSL flag Sparkle detects for `net`, as `-D openssl_3.0.x` or `-D libressl` |
 | `--release` (with `build` or `run`) | Optimise the code, and check only `expects` contracts; builds take about twice as long |
-| `sparkle prove PATH [--strict]` | Prove that overflows and contract clauses cannot fail; needs `z3`. `--strict` also fails, and names each one, when a method, private or not, states no contract; see [contracts](reference/contracts.md) |
+| `sparkle prove PATH [--strict]` | Prove that overflows and contract clauses cannot fail; needs `z3`. `--strict` also fails, and names each one, when a method, private or not, states no contract; see [the prover](reference/prover.md) |
 | `--prove` (with `build` or `run`) | Leave out the overflow, conversion and contract checks `sparkle prove` shows cannot fail; needs `z3`. Prints `dropped A of B arithmetic checks and C of D contract checks` |
 | `sparkle build PATH --certificate FILE` | As `--prove`, and write what it relied on to one file, `NAME.cert.json`: an in-toto statement in a DSSE envelope, with hashes and a query per dropped check; `--sign KEY` signs it with an SSH key |
 | `sparkle verify-cert FILE [PATH]` | Re-check a certificate, or a GitHub attestation of one (`gh attestation download`), against the sources at `PATH`, deriving the proof again; `--binary FILE` checks the binary, `--signers FILE` the signature, `--solver CMD` uses another solver |
@@ -64,7 +64,7 @@ Coming from Crystal or Ruby, read [from-crystal](reference/from-crystal.md) befo
 3. **Fields** are `@name : Type`, private, and need a type.
 4. **`x.name`** is a field read or a method call, whichever `x`'s type has. `x.@name` always reads a field.
 5. **`!` and `?`.** `def first!` can fail and must be called as `first!`. `def empty?` is a predicate.
-6. **Numbers.** `x = 0` is an `Int32` and `x = 1.5` a `Float64`. Types never mix silently: convert with `n.to_usize`, or declare `i : USize = 0`. Integer `+ - * / %`, unary `-` and conversions such as `n.to_u8` stop the program on overflow or division by zero; `&+ &- &*` and Pony's `n.u8` wrap, giving a wrong number in silence. Use them only where wrapping is the point, such as a hash, and never to be rid of an unproved check: read [contracts](reference/contracts.md) before you act on what `sparkle prove` says.
+6. **Numbers.** `x = 0` is an `Int32` and `x = 1.5` a `Float64`. Types never mix silently: convert with `n.to_usize`, or declare `i : USize = 0`. Integer `+ - * / %`, unary `-` and conversions such as `n.to_u8` stop the program on overflow or division by zero; `&+ &- &*` and Pony's `n.u8` wrap, giving a wrong number in silence. Use them only where wrapping is the point, such as a hash, and never to be rid of an unproved check: read [the prover](reference/prover.md) before you act on what `sparkle prove` says.
 7. **Blocks.** A method of yours that `yield`s is inlined at each call, as in Crystal. On Pony's types, `each`, `each_with_index` and `times` are loops, the prelude's methods (`map`, `select`, …) are inlined too, and any other block is a lambda. See [blocks](reference/blocks.md) and [collections](reference/collections.md).
 8. **Contracts.** `expects`, `guarantees` and `maintains` lines open a method, type, loop or block body, and a `maintains` may also follow a loop's or block's statements as a checkpoint; each is checked at run time; a failure exits the program. See [contracts](reference/contracts.md).
 9. **Actors.** Call a method and wait for its reply; post a message and go on. `on name(args)` declares a message handler, and `actor <~ name(args)` posts the message. Output order between actors is not fixed. See [actors](reference/actors.md).
@@ -92,6 +92,7 @@ Read the page for the feature at hand.
 | [library](reference/library.md) | Pony's `String`, parsing numbers, more `Array` methods, `env.args` and exit codes, in Sparkle's spelling |
 | [enums](reference/enums.md) | `enum`, members, predicates, exhaustive `case` with `in` |
 | [contracts](reference/contracts.md) | `expects`, `guarantees`, `maintains` on a type, loop or block, checkpoints, `old`, `result`, release builds, `trusted` wrappers around a library |
+| [prover](reference/prover.md) | `sparkle prove`: its verdicts, what it relies on, what it cannot model, `--strict` and methods without a contract |
 | [errors](reference/errors.md) | Partial methods (`!`), `raise`, `begin … rescue … ensure`, `unreachable` |
 | [packages](reference/packages.md) | `require` of files, wildcards and libraries; laying out a project |
 | [specs](reference/specs.md) | Tests: `describe`, `it`, `should`, `expect_stop`, testing actors |

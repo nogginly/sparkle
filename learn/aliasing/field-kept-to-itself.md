@@ -56,4 +56,4 @@ The prover checks every use of the field in the type: a receiver, an index, `<<`
 
 </details>
 
-**Read more:** [Contracts: what the prover may rely on](../../skills/sparkle/reference/contracts.md), [A returned array the callee also keeps](returned-and-kept.md)
+**Read more:** [Contracts: what the prover may rely on](../../skills/sparkle/reference/prover.md), [A returned array the callee also keeps](returned-and-kept.md)

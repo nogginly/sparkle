@@ -470,6 +470,18 @@ describe Contracts do
             if not (_n < 9) then _SpkContract.fail("main.spk:2:13: contract failed after " + spk_after.string() + ": maintains @n < 9") end
         PONY
     end
+
+    it "calls the type's own methods on the read-only view" do
+      source = "class C\n  @n : I32 = 0\n\n  def ok(n : I32) : Bool\n    n > 0\n  end\n\n  def ref f(n : I32) : I32\n    expects ok(n)\n    guarantees ok(@n), self.ok(result)\n    @n = n\n  end\nend\n"
+      calls = [] of String
+      contracted(source).items.select(TypeDecl).flat_map(&.methods).flat_map { |method| method.body || [] of Expr }.each do |stmt|
+        Walk.find(stmt) do |e|
+          calls << "#{e.recv.as?(Ident).try(&.name)}.#{e.name}" if e.is_a?(Call) && e.name == "ok"
+          false
+        end
+      end
+      calls.should eq ["spk_view.ok", "spk_view.ok", "spk_view.ok"]
+    end
   end
 
   describe "errors" do

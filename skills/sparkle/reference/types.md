@@ -24,6 +24,16 @@ env.out <~ print("#{wide} #{small.f64}")
 
 `ILong`, `ULong`, `ISize` and `USize` also exist. `USize` is what `size` returns and what an index is.
 
+Every integer type has its bounds, as `Int32.max_value` and `Int32.min_value`:
+
+```crystal
+env.out <~ print("#{Int32.max_value} #{Int32.min_value} #{UInt8.min_value}")
+```
+
+```text
+2147483647 -2147483648 0
+```
+
 Pony's short names (`U8`, `I32`, `F64`) are accepted too. Every other Pony standard library type is usable by its own name, with Crystal's `(…)` for type arguments.
 
 ## Converting numbers

@@ -348,7 +348,10 @@ module Sparkle
     # each round lowers the program stubbed, reads those calls' receiver
     # types, and inlines the ones that reach a yielding method. Then the
     # yielding methods are dropped and the rounds go on, unstubbed, until no
-    # new call is found. Programs are changed in place.
+    # new call is found. A call on another undecided call's value waits for
+    # it, and one that reaches no yielding method is settled only in a round
+    # that copies nothing, as a copy may change its receiver's type. Programs
+    # are changed in place.
     private def self.tree_calls(session : Ponyc::Session, units : Array(PackageSet::Unit), files : Array(String), sources : Array(String), programs : Array(Program), primed : Hash(String, Set(String)), predicates : Rules::Predicates, origins = {} of {String, Int32, Int32} => Inliner::Origin, & : Int32 -> Nil) : Rounds
       calls = Hash(String, Set({Int32, Int32})).new
       handled = Set({String, Int32, Int32}).new
@@ -358,6 +361,7 @@ module Sparkle
       narrowing = Narrowing.new(files, programs)
       finished = !inliner.yielding?
       narrowing.stubbed = inliner.names unless finished
+      narrowing.stand_ins = inliner.probes
       narrowing.apply({} of {String, Int32, Int32} => String) { |i| yield i }
       MAX_ROUNDS.times do
         sites = finished ? [] of Inliner::Site : inliner.sites
@@ -374,10 +378,12 @@ module Sparkle
           grown = true if (calls[file] ||= Set({Int32, Int32}).new).add?({line, column})
         end
         decided = false
-        sites.reverse_each do |site|
-          yield files.index(site.file) || 0
-          type = site.call.recv ? types[{site.file, site.call.name_line, site.call.name_col}]? : nil
-          decided = true if inliner.decide(site, type)
+        ready_sites(inliner, sites, types).each do |group|
+          next if decided
+          group.each do |site, type|
+            yield files.index(site.file) || 0
+            decided = true if inliner.decide(site, type)
+          end
         end
         narrowing.stubbed = finished ? Set(String).new : inliner.names
         narrowed = narrowing.apply(report.expressions) { |i| yield i }
@@ -395,6 +401,17 @@ module Sparkle
         break unless grown
       end
       Rounds.new(calls, inliner, handled, negated, clean)
+    end
+
+    # The calls a round can decide, each with its receiver's type, last
+    # first: those that may reach a yielding method, then the others. A call
+    # on another undecided call's value is left out.
+    private def self.ready_sites(inliner : Inliner, sites : Array(Inliner::Site), types : Hash({String, Int32, Int32}, String)) : Tuple(Array({Inliner::Site, String?}), Array({Inliner::Site, String?}))
+      undecided = sites.map(&.call.as(Expr)).to_set
+      ready = sites.reject { |site| site.call.recv.try(&.in?(undecided)) }.reverse!.map do |site|
+        {site, site.call.recv ? types[{site.file, site.call.name_line, site.call.name_col}]? : nil}
+      end
+      ready.partition { |site, type| site.call.recv.nil? || inliner.reaches?(site, type) }
     end
 
     # What the field-or-method loop found: the method calls among bare

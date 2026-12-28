@@ -69,4 +69,4 @@ The same holds for any `ref` or `box` parameter: the method can't see who else h
 
 </details>
 
-**Read more:** [A call that never names the array](call-that-never-names-the-array.md), [Contracts: what the prover may rely on](../../skills/sparkle/reference/contracts.md)
+**Read more:** [A call that never names the array](call-that-never-names-the-array.md), [Contracts: what the prover may rely on](../../skills/sparkle/reference/prover.md)

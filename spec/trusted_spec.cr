@@ -60,13 +60,13 @@ describe "a trusted method" do
   it "is taken at its word by its callers, and says so" do
     code, lines = prove(CUP, strict: true)
     lines.should eq [
-      "7:16: guarantees result >= 1: trusted, checked when it runs",
+      "7:16: guarantees result >= 1: proved",
       "7:29: guarantees result <= 6: trusted, checked when it runs",
       "8:5: overflow: trusted, checked when it runs",
       "8:5: wraps: .usize",
       "14:16: guarantees result <= 5: proved, trusting Cup.roll",
       "15:5: overflow: proved, trusting Cup.roll",
-      "2 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 3 trusted, 1 wrapping",
+      "3 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 2 trusted, 1 wrapping",
       "trusted: 1 method, Cup.roll",
       "contracts: 2 of 2 methods state one",
     ]

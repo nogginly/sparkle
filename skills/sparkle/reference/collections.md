@@ -59,7 +59,7 @@ env.out <~ print("#{xs.sum} #{xs.count { |x| x == 1 }} #{xs.any? { |x| x > 4 }}"
 14 2 true
 ```
 
-`sort` and `sort_by` leave the array as it was and give a new one. The keys are compared with `<`. A stable sort lets one `sort_by` follow another:
+`sort` and `sort_by` leave the array as it was and give a new one. The keys are compared with `<`. For ties, give a tuple as the key, which compares its first items, then the next: `words.sort_by { |w| {-(counts[w]? || 0), w} }` puts the most frequent first and equal counts in alphabetical order. A stable sort lets one `sort_by` follow another:
 
 ```crystal
 xs = [5, 1, 4, 2, 3, 6] of Int64

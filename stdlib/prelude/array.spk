@@ -52,7 +52,13 @@ class Array(A)
         at = low
         while at < high
           begin
-            if left < middle && (right >= high || !(keys[from[right]!]! < keys[from[left]!]!))
+            first = left < middle
+            if first && right < high
+              later : B = keys[from[right]!]!
+              earlier : B = keys[from[left]!]!
+              first = !(later < earlier)
+            end
+            if first
               into[at]! = from[left]!
               left += 1
             elsif right < high

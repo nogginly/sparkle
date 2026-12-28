@@ -75,4 +75,4 @@ Savina's apsp benchmark has this shape: `@per_side` is set in the `start` messag
 
 </details>
 
-**Read more:** [Contracts: what the prover may rely on](../../skills/sparkle/reference/contracts.md)
+**Read more:** [Contracts: what the prover may rely on](../../skills/sparkle/reference/prover.md)
