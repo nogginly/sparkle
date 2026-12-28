@@ -18,7 +18,6 @@ module Sparkle
     private record Question, group : Int32, kind : Symbol, empty : Empty?, query : Smt::Query
 
     @questions = [] of Question
-    @sides : Array(String)? = nil
 
     # The empty clauses of the root package, in order. To be called after
     # `results`, which finds the helpers that cannot rely on `maintains`. A
@@ -133,41 +132,6 @@ module Sparkle
     ensure
       @sides = nil
       @facts = before if before
-    end
-
-    # Adds what the sum `e` in a clause checks when it runs to what `ask`
-    # asks: that `result` fits its type, and that `divisor` is not zero.
-    private def fits(e : Node, result : String, divisor : String? = nil) : Nil
-      sides = @sides || return
-      type = sum_type(e)
-      raise Untranslatable.new if type.nil? || result.includes?(ELEMENT)
-      sides << Smt.in_range(result, type)
-      sides << "(not (= #{divisor} 0))" if divisor
-    end
-
-    # The integer type of a sum in a clause, which is that of any variable
-    # or array size in it; nil when it has neither.
-    private def sum_type(e : Node) : String?
-      case e
-      when Binary     then sum_type(e.left) || sum_type(e.right)
-      when Unary      then sum_type(e.operand)
-      when Paren, Old then sum_type(e.expr)
-      when IVarRef    then @types["@#{e.name}"]?
-      when Ident      then @types[e.name]? || getter_type(e.name)
-      when Call
-        return "USize" if e.name == "size" && e.recv
-        getter_type(e.name) if e.recv.nil? || e.recv.is_a?(SelfRef)
-      end
-    end
-
-    private def getter_type(name : String) : String?
-      body = getter(name) || return
-      @depth += 1
-      begin
-        sum_type(body)
-      ensure
-        @depth -= 1
-      end
     end
 
     # Asks whether the facts so far contradict each other.

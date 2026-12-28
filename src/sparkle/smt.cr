@@ -36,6 +36,12 @@ module Sparkle
       "(and (<= #{number(low)} #{term}) (<= #{term} #{number(high)}))"
     end
 
+    # `term` can be an array's size. No machine's memory holds an array of
+    # 2^63 elements, so one more than a size fits in a `USize`.
+    def self.size(term : String) : String
+      "(and (<= 0 #{term}) (<= #{term} #{RANGES["ISize"][1]}))"
+    end
+
     # `term` wrapped into `type`, as Pony's `+ - *` and `&+ &- &*` wrap.
     def self.wrap(term : String, type : String) : String
       low, high = RANGES[type]

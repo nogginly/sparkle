@@ -192,6 +192,15 @@ module Sparkle
     @lost = {} of String => {String, Int32}
     @leaky = {} of String => Bool
     @clause_types = {} of UInt64 => String
+
+    # What the clause being read checks when it runs, such as that a sum
+    # fits, once per check; and whether one of unknown type is passed over.
+    @sides : Array(String)? = nil
+    @lenient = false
+
+    # Whether the clause being read may be another type's or method's, so
+    # that `@types` does not speak for its names.
+    @apart = false
     @self_object : String? = nil
     @returns : Array(Arm)? = nil
     @silent = false
@@ -210,7 +219,7 @@ module Sparkle
       end
       @reach = Reach.new(@programs, @named)
       @dispatch = Dispatch.new(@named)
-      @programs.each { |program| program.items.each { |item| @clause_types.merge!(ClauseTypes.of(item)) if item.is_a?(TypeDecl) } }
+      @programs.each { |program| program.items.each { |item| @clause_types.merge!(ClauseTypes.of(item, @named)) if item.is_a?(TypeDecl) } }
       @programs.each_with_index { |program, i| program.items.each { |item| @homes[item.object_id] = @files[i] } }
     end
 
@@ -413,7 +422,7 @@ module Sparkle
     private def accept(clause : Clause, m : Method, open : String, through : String?) : Nil
       what = "expects #{clause.text}#{" of #{@label}" if clause.source} allows all that #{open} does"
       through = "it reads the object's state, which `#{open}` says nothing of" if reads_state?(clause, m)
-      claim = bool(clause_term(clause.cond))
+      claim = claimed(clause)
       obligation(clause, what, claim)
       @facts.pop
       @obligations[-1] = @obligations[-1].copy_with(through: through, checked: false)
@@ -531,7 +540,7 @@ module Sparkle
       if array?(type)
         sym = symbol("#{symbol}_size")
         @decls << "(declare-const #{sym} Int)"
-        @facts << Smt.in_range(sym, "USize")
+        @facts << Smt.size(sym)
         @inputs[sym] = "#{name}.size"
         term = new_array(element_type(type), sym)
         id = term.array.as(String)
@@ -555,6 +564,13 @@ module Sparkle
       "#{base.gsub(/[^A-Za-z0-9_]/, "_")}_#{@counter}"
     end
 
+    # The unknown size of an array.
+    private def fresh_size : Term
+      term = fresh("size", "USize")
+      @facts << Smt.size(term.text)
+      term
+    end
+
     # A new unknown value, within `int`'s bounds when given.
     private def fresh(base : String, int : String? = nil, type : TypeNode? = nil) : Term
       bool = type.is_a?(NamedType) && type.name == "Bool"
@@ -566,7 +582,7 @@ module Sparkle
     end
 
     private def assume(clause : Clause) : Nil
-      @facts << bool(clause_term(clause.cond))
+      @facts << claimed(clause, lenient: true)
     rescue Untranslatable
     end
 
@@ -575,12 +591,65 @@ module Sparkle
     private def prove_clause(clause : Clause, what : String, op : String = Drops::MAINTAINS, at : Node = clause, checked : Bool = true) : Nil
       saved = @vars
       @vars = @vars.merge({"result" => @result}.compact)
-      term = bool(clause_term(clause.cond))
+      term = claimed(clause)
       obligation(at, what, term, op, checked)
     rescue Untranslatable
       uncovered(at, "#{what}: it uses something the prover cannot model", op, checked: checked)
     ensure
       @vars = saved if saved
+    end
+
+    # That `clause` holds, and that computing it stops nowhere: its sums and
+    # conversions fit, and it divides by nothing that is zero. With
+    # `lenient`, for a clause taken as given, what cannot be said is left out.
+    private def claimed(clause : Clause, lenient = false) : String
+      outer, was = @sides, @lenient
+      sides = @sides = [] of String
+      @lenient = lenient
+      claim = bool(clause_term(clause.cond))
+      sides.empty? ? claim : conjunction(sides + [claim])
+    ensure
+      @sides, @lenient = outer, was || false
+    end
+
+    # Adds what the operation `e` in a clause checks when it runs: that
+    # `result` fits its type, and that `divisor` is not zero.
+    private def fits(e : Node, result : String, divisor : String? = nil) : Nil
+      sides = @sides || return
+      type = (Smt.integer(e.checked) if e.is_a?(Binary | Unary)) || @clause_types[e.object_id]? || (sum_type(e) unless @apart)
+      unless type
+        raise Untranslatable.new unless @lenient
+        return
+      end
+      sides << "(not (= #{divisor} 0))" if divisor
+      sides << Smt.in_range(result, type)
+    end
+
+    # The integer type of a sum in a clause of the method being walked,
+    # which is that of any local, field or array size in it; nil when it
+    # has none.
+    private def sum_type(e : Node) : String?
+      case e
+      when Binary     then sum_type(e.left) || sum_type(e.right)
+      when Unary      then sum_type(e.operand)
+      when Paren, Old then sum_type(e.expr)
+      when IVarRef    then @types["@#{e.name}"]?
+      when Ident      then @types[e.name]? || getter_type(e.name)
+      when Call
+        recv = e.recv
+        return getter_type(e.name) if recv.nil? || recv.is_a?(SelfRef)
+        "USize" if e.name == "size" && array_value(recv)
+      end
+    end
+
+    private def getter_type(name : String) : String?
+      body = getter(name) || return
+      @depth += 1
+      begin
+        sum_type(body)
+      ensure
+        @depth -= 1
+      end
     end
 
     private def clause_term(e : Expr) : Term
@@ -990,7 +1059,9 @@ module Sparkle
       guard = e.op == "&&" ? l : "(not #{l})"
       before = @facts.size
       @facts << guard
+      had = @sides.try(&.size) || 0
       r = bool(value(e.right))
+      @sides.try { |sides| (had...sides.size).each { |i| sides[i] = "(=> #{guard} #{sides[i]})" } }
       added = @facts.pop(@facts.size - before - 1)
       @facts.pop
       @facts.concat(added.map { |fact| "(=> #{guard} #{fact})" })
@@ -1259,7 +1330,7 @@ module Sparkle
     # that array.
     private def resize(id : String) : Nil
       @stirred = true
-      term = fresh("size", "USize")
+      term = fresh_size
       share(id, term.text) unless @trusted.includes?(id)
       @vars[id] = term
       renew(id)
@@ -1389,9 +1460,13 @@ module Sparkle
       saved, typed = @vars[name]?, @types[name]?
       @vars[name] = Term.new(ELEMENT, int)
       Smt.integer(type).try { |range| @types[name] = range }
+      outer = @sides
+      sides = @sides = [] of String
       begin
         text = bool(block(block.body, true) || raise Untranslatable.new)
+        text = conjunction(sides + [text]) unless sides.empty?
       ensure
+        @sides = outer
         if saved
           @vars[name] = saved
         else
@@ -1731,7 +1806,7 @@ module Sparkle
     # else a value within the return type.
     private def returned(e : Call, decl : TypeDecl, m : Method) : Term
       return fresh("value", Smt.integer(m.ret), m.ret) unless array?(m.ret)
-      size = fresh("size", "USize").text
+      size = fresh_size.text
       term = new_array(element_type(m.ret), size)
       id = term.array.as(String)
       if unshared_cap?(m.ret)
@@ -1839,7 +1914,7 @@ module Sparkle
       clauses = m.expects.map { |clause| {clause, "expects #{clause.text} of #{label}"} }
       established(e, decl, m, label, scope) if own && !e.post && !@silent && !m.self_recv
       clauses.each do |clause, what|
-        in_scope(scope, scope, decl) { obligation(e, what, bool(clause_term(clause.cond))) }
+        in_scope(scope, scope, decl) { obligation(e, what, claimed(clause)) }
         @facts.pop if @dispatch.open?(decl)
       rescue Untranslatable
         why = !own && reads_state?(clause, m) ? "it reads the object's state, which the prover does not know here#{lost_at(e)}" : "it uses something the prover cannot model"
@@ -1857,7 +1932,7 @@ module Sparkle
       decl.maintains.each do |clause|
         what = "maintains #{clause.text} before #{label}"
         begin
-          in_scope(scope, scope, decl) { obligation(e, what, bool(clause_term(clause.cond))) }
+          in_scope(scope, scope, decl) { obligation(e, what, claimed(clause)) }
         rescue Untranslatable
           uncovered(e, "#{what}: it uses something the prover cannot model")
         end
@@ -1909,7 +1984,7 @@ module Sparkle
     private def other_expects(e : Call, target : Dispatch::Target, clause : Clause, scope : Hash(String, Term), hidden : String?) : Nil
       what = "expects #{clause.text} of #{target.decl.name}.#{target.method.name}"
       claim = nil
-      in_scope(scope, scope, target.decl) { claim = bool(clause_term(clause.cond)) }
+      in_scope(scope, scope, target.decl) { claim = claimed(clause) }
       return unless claim
       obligation(e, what, claim)
       @facts.pop
@@ -1938,12 +2013,12 @@ module Sparkle
     # `old` reads, and `decl` as the type whose methods are read. The
     # sizes and contents of arrays stay known.
     private def in_scope(vars : Hash(String, Term), entry : Hash(String, Term), decl : TypeDecl, &) : Nil
-      saved = {@vars, @entry, @decl}
-      @vars, @entry, @decl = shared_vars(@vars).merge(vars), entry, decl
+      saved = {@vars, @entry, @decl, @apart}
+      @vars, @entry, @decl, @apart = shared_vars(@vars).merge(vars), entry, decl, true
       begin
         yield
       ensure
-        @vars, @entry, @decl = saved
+        @vars, @entry, @decl, @apart = saved
       end
     end
 
@@ -2157,7 +2232,7 @@ module Sparkle
     end
 
     private def unknown_array(type : TypeNode?) : Term
-      term = new_array(element_type(type), fresh("size", "USize").text)
+      term = new_array(element_type(type), fresh_size.text)
       term.array.try { |id| @trusted << id }
       term
     end
@@ -2207,7 +2282,7 @@ module Sparkle
       return if decl.maintains.empty?
       scope = state(id)
       terms = [] of String
-      in_scope(scope, scope, decl) { terms = decl.maintains.map { |clause| bool(clause_term(clause.cond)) } }
+      in_scope(scope, scope, decl) { terms = decl.maintains.map { |clause| claimed(clause, lenient: true) } }
       conjunction(terms)
     rescue Untranslatable
     end
@@ -2947,7 +3022,7 @@ module Sparkle
       flags.each { |key, flag| @vars[key] = Term.new(flag, false) }
       frame.ghosts.each do |ghost|
         ghost.clauses.each do |clause|
-          term = bool(clause_term(clause.cond))
+          term = claimed(clause, lenient: true)
           @facts << "(=> #{@vars[ghost.key].text} #{term})"
         rescue Untranslatable
         end
@@ -2960,7 +3035,7 @@ module Sparkle
       ghost.clauses.each do |clause|
         what = "maintains #{clause.text} between runs of #{ghost.where}"
         begin
-          obligation(clause, what, "(=> #{ran} #{bool(clause_term(clause.cond))})", Drops::MAINTAINS)
+          obligation(clause, what, "(=> #{ran} #{claimed(clause)})", Drops::MAINTAINS)
         rescue Untranslatable
           uncovered(clause, "#{what}: it uses something the prover cannot model", Drops::MAINTAINS)
         end
@@ -3431,6 +3506,7 @@ module Sparkle
       case e
       when Binary  then Smt.integer(e.checked || e.wraps)
       when Unary   then Smt.integer(e.checked)
+      when IntLit  then ClauseTypes.suffix(e)
       when Paren   then value_type(e.expr)
       when Ternary then value_type(e.then_) || value_type(e.else_)
       when Ident   then @types[e.name]?
