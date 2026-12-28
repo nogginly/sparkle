@@ -264,6 +264,7 @@ describe "sparkle prove, of operations that wrap" do
       "p.spk:21:5: expects n.to_u8 >= 1 of Conv.small: proved",
       "p.spk:21:5: expects n <= 300 of Conv.small: proved",
       "3 proved, 0 proved assuming, 1 unproved (1 counterexample, 0 unknown, 0 not covered), 4 wrapping",
+      "p.spk:15:27: expects n <= 300 already follows from the types, maintains and the clauses before it",
     ]
     code.should eq 1
   end
@@ -305,7 +306,7 @@ describe "sparkle prove, of operations that wrap" do
     code.should eq 1
   end
 
-  it "does not cover a clause whose types the declarations do not give" do
+  it "does not cover a float's conversion in a clause" do
     code, lines = prove(<<-SPK)
       primitive Cannot
         def float(x : Float64) : Float64
@@ -313,8 +314,20 @@ describe "sparkle prove, of operations that wrap" do
 
           x
         end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:3:16: not covered: guarantees result.u8 == 1: it uses something the prover cannot model",
+      "p.spk:3:16: wraps: .u8",
+      "0 proved, 0 proved assuming, 1 unproved (0 counterexample, 0 unknown, 1 not covered), 1 wrapping",
+    ]
+    code.should eq 0
+  end
 
-        def loop(n : USize)
+  it "reads a wrapping operation on a local in a loop's clause" do
+    code, lines = prove(<<-SPK)
+      primitive Loop
+        def count(n : USize)
           i = 0.usize
           while i < n
             maintains i &+ 0 <= n
@@ -324,14 +337,12 @@ describe "sparkle prove, of operations that wrap" do
       end
       SPK
     lines.should eq [
-      "p.spk:3:16: not covered: guarantees result.u8 == 1: it uses something the prover cannot model",
-      "p.spk:3:16: wraps: .u8",
-      "p.spk:9:9: wraps: .usize",
-      "p.spk:11:17: not covered: maintains i &+ 0 <= n on entry to the loop at 10:5: it uses something the prover cannot model",
-      "p.spk:11:17: not covered: maintains i &+ 0 <= n after a pass of the loop at 10:5: it uses something the prover cannot model",
-      "p.spk:11:17: wraps: &+",
-      "p.spk:12:7: overflow: proved",
-      "1 proved, 0 proved assuming, 3 unproved (0 counterexample, 0 unknown, 3 not covered), 3 wrapping",
+      "p.spk:3:9: wraps: .usize",
+      "p.spk:5:17: maintains i &+ 0 <= n on entry to the loop at 4:5: proved",
+      "p.spk:5:17: maintains i &+ 0 <= n after a pass of the loop at 4:5: proved",
+      "p.spk:5:17: wraps: &+",
+      "p.spk:6:7: overflow: proved",
+      "3 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 2 wrapping",
     ]
     code.should eq 0
   end
