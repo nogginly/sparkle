@@ -73,4 +73,4 @@ An array stays unshared when no one else can hold a key:
 
 </details>
 
-**Read more:** [Contracts: what the prover may rely on](../../skills/sparkle/reference/contracts.md), [spec: the prove paragraph](../../docs/step1-spec.md)
+**Read more:** [Contracts: what the prover may rely on](../../skills/sparkle/reference/prover.md), [spec: the prove paragraph](../../docs/step1-spec.md)

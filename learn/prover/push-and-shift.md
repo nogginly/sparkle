@@ -85,4 +85,4 @@ The contract check still dropped is the one after `Buffer.new`, since nothing ha
 
 </details>
 
-**Read more:** [Contracts](../../skills/sparkle/reference/contracts.md), [A field kept to itself](../aliasing/field-kept-to-itself.md)
+**Read more:** [The prover](../../skills/sparkle/reference/prover.md), [A field kept to itself](../aliasing/field-kept-to-itself.md)

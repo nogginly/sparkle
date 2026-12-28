@@ -79,4 +79,4 @@ dropped 2 of 3 arithmetic checks
 
 </details>
 
-**Read more:** [Contracts](../../skills/sparkle/reference/contracts.md), [spec: the prove paragraph](../../docs/step1-spec.md)
+**Read more:** [The prover](../../skills/sparkle/reference/prover.md), [spec: the prove paragraph](../../docs/step1-spec.md)

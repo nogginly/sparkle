@@ -148,6 +148,8 @@ actor Counter
 end
 ```
 
+Clauses on a method that yields or a `tag` method are not supported yet. See [limits](limits.md).
+
 ## Around a library
 
 A library's method states no contract, so `sparkle prove` knows nothing of its answer. Wrap it in a method of your own, and mark that `trusted`:
@@ -185,7 +187,7 @@ true
 ```
 
 ```prove
-main.spk:7:16: guarantees result >= 1: trusted, checked when it runs
+main.spk:7:29: guarantees result <= 6: trusted, checked when it runs
 main.spk:17:5: overflow: proved, trusting Cup.roll
 ```
 
@@ -362,39 +364,6 @@ dropped 0 of 0 arithmetic checks and 2 of 2 contract checks
 - A block that ends with a checkpoint has the value `None`. For `map`, end with the value: `xs.map { |x| y = x * 2; maintains y >= x; y }`.
 - `sparkle prove` starts the loop at the checkpoint. It proves the clause where the first pass reaches it. Then, assuming the clause there, it walks the rest of the body and the next pass up to the checkpoint, and proves it again. After the loop, the last pass reached the checkpoint. For `times`, the last run's `i` is `count - 1`, so the clause above gives `@taken.size == count`. A clause at the top cannot name `i`, so it cannot say this.
 
-## Methods without a contract
-
-The prover checks what you wrote, and is silent about what you did not. The last line of its report says how much that is, and `--strict` names the methods:
-
-```text
-$ sparkle prove src --strict
-stack.spk:7:16: guarantees @items.size == old(@items.size) + 1: proved
-1 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping
-contracts: 1 of 2 methods state one
-stack.spk:11:11: Stack.clear states no contract
-```
-
-With `--strict` the exit code is 1 while any is listed. To satisfy it:
-
-- A method needs an `expects` or a `guarantees`. Say what it did: `guarantees @items.empty?`.
-- A message handler that changes a field needs an `expects`, or a `maintains` on its actor.
-- A `_` helper is a method like any other: its callers know of it only what its clauses say. Its type's `maintains` is not checked after it, so state what it leaves true.
-- Constructors, plain getters and setters, and methods that only print or return text are not counted.
-
-A useful clause is one that a wrong body would break. The report names those that no body could:
-
-```text
-tank.spk:4:13: the expects of Tank.fill cannot all hold: what is proved of it means nothing
-tank.spk:9:16: guarantees result >= 0 of Tank.level says nothing: it holds whatever the body does
-tank.spk:13:29: expects n < 200 already follows from the types, maintains and the clauses before it
-```
-
-- **`expects` that cannot all hold**, such as `expects n > 10, n < 5`: no call is allowed. The exit code is 1. Correct the clause.
-- **A `guarantees` or `maintains` that says nothing**, such as `result >= 0` for a `USize`: it does not count as a contract, and with `--strict` the exit code is 1. Say what the method did, `guarantees result == @level`, or delete it.
-- **An `expects` that already holds** is harmless. Delete it, or leave it.
-
-A clause that says little, but something, is not named.
-
 ## Builds
 
 | Command | Checks |
@@ -404,201 +373,4 @@ A clause that says little, but something, is not named.
 | `--release --contracts=all` | every clause |
 | `--prove` (with any of the above) | as above, less the `guarantees` and `maintains` checks `sparkle prove` proves outright; `expects` stays, and so does a loop's or block's `maintains` that is not proved, even with `--release`. Needs z3 |
 
-A proof that reads an array's size drops its check only when no other reference can change that array: it is `iso`, `trn` or `val`, or a field the type keeps to itself.
-
-```crystal
-class Stack
-  @items : Array(USize) = [] of USize # used only as @items.push, @items.size: kept to itself
-
-  def ref push(x : USize)
-    guarantees @items.size == old(@items.size) + 1 # dropped under --prove
-    @items.push(x)
-  end
-end
-```
-
-A getter returning `@items`, `xs = @items`, or `@items = items` from a parameter shares the array, and the check stays.
-
-A shared array's size is also relied on until something runs that could change it: a call, or a change to an array. Comparisons and arithmetic do not count, and nor do `size`, `[]` or `each` on an array, or a call to a primitive's method given only integers, `Log.note(c)`, which can reach no array.
-
-```crystal
-primitive Board
-  def safe?(board : box Array(USize), col : USize) : Bool
-    row = board.size
-    board.each_with_index do |c, r|
-      return false if c + (row - r) == col # row - r dropped: nothing runs in the loop
-    end
-    true
-  end
-end
-```
-
-In code too, the prover knows exactly what `&+ &- &*` give, wrapped into their type:
-
-```crystal
-class Ring
-  @n : USize = 0
-
-  def ref slot : USize
-    guarantees result < 6
-    (@n &+ 1) % 6
-  end
-end
-```
-
-```prove
-main.spk:5:16: guarantees result < 6: proved
-main.spk:6:5: overflow: proved
-```
-
-An element of an array is any value of its type, unless a clause says otherwise. `a.all? { |x| P }` in an `expects` or a `maintains` says each element satisfies `P`, and the prover keeps that for each element the method reads, through `a[i]!`, `a[i]? || d`, `pop!` or `each`:
-
-```crystal
-primitive Board
-  def safe?(board : box Array(USize), col : USize) : Bool
-    expects col <= 4_294_967_295, board.size <= 4_294_967_295
-    expects board.all? { |c| c <= 4_294_967_295 }
-    row = board.size
-    board.each_with_index do |c, r|
-      return false if c + (row - r) == col # now dropped too: c is bounded
-    end
-    true
-  end
-end
-```
-
-A change keeps it when the prover can follow it: `push`, `<<` or `a[i] = v` of a value that satisfies `P`, a removal, or `clear`. A loop that writes elements needs the clause in its own `maintains`. A write to one shared array may change another that is the same array, so the prover forgets what it knew of every other shared array's elements; give an array that is only read the type `val` to keep them.
-
-A method that returns an array can promise what is in it, and its callers rely on that:
-
-```crystal
-primitive Digits
-  def make(n : USize) : Array(U32)
-    guarantees result.all? { |d| d < 10 }
-    out = [] of U32
-    n.times do |i|
-      maintains out.all? { |d| d < 10 }
-      out << (i % 10).u32
-    end
-    out
-  end
-
-  def first!(n : USize) : U32
-    xs = make(n)
-    xs[0]! + 1 # dropped: every element is below 10
-  end
-end
-```
-
-A local array stays unshared while only this method can reach it: a new array, or one a primitive's method made from plain values, until it is stored, assigned to another name, or passed to a call that may keep it. Passing it to a primitive's method that returns nothing, an integer, a `Bool` or a `String`, with plain values or arrays of integers as its other arguments, does not share it, and a field passed to such a method stays kept to itself. If the method takes the array as `box` or `val`, what was known of it stays known. A `recover` block's array is unshared from then on.
-
-### A loop that calls your own methods
-
-The prover does not look inside a method that a loop calls. It relies on what the method `guarantees`, and takes any field the method may change to be unknown. So a loop's `maintains` about a field needs a `guarantees` about the same field on each method it calls, and on each method those call:
-
-```crystal
-class Tally
-  @seen : Array(Int64) = [] of Int64
-
-  def ref add(n : Int64)
-    @seen.push(n)
-  end
-end
-
-class Journal
-  @lines : Array(String) = [] of String
-  @tally : Tally = Tally.new
-
-  def ref run(words : Array(String)) : Array(String)
-    @lines = [] of String
-    i : USize = 0
-    while i < words.size
-      maintains @lines.size <= i # step adds at most one line
-      step(words[i]? || "")
-      i += 1
-    end
-    @lines
-  end
-
-  def ref step(word : String)
-    guarantees @lines.size <= old(@lines.size) + 1
-    if word == "note"
-      @lines << word
-    else
-      @tally.add(1) # a Tally cannot reach @lines
-    end
-  end
-end
-
-actor Main
-  def self.new(env : Env)
-    lines = Journal.new.run(["note", "x", "note"])
-    env.out <~ print("#{lines.size}")
-  end
-end
-```
-
-```text
-2
-```
-
-```prove
-main.spk:17:17: maintains @lines.size <= i after a pass of the loop at 16:5: proved
-main.spk:25:16: guarantees @lines.size <= old(@lines.size) + 1: proved
-```
-
-Without the `guarantees` on `step`, the clause at line 17 has a counterexample, though it is true: write what is missing, and do not drop the clause.
-
-A call on another object, `@tally.add(1)`, leaves your fields known when nothing that object's fields or the method's parameters can hold leads back to them. The prover reads that from their types. A `Tally` holds an array of `Int64`, so it cannot change `@lines`, an array of `String`; it could change another array of `Int64`. An interface, a function or a type parameter may hold anything, so a call on an object with one makes your fields unknown.
-
-A field that only constructors assign keeps its value through calls, so a bound stated once holds everywhere:
-
-```crystal
-class Grid
-  maintains @width >= 1 && @width <= 4_294_967_295 # r × width + c fits a USize
-
-  @width : USize
-
-  def self.new(width : USize)
-    expects width >= 1 && width <= 4_294_967_295
-    @width = width
-  end
-end
-```
-
-`sparkle prove` also follows an object your method makes, so it can prove that you use the object as its contracts ask:
-
-```crystal
-class Stack
-  @items : Array(Int32) = [] of Int32
-
-  def ref push(x : Int32)
-    @items.push(x)
-  end
-
-  def ref pop : Int32
-    expects @items.size > 0
-    @items.pop! rescue unreachable
-  end
-end
-
-actor Main
-  def self.new(env : Env)
-    stack = Stack.new
-    stack.push(5)
-    stack.pop
-    stack.pop
-  end
-end
-```
-
-```prove
-main.spk:18:5: expects @items.size > 0 of Stack.pop: proved
-main.spk:19:5: expects @items.size > 0 of Stack.pop: counterexample
-```
-
-- It follows an object of a `class` while only your locals refer to it. Store it in a field or an array, or send it to an actor, and the report says `not covered`, with the line where it lost track.
-- In a loop, say what stays true of the object: `maintains stack.size == i`, where `size` is a getter.
-- To prove a call on an object you were given, state what you need in your own `expects`, through a getter, or test it first and handle the other case. The prover does not know that object's state, so the call itself stays `not covered`.
-
-Clauses on a method that yields or a `tag` method are not supported yet. See [limits](limits.md).
+What `sparkle prove` relies on to prove a clause, and what it cannot model, is in [the prover](prover.md).

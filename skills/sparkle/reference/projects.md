@@ -131,4 +131,4 @@ balance: 70
 - **Each `expects`** gets an `expect_stop`. Each condition is reported on its own, so name one: `"expects amount <= @balance"`.
 - **What the prover cannot model**, reported as `not covered`, needs an example most of all.
 
-See [specs](specs.md) for `describe` and the matchers, [contracts](contracts.md) for reading `prove`'s report, and [files](packages.md) for `require`.
+See [specs](specs.md) for `describe` and the matchers, [the prover](prover.md) for reading `prove`'s report, and [files](packages.md) for `require`.
