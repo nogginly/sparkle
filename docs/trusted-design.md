@@ -89,9 +89,9 @@ So one of the two checks must stay. Keeping the wrapper's is better: there is on
 The report:
 
 ```text
-main.spk:7:16: guarantees result >= 1: trusted, checked when it runs
+main.spk:7:29: guarantees result <= 6: trusted, checked when it runs
 main.spk:19:13: overflow: proved, trusting Cup.roll
-5 proved, 0 proved assuming, 0 unproved (…), 3 trusted, 1 wrapping
+6 proved, 0 proved assuming, 0 unproved (…), 2 trusted, 1 wrapping
 trusted: 1 method, Cup.roll
 ```
 
