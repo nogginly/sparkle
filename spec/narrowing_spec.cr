@@ -380,5 +380,25 @@ describe Narrowing do
         SPK
       run_main(body, extra).should eq({0, "true false false\ntrue false false\nfalse true true\n1 6 nil\n"})
     end
+
+    it "tests what is not a local with unless and nil?" do
+      extra = <<-'SPK'
+        class C
+          @x : Int64? = nil
+          @t : {Int64?, Int64} = {4, 5}
+          def f : Int32
+            unless @x.nil?
+              return 1
+            end
+            unless @t[0].nil?
+              return 2
+            end
+            3
+          end
+        end
+
+        SPK
+      run_main("env.out <~ print(\"\#{C.new.f}\")\n", extra).should eq({0, "2\n"})
+    end
   end
 end

@@ -357,7 +357,9 @@ module Sparkle
       if e.negate
         return negated_chain(e) if conjunction?(e.cond)
         term = single_term(e.cond, true) || return pending_if(e)
-        if term.kind == :present
+        if term.local.nil?
+          return plain_if(e)
+        elsif term.kind == :present
           return branch(e, [term], e.then_, e.else_)
         elsif term.kind == :absent && (else_ = e.else_)
           return branch(e, [term.class.new(:present, term.expr, term.subject, term.local, term.type)], else_, e.then_)
