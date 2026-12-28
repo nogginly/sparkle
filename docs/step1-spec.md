@@ -921,6 +921,7 @@ main.spk:12:20: wraps: .u8
 | a parameter, a field, or a result declared `T?` | nothing at first of whether it is `nil`; a loop that assigns it forgets it again |
 | a member of an enum | its place among the members: two members differ, and a value is one of them. `x.red?` is read where the program declares no other method of that name on `x` |
 | a tuple | each of its parts, as its type or the literal gives it: `result[0] == n`, `result == {n, true}`. An array or an object in one is unknown, and so is a tuple that a loop assigns |
+| `a.addc(b)`, `subc`, `mulc`, `divc` on integers, in code | whether the result does not fit, exactly, and the result when it does; the wrapped result of one that does not is unknown |
 | a narrowed value, `if x = …`, or one that a check converts or adds | that it lies within the type the round gives it |
 | `s[i]?` on a parameter or field that is a `String` | present only where `i` is below 2^63 - 1; a `UInt8` |
 | any other value, such as a `String` or a float | nothing. Comparing two of them is an unknown `Bool` in code, and `not covered` in a clause. So is testing for `nil` a value whose type the prover does not know, as an alias's |
