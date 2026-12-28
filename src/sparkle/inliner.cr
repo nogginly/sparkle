@@ -174,6 +174,14 @@ module Sparkle
       true
     end
 
+    # Whether the call at `site` reaches a method to copy, by its receiver's
+    # type, or cannot be said not to, while that is unknown.
+    def reaches?(site : Site, receiver_type : String?) : Bool
+      return true if receiver_type.nil? || unknown?(receiver_type)
+      owner = type_name(receiver_type)
+      !owner.nil? && @yielders.has_key?({owner, site.call.name})
+    end
+
     # Whether ponyc printed `type` for an expression it could not type, as
     # in a round where an earlier call was still stubbed.
     private def unknown?(type : String) : Bool

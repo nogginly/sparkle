@@ -544,6 +544,7 @@ end
 ```
 
 - **Which method.** The receiver's type decides, read from a type-checking round as for fields and methods (see *Fields and methods*). A call with no receiver inside a type is that type's. A call whose receiver's type has no yielding method of that name is lowered as before, as loop sugar or a lambda, so `xs.each do … end` on an `Array` is still a `for` loop.
+- **When it is settled.** A call is copied as soon as a round gives its receiver's type. One whose receiver's type has no such method is left as an ordinary call only after a round that copies nothing: until then the type may still be Pony's for a call not yet replaced, as `h.keys` is an iterator before the prelude's `keys` gives an `Array`.
 - **Names.** The copy's receiver, parameters and locals get a fresh prefix (`y1_`), so they cannot clash with the caller's. Error messages print them without it.
 - **Fields.** Pony fields are private to their type, so the copy reads `@items` through a generated method `spk_yf_items`, with the yielding method's capability and the return type `this->` the field's type. It is public, so that a copy in another package can call it; the `spk_` prefix keeps it out of Sparkle code.
 - **Constants.** A bare `N` in the copy that names a constant of the yielding method's type becomes `D::N`, so it keeps that type's value wherever the copy lands.

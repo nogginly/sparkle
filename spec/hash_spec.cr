@@ -175,5 +175,17 @@ describe "Hash" do
       extra = "class Job\n  getter needs : Array(String) = [\"a\", \"b\"]\nend\n"
       run_main("jobs = [Job.new, Job.new]\nfound = 0\njobs.each do |j|\n  found += 1 if j.needs.any? { |n| n == \"b\" }\nend\nenv.out <~ print(\"\#{found}\")\n", extra).should eq({0, "2\n"})
     end
+
+    it "orders and maps the keys by a block that looks each up" do
+      run_main(<<-'SPK').should eq({0, "a,b,c\n2,2,5\nb,c\n"})
+        h = {"b" => 2, "a" => 2, "c" => 5} of String => Int32
+        sorted = h.keys.sort.sort_by { |w| h[w]? || 0 }
+        env.out <~ print(sorted.join(","))
+        env.out <~ print(sorted.map { |w| h[w]? || 0 }.join(","))
+        keys = h.keys
+        env.out <~ print(keys.select { |w| w != "a" }.sort.join(","))
+
+        SPK
+    end
   end
 end

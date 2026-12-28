@@ -42,6 +42,10 @@ module Sparkle
     # types it by the method's return type, though `break` can make it nil.
     property stubbed = Set(String).new
 
+    # What a round lowers in place of a call, by the position of the call's
+    # name (`Inliner#probes`): narrowed as the call is.
+    property stand_ins = {} of {String, Int32, Int32} => Expr
+
     def initialize(@files : Array(String), @programs : Array(Program))
     end
 
@@ -844,6 +848,8 @@ module Sparkle
     # `x.try { |v| … }` runs the block when `x` is not nil, and is nil
     # otherwise.
     private def call(e : Call) : Expr
+      key = {@file, e.name_line, e.name_col}
+      @stand_ins[key]?.try { |other| @stand_ins[key] = children(other) }
       return BoolLit.new(e.line, e.col, false) if narrowed_nil?(e)
       recv = e.recv
       return conversion(e, recv) if recv && Rules::CONVERSIONS.has_key?(e.name) && e.args.empty? && e.named.empty? && !e.block
