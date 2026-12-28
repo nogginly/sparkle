@@ -403,6 +403,15 @@ The result of `&+ &- &*` was an unknown value, so `(@n &+ 1) % 6` was reported t
 1. **A clause's types come from the declarations** (`src/sparkle/clause_types.cr`). The type-check rounds never see a clause, and the prover's own table of types belongs to the caller when it reads a callee's clause.
 2. **No verdict changed** in the repository's 52 programs. It helps code that divides or bounds a wrapped sum, as a die or a ring buffer does.
 
+### Step 13: a clause's own arithmetic
+
+The program checks the sums and conversions in a clause, but the prover read them as mathematics: `guarantees result + 1 > 0` was `proved`, and stopped the program at the largest value. A clause is now proved only when computing it cannot stop the program. The rules are in the spec, *A clause's own arithmetic*. Findings:
+
+1. **A loop's types come from its locals' assignments** too, not only from the declarations.
+2. **No proof lost in the repository.** 8 of its 52 programs have 28 sums in clauses, and none of the 577 proofs is lost.
+3. **A size needs a bound.** 17 exercise programs lost three proofs, each `old(size) + 1` at the largest `USize`. All three are back with a size at most 2^63 - 1.
+4. **Checked against every input.** 240 random clauses over two `UInt8`s, compared with all 65,536 inputs, agreed in both directions: 44 proved, 196 not.
+
 ## Conclusions
 
 **Can Sparkle prove that its checks cannot fail?** For the code Sparkle compiles today, yes, with loops and blocks that state what they `maintain`. `examples/contracts`' stack is proved outright: its `maintains` after every method, `push`'s and `pop!`'s `guarantees`, and every `expects` at its calls. The machinery is SPARK's and Dafny's: one method at a time, contracts at the boundaries, and z3. It is about 1,200 lines of Crystal, and adds a few tenths of a second to `check`'s time on the benchmarks.

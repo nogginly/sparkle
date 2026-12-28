@@ -58,7 +58,8 @@ took 30, left 70
 - A clause is not a call and takes no message: `expects x > 0, x < 10`, not `expects(x > 0, "too small")`. A failure quotes the condition's own text.
 - In `guarantees`, `result` is the return value and `old(expr)` is `expr` before the body ran. `old` needs a `val` value, such as a number or `Bool`: write `old(@items.size)`, not `old(@items)`.
 - A condition may call a method with a block. `expects cells.all? { |c| c < limit }` checks every element, so it costs a pass over the array each time it runs.
-- A condition may use `&+ &- &*` and conversions of integers: `guarantees result == n.u8`, `guarantees @count == old(@count) &+ 1`. `sparkle prove` knows exactly what they give. For a local in a loop's `maintains`, as in `maintains i &+ 0 <= n`, the clause is `not covered`.
+- A condition may use `&+ &- &*` and conversions of integers: `guarantees result == n.u8`, `guarantees @count == old(@count) &+ 1`. `sparkle prove` knows exactly what they give.
+- A condition's own arithmetic is checked when it runs, as any code's is: `guarantees result + 1 > 0` stops the program when `result` is the largest value, and `sparkle prove` reports that as a counterexample. Prefer a form that cannot overflow, such as `result < limit` to `result + 1 <= limit`, or put the guard first: `b == 0 || a / b <= a`.
 - `expects` is for what the caller must get right, not for what a user may type. A bound added only to make a proof pass stops the program on input that worked before.
 - An unproved check is not a fault: it stays in the program and runs. Do not change what the program computes to be rid of one, as by wrapping with `&+` or by taking other bits of a random number.
 - Between a program's own actors, `expects` is the right tool: `on square(n : USize)` with `expects n <= 100` is a promise the sender's code must keep, and `sparkle prove` checks it at each `<~`. Give the next actor the same clause, and the bound travels down the pipeline.
