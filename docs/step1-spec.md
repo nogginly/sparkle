@@ -911,6 +911,19 @@ main.spk:12:20: wraps: .u8
 
 **A clause's own arithmetic.** The program computes a clause with the same checks as any code, so a clause is `proved` only when computing it cannot stop the program either: its sums and checked conversions fit, and it divides by nothing that may be zero. `guarantees result + 1 > 0` is a counterexample when `result` may be the largest value. What stands to the right of `&&` and `||` is computed only when the left side leaves it open, so `b == 0 || a / b <= a` divides safely. A clause taken as given, as an `expects` is in its own method, gives the same assurance: its sums fitted.
 
+**What is known of a value.**
+
+| Value | The prover knows |
+|---|---|
+| an optional, `T?` | when it is `nil`, as a condition of its own: `x.nil?`, `x == nil`, `x` tested in an `if`, `x && …` in a clause. Two optionals are equal when both are `nil`, or neither is and they are the same |
+| a parameter, a field, or a result declared `T?` | nothing at first of whether it is `nil`; a loop that assigns it forgets it again |
+| a member of an enum | its place among the members: two members differ, and a value is one of them. `x.red?` is read where the program declares no other method of that name on `x` |
+| a narrowed value, `if x = …`, or one that a check converts or adds | that it lies within the type the round gives it |
+| `s[i]?` on a parameter or field that is a `String` | present only where `i` is below 2^63 - 1; a `UInt8` |
+| any other value, such as a `String` or a float | nothing. Comparing two of them is an unknown `Bool` in code, and `not covered` in a clause. So is testing for `nil` a value whose type the prover does not know, as an alias's |
+
+A clause that uses what the prover cannot model is `not covered`. One about a value it can model but does not know, such as the result of a method with no `guarantees`, has a counterexample.
+
 **An array's size** is taken to be at most 2^63 - 1, as no machine's memory holds more elements. So `old(@items.size) + 1` cannot overflow. This is an assumption about machines, not a check.
 
 **Who may rely on `maintains`.** Every method but a constructor starts from its type's `maintains`, so whoever calls it answers for that:

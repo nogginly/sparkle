@@ -80,9 +80,24 @@ module Sparkle
 
     # A value: its SMT-LIB text, and whether it is an integer. An array
     # names the variable `#k` that holds its size, shared by every alias;
-    # an optional may say when it is present; an object the prover follows
-    # is named by its variable `$k` (see `Objects` below).
-    private record Term, text : String, int : Bool, array : String? = nil, present : String? = nil, object : String? = nil
+    # an object the prover follows is named by its variable `$k` (see
+    # `Objects` below). `present` says when the value is not nil: `true` for
+    # one whose type has no nil, and nil when that is not known. A member of
+    # the enum `members` is the integer of its place in it.
+    private record Term, text : String, int : Bool, array : String? = nil, present : String? = nil, object : String? = nil, members : String? = nil do
+      # Whether its type is known to allow nil.
+      def optional? : Bool
+        !present.nil? && present != "true"
+      end
+
+      # The same value in a place whose type allows nil.
+      def widened : Term
+        present == "true" ? copy_with(present: PRESENT) : self
+      end
+    end
+
+    # `Term#present` of a value that is not nil now, in an optional place.
+    PRESENT = "(and true)"
 
     # What `a.all? { |x| P }` in a clause says of each element: `P`'s
     # text with `ELEMENT` for `x`, for arrays of the element type `type`.
@@ -187,6 +202,8 @@ module Sparkle
     @path = ""
     @named = {} of String => TypeDecl
     @homes = {} of UInt64 => String
+    # The names of each enum's members, in order.
+    @enums = {} of String => Array(String)
 
     @objects = {} of String => TypeDecl
     @lost = {} of String => {String, Int32}
@@ -215,8 +232,12 @@ module Sparkle
     # reports it; `libraries` the names of the types it takes from libraries.
     def initialize(@files : Array(String), @programs : Array(Program), @root : Array(Int32), @receivers = {} of {String, Int32, Int32} => String, @libraries = Set(String).new)
       @programs.each do |program|
-        program.items.each { |item| @named[item.name] = item if item.is_a?(TypeDecl) }
+        program.items.each do |item|
+          @named[item.name] = item if item.is_a?(TypeDecl)
+          @enums[item.name] = item.members.map(&.name) if item.is_a?(EnumDecl)
+        end
       end
+      @predicates = Rules.enum_predicates(@programs)
       @reach = Reach.new(@programs, @named)
       @dispatch = Dispatch.new(@named)
       @programs.each { |program| program.items.each { |item| @clause_types.merge!(ClauseTypes.of(item, @named)) if item.is_a?(TypeDecl) } }
@@ -390,7 +411,7 @@ module Sparkle
           init = field.init
           v = init ? value(init) : fresh("@#{field.name}", Smt.integer(field.type), field.type)
           v.array.try { |id| @trusted << id } if own.includes?(field.name)
-          @vars["@#{field.name}"] = v
+          @vars["@#{field.name}"] = held_as(v, field.type)
         end
       else
         own = unshared(decl)
@@ -440,7 +461,8 @@ module Sparkle
     private def finish(result : Term?, at : Return?) : Nil
       m = @method || return
       decl = @decl || return
-      @result = result
+      result = result.copy_with(present: "true") if result && result.present.nil? && never_nil?(m.ret)
+      @result = result.try { |found| held_as(found, m.ret) }
       where = at ? " (return at #{at.line}:#{at.col})" : ""
       @promising = true
       m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}#{" in #{@label}" if clause.source}#{where}", Drops.guarantees(@label)) }
@@ -550,13 +572,16 @@ module Sparkle
       end
       int = Smt.integer(type)
       bool = type.is_a?(NamedType) && type.name == "Bool"
-      return unless int || bool
+      unless int || bool
+        @vars[name] = fresh(symbol, type: type) if optional?(type) || members(type)
+        return
+      end
       sym = symbol(symbol)
       @decls << "(declare-const #{sym} #{int ? "Int" : "Bool"})"
       @facts << Smt.in_range(sym, int) if int
       @types[name] = int if int
       @inputs[sym] = name
-      @vars[name] = Term.new(sym, !bool)
+      @vars[name] = Term.new(sym, !bool, present: "true")
     end
 
     private def symbol(base : String) : String
@@ -571,14 +596,71 @@ module Sparkle
       term
     end
 
-    # A new unknown value, within `int`'s bounds when given.
+    # A new unknown value, within `int`'s bounds when given, or those of `type`.
     private def fresh(base : String, int : String? = nil, type : TypeNode? = nil) : Term
+      if optional?(type) && (value = without_nil(type))
+        return fresh(base, int, value).copy_with(present: flag)
+      end
       bool = type.is_a?(NamedType) && type.name == "Bool"
+      int ||= Smt.integer(type)
+      enum_name = members(type)
       sym = symbol("u_#{base}")
       @decls << "(declare-const #{sym} #{bool ? "Bool" : "Int"})"
       @facts << Smt.in_range(sym, int) if int
-      @untyped << sym unless int || bool
-      Term.new(sym, !bool)
+      @facts << member(sym, enum_name) if enum_name
+      @untyped << sym unless int || bool || enum_name
+      Term.new(sym, !bool, present: never_nil?(type) ? "true" : nil, members: enum_name)
+    end
+
+    # An unknown `Bool`.
+    private def flag : String
+      fresh("flag", type: NamedType.new(0, 0, "Bool")).text
+    end
+
+    # A new unknown value for `name`, which held `old`.
+    private def again(name : String, int : String?, old : Term) : Term
+      type = old.members.try { |enum_name| NamedType.new(0, 0, enum_name) } || (old.int ? nil : NamedType.new(0, 0, "Bool"))
+      fresh(name, int, type).copy_with(present: old.optional? ? flag : old.present)
+    end
+
+    # `value` held by a variable of the type `type`.
+    private def held_as(value : Term, type : TypeNode?) : Term
+      optional?(type) ? value.widened : value
+    end
+
+    private def optional?(type : TypeNode?) : Bool
+      type.is_a?(UnionType) && type.types.any? { |each| nil_type?(each) || optional?(each) }
+    end
+
+    private def nil_type?(type : TypeNode) : Bool
+      type.is_a?(NamedType) && type.name.in?("Nil", "None")
+    end
+
+    # The one type that the optional `type` holds besides nil; a type that
+    # says nothing when there are several.
+    private def without_nil(type : TypeNode?) : TypeNode?
+      return type unless type.is_a?(UnionType)
+      rest = type.types.reject { |each| nil_type?(each) }
+      rest.size == 1 ? rest[0] : IsectType.new(type.line, type.col, rest)
+    end
+
+    # Whether no value of `type` is nil, as far as its name tells: an alias
+    # or a type parameter may stand for an optional.
+    private def never_nil?(type : TypeNode?) : Bool
+      return false unless type.is_a?(NamedType)
+      return true if Smt.integer(type) || members(type)
+      return true if type.name.in?("Bool", "String", "Array", "Hash", "Float32", "Float64")
+      @named.has_key?(type.name) && !@decl.try(&.tparams.any? { |tparam| tparam.name == type.name })
+    end
+
+    # The enum that `type` names, if any.
+    private def members(type : TypeNode?) : String?
+      type.name if type.is_a?(NamedType) && @enums.has_key?(type.name)
+    end
+
+    # `term` is one of the members of the enum `name`.
+    private def member(term : String, name : String) : String
+      "(and (<= 0 #{term}) (< #{term} #{@enums[name].size}))"
     end
 
     private def assume(clause : Clause) : Nil
@@ -745,7 +827,7 @@ module Sparkle
     end
 
     private def literal(e : IntLit | BoolLit) : Term
-      e.is_a?(IntLit) ? Term.new(Smt.number(integer(e.text)), true) : Term.new(e.value.to_s, false)
+      e.is_a?(IntLit) ? Term.new(Smt.number(integer(e.text)), true, present: "true") : Term.new(e.value.to_s, false, present: "true")
     end
 
     # A checkpoint that the walk does not start a loop from: its clauses
@@ -760,10 +842,13 @@ module Sparkle
     # unknown value, after the checks inside it.
     private def other(e : Expr) : Term
       if (e.is_a?(TypeRef) || e.is_a?(EnumRef)) && (v = constant_ref(e))
-        return Term.new(Smt.number(v), true)
+        return Term.new(Smt.number(v), true, present: "true")
+      end
+      if e.is_a?(EnumRef) && (place = @enums[e.enum_name]?.try(&.index(e.member)))
+        return Term.new(place.to_s, true, present: "true", members: e.enum_name)
       end
       case e
-      when NilLit             then return Term.new(fresh("nil").text, true, present: "false")
+      when NilLit             then return nil_term
       when ArrayLit           then return array_literal(e)
       when Index              then return index(e)
       when If                 then return if_(e)
@@ -782,7 +867,12 @@ module Sparkle
       raise Untranslatable.new if @clause
       @stirred ||= stirs_node?(e)
       Walk.map_children(e) { |child| value(child); child }
-      unknown(e)
+      found = unknown(e)
+      e.is_a?(StrLit | FloatLit | CharLit | HashLit | TupleLit) ? found.copy_with(present: "true") : found
+    end
+
+    private def nil_term : Term
+      Term.new(fresh("nil").text, true, present: "false")
     end
 
     # A `recover` block's value; an array it gives as `iso`, `trn` or `val`
@@ -799,13 +889,17 @@ module Sparkle
       cond = bool(value(e.cond))
       cond = "(not #{cond})" if e.negate
       yes = arm(cond) { block(e.then_, true) }
-      no = arm("(not #{cond})") { (list = e.else_) ? block(list, true) : nil }
+      no = arm("(not #{cond})") { (list = e.else_) ? block(list, true) : nil_term }
       merge(cond, yes, no)
     end
 
     private def ternary(e : Ternary) : Term
-      raise Untranslatable.new if @clause
       cond = bool(value(e.cond))
+      if @clause
+        yes = guarded(cond) { value(e.then_) }
+        no = guarded("(not #{cond})") { value(e.else_) }
+        return choose([{cond, yes}, {"(not #{cond})", no}])
+      end
       merge(cond, arm(cond) { value(e.then_) }, arm("(not #{cond})") { value(e.else_) })
     end
 
@@ -828,7 +922,7 @@ module Sparkle
         taken << guard
       end
       rest = taken.empty? ? "true" : "(and #{taken.map { |earlier| "(not #{earlier})" }.join(' ')})"
-      arms << {rest, arm(rest) { (list = e.else_) ? block(list, true) : nil }}
+      arms << {rest, arm(rest) { (list = e.else_) ? block(list, true) : nil_term }}
       merge_all(arms)
     end
 
@@ -841,16 +935,34 @@ module Sparkle
     private def pattern_guard(subject : Term, pattern : Expr) : String
       case pattern
       when TypePattern
-        @vars[pattern.name] = subject
+        bounded(subject, pattern.type) if pattern.narrows
+        @vars[pattern.name] = pattern.narrows && never_nil?(pattern.type) ? subject.copy_with(present: "true", members: subject.members || members(pattern.type)) : subject
         if present = subject.present
           return present if pattern.narrows
           return "(and #{present} #{bool(fresh("match", type: NamedType.new(0, 0, "Bool")))})"
         end
-      when IntLit, BoolLit
+      when IntLit, BoolLit, EnumRef
         literal = value(pattern)
         return "(= #{subject.text} #{literal.text})" if literal.int == subject.int
       end
       bool(fresh("match", type: NamedType.new(0, 0, "Bool")))
+    end
+
+    # Bounds `subject`, which a pattern reads as a `type`: any value will do
+    # for one that is nil.
+    private def bounded(subject : Term, type : TypeNode?) : Nil
+      return unless subject.int && unbounded?(subject)
+      if int = Smt.integer(type)
+        @facts << Smt.in_range(subject.text, int)
+      elsif enum_name = members(type)
+        @facts << member(subject.text, enum_name)
+      end
+      @untyped.delete(subject.text) if int || enum_name
+    end
+
+    # Whether `t` has a part whose type the walk did not know.
+    private def unbounded?(t : Term) : Bool
+      @untyped.any? { |sym| t.text.includes?(sym) }
     end
 
     # Walks one branch under `guard`, keeping what it changes apart.
@@ -908,10 +1020,13 @@ module Sparkle
       first = options[0][1]
       return first if options.all? { |_, term| term == first }
       same = options.all? { |_, term| term.int == first.int }
+      raise Untranslatable.new if @clause && !same
       text = same ? ite(options.map { |guard, term| {guard, term.text} }) : fresh("value").text
       array = options.all? { |_, term| term.array == first.array } ? first.array : nil
       presents = options.compact_map { |guard, term| (present = term.present) ? {guard, present} : nil }
-      Term.new(text, same ? first.int : true, array, presents.size == options.size ? ite(presents) : nil)
+      enums = options.compact_map { |_, term| term.members unless term.present == "false" }.to_set
+      whole = options.all? { |_, term| term.members || term.present == "false" }
+      Term.new(text, same ? first.int : true, array, presents.size == options.size ? ite(presents) : nil, members: whole && enums.size == 1 ? enums.first : nil)
     end
 
     private def ite(options : Array({String, String})) : String
@@ -948,11 +1063,16 @@ module Sparkle
     end
 
     private def int(t : Term) : String
+      raise Untranslatable.new if @clause && !t.int
       t.int ? t.text : fresh("value").text
     end
 
+    # `t` as a condition: an optional holds when it is not nil.
     private def bool(t : Term) : String
-      t.int ? fresh("flag", type: NamedType.new(0, 0, "Bool")).text : t.text
+      present = t.present
+      return present if present && t.optional?
+      raise Untranslatable.new if @clause && t.int
+      t.int ? flag : t.text
     end
 
     private def sequence(e : Sequence) : Term
@@ -1001,21 +1121,38 @@ module Sparkle
     private def comparison(e : Binary) : Term
       @stirred ||= !plain?(e.left) || !plain?(e.right)
       l, r = value(e.left), value(e.right)
-      optional = {l, r}.any? { |side| side.present.try { |present| present != "true" } }
-      if optional || l.int != r.int || (e.op.in?("==", "!=") && contents?(l) && contents?(r))
-        raise Untranslatable.new if @clause && !optional
-        return Term.new(bool(fresh("flag", type: NamedType.new(0, 0, "Bool"))), false)
-      end
-      same_type(e, l, r) if l.int && !@clause
-      compared = "(#{COMPARE[e.op]? || "="} #{l.text} #{r.text})"
-      Term.new(e.op == "!=" ? "(not #{compared})" : compared, false)
+      equal = e.op.in?("==", "!=")
+      compared = if equal && (tested = {e.left, e.right}.index { |side| nil_literal?(side) })
+                   (tested == 0 ? r : l).present.try { |present| "(not #{present})" }
+                 elsif l.int != r.int || (equal && contents?(l) && contents?(r))
+                   nil
+                 elsif equal && (l.optional? || r.optional?)
+                   same_optional(l, r)
+                 else
+                   same_type(e, l, r) if l.int && !@clause
+                   "(#{COMPARE[e.op]? || "="} #{l.text} #{r.text})"
+                 end
+      raise Untranslatable.new if @clause && compared.nil?
+      compared ||= flag
+      Term.new(e.op == "!=" ? "(not #{compared})" : compared, false, present: "true")
+    end
+
+    private def nil_literal?(e : Expr) : Bool
+      e.is_a?(Paren) ? nil_literal?(e.expr) : e.is_a?(NilLit)
+    end
+
+    # Two values, either of which may be nil, are equal when both are nil,
+    # or neither is and they are the same; nil when that is not known of one.
+    private def same_optional(l : Term, r : Term) : String?
+      a, b = l.present || return, r.present || return
+      "(and (= #{a} #{b}) (=> #{a} (= #{l.text} #{r.text})))"
     end
 
     # Whether `t` may stand for a value with contents, as an array or an
     # object: `==` says its contents are equal now, which one variable for
     # both would make true for good.
     private def contents?(t : Term) : Bool
-      !t.array.nil? || !t.object.nil? || @untyped.any? { |sym| t.text.includes?(sym) }
+      !t.array.nil? || !t.object.nil? || unbounded?(t)
     end
 
     # Bounds each side of a comparison by the type of the other, which is
@@ -1055,17 +1192,25 @@ module Sparkle
     # `a && b` and `a || b`: the checks in `b` hold only where `b` runs, so
     # the facts they add are guarded by `a`, or by its negation.
     private def logical(e : Binary) : Term
-      l = bool(value(e.left))
-      guard = e.op == "&&" ? l : "(not #{l})"
+      left = value(e.left)
+      l = bool(left)
+      raise Untranslatable.new if @clause && left.optional? && e.op == "||"
+      r = guarded(e.op == "&&" ? l : "(not #{l})") { bool(value(e.right)) }
+      Term.new("(#{e.op == "&&" ? "and" : "or"} #{l} #{r})", false, present: "true")
+    end
+
+    # The block's result; the facts and checks that it adds hold where
+    # `guard` does.
+    private def guarded(guard : String, & : -> T) : T forall T
       before = @facts.size
       @facts << guard
       had = @sides.try(&.size) || 0
-      r = bool(value(e.right))
+      result = yield
       @sides.try { |sides| (had...sides.size).each { |i| sides[i] = "(=> #{guard} #{sides[i]})" } }
       added = @facts.pop(@facts.size - before - 1)
       @facts.pop
       @facts.concat(added.map { |fact| "(=> #{guard} #{fact})" })
-      Term.new("(#{e.op == "&&" ? "and" : "or"} #{l} #{r})", false)
+      result
     end
 
     # The mathematical result of `a op b`; when `type` says the operation
@@ -1073,6 +1218,7 @@ module Sparkle
     # is not zero.
     private def arithmetic(at : Node, op : String, a : Term, b : Term, type : String?) : Term
       x, y = int(a), int(b)
+      {a, b}.each { |side| @facts << Smt.in_range(side.text, type) if side.int && unbounded?(side) } if type && !@clause
       result = case op
                when "+" then "(+ #{x} #{y})"
                when "-" then "(- #{x} #{y})"
@@ -1082,27 +1228,27 @@ module Sparkle
                end
       if @clause
         fits(at, result, op == "/" || op == "%" ? y : nil)
-        return Term.new(result, true)
+        return Term.new(result, true, present: "true")
       end
       return fresh("value") unless type
       name = Drops.op(at, op)
       obligation(at, "division by zero", "(not (= #{y} 0))", name) if op == "/" || op == "%"
       obligation(at, "overflow", Smt.in_range(result, type), name)
-      Term.new(result, true)
+      Term.new(result, true, present: "true")
     end
 
     private def unary(e : Unary) : Term
       operand = value(e.operand)
       @stirred ||= e.op == "!" ? operand.int : Smt.integer(e.checked).nil?
-      return Term.new("(not #{bool(operand)})", false) if e.op == "!"
+      return Term.new("(not #{bool(operand)})", false, present: "true") if e.op == "!"
       result = "(- #{int(operand)})"
       if @clause
         fits(e, result)
-        return Term.new(result, true)
+        return Term.new(result, true, present: "true")
       end
       type = Smt.integer(e.checked) || return fresh("value")
       obligation(e, "overflow", Smt.in_range(result, type), Drops.op(e, "neg"))
-      Term.new(result, true)
+      Term.new(result, true, present: "true")
     end
 
     private def assign(e : Assign) : Term?
@@ -1128,7 +1274,8 @@ module Sparkle
         havoc if arr.nil? && changes_self?(target)
         return
       end
-      v = Term.new(v.text, v.int, v.array, v.present) unless target.is_a?(Ident)
+      v = v.copy_with(object: nil) unless target.is_a?(Ident)
+      v = v.widened if optional?(e.type) || (e.type.nil? && @vars[name]?.try(&.optional?))
       int = Smt.integer(e.type) || @types[name]? || value_type(e.value)
       if int && v.int
         @facts << Smt.in_range(v.text, int)
@@ -1211,6 +1358,9 @@ module Sparkle
     end
 
     private def call(e : Call) : Term
+      if tested = nil_test(e) || member_test(e)
+        return tested
+      end
       if read = read_call(e)
         return read
       end
@@ -1237,6 +1387,28 @@ module Sparkle
         return array_call(e, receiver)
       end
       least_or_greatest(e, receiver) || reaching(e, receiver)
+    end
+
+    # `x.nil?`; nil for any other call.
+    private def nil_test(e : Call) : Term?
+      recv = e.recv
+      return if recv.nil? || e.name != "nil?" || !e.args.empty? || e.block
+      present = term(recv).present
+      raise Untranslatable.new if @clause && present.nil?
+      Term.new(present ? "(not #{present})" : flag, false, present: "true")
+    end
+
+    # `x.red?`, for `x` a member of an enum; nil for any other call.
+    private def member_test(e : Call) : Term?
+      recv = e.recv
+      found = @predicates[e.name]? || return
+      return if recv.nil? || recv.is_a?(SelfRef | TypeRef) || !e.args.empty? || e.block || callee(e)
+      return unless recv.is_a?(Ident | IVarRef | ResultRef | Old | Paren)
+      v = value(recv)
+      enum_name = v.members || return
+      wanted = found.find { |_, shown| shown.starts_with?("#{enum_name}::") } || return
+      place = @enums[enum_name].index(wanted[1].lchop("#{enum_name}::")) || return
+      Term.new("(= #{v.text} #{place})", false, present: "true")
     end
 
     # `a.min(b)` and `a.max(b)`, `a` an integer; nil for any other call.
@@ -1898,7 +2070,7 @@ module Sparkle
       bound = {} of String => Term
       m.params.each_with_index do |param, i|
         arg = named[param.name]? || args[i]?
-        bound[param.name] = arg if arg
+        bound[param.name] = held_as(arg, param.type) if arg
       end
       bound
     end
@@ -2158,7 +2330,7 @@ module Sparkle
     end
 
     private def object_term(id : String) : Term
-      Term.new(fresh("object").text, true, object: id)
+      Term.new(fresh("object").text, true, object: id, present: "true")
     end
 
     # A new object whose constructor the walk could not follow, with
@@ -2407,8 +2579,8 @@ module Sparkle
         default = param.default
         given = @vars[param.name]?
         given = default ? value(default) : fresh(param.name, int, param.type) unless given
-        @facts << Smt.in_range(given.text, int) if int && given.int && given.present.nil?
-        @vars[param.name] = given
+        @facts << Smt.in_range(given.text, int) if int && given.int && !given.optional?
+        @vars[param.name] = held_as(given, param.type)
       end
     end
 
@@ -2427,7 +2599,7 @@ module Sparkle
         init = field.init
         v = init ? value(init) : fresh("@#{field.name}", Smt.integer(field.type), field.type)
         v.array.try { |array| @trusted << array } if own.includes?(field.name)
-        @vars["@#{field.name}"] = Term.new(v.text, v.int, v.array, v.present)
+        @vars["@#{field.name}"] = held_as(v.copy_with(object: nil), field.type)
       end
     end
 
@@ -2448,7 +2620,8 @@ module Sparkle
                  merge_all(ends.map_with_index { |a, i| {"(= #{exit} #{i})", Arm.new(a.vars, normal && i == 0 ? a.facts : a.facts[base..], a.value, a.assumed).as(Arm?)} })
                end
       Smt.integer(m.ret).try { |int| @facts << Smt.in_range(result.text, int) if result.int }
-      result
+      result = result.copy_with(present: "true") if result.present.nil? && never_nil?(m.ret)
+      held_as(result, m.ret)
     end
 
     # The caller's variables after a call walked in place left `after`:
@@ -2479,8 +2652,9 @@ module Sparkle
         uncovered(e, "a conversion from a float", Drops.op(e, e.name))
         return fresh("value", target)
       end
+      Smt.integer(from).try { |int| @facts << Smt.in_range(v.text, int) if v.int && unbounded?(v) }
       obligation(e, "overflow", Smt.in_range(int(v), target), Drops.op(e, e.name))
-      v
+      v.copy_with(present: "true")
     end
 
     # `x.to_u8` in a clause, which is `x`, and `x.u8`, which is `x` wrapped,
@@ -2570,6 +2744,7 @@ module Sparkle
     # Forgets the arrays another object may hold, once it has run code
     # that reaches the types `reached`, or any type when nil.
     private def stray(reached : Set(String)?) : Nil
+      return if reached.try(&.empty?)
       @vars.keys.select(&.starts_with?('#')).each do |id|
         next if @trusted.includes?(id) || @params.includes?(id)
         type = Reach.array(@elements[id]?)
@@ -2586,7 +2761,7 @@ module Sparkle
         old = @vars[name]
         next if old.array || kept.includes?(name.lchop('@')) || @params.includes?(name)
         next resize(name) if name.starts_with?('#')
-        @vars[name] = fresh(name, @types[name]?, old.int ? nil : NamedType.new(0, 0, "Bool"))
+        @vars[name] = again(name, @types[name]?, old)
       end
     end
 
@@ -2605,7 +2780,7 @@ module Sparkle
       @types[id] = "USize"
       @elements[id] = element
       values ? renew(id, Change.new(nil, :made, values)) : renew(id)
-      Term.new(fresh("array").text, true, array: id)
+      Term.new(fresh("array").text, true, array: id, present: "true")
     end
 
     private def array_literal(e : ArrayLit) : Term
@@ -2639,7 +2814,7 @@ module Sparkle
       type = @elements[id]?
       t = fresh("element", Smt.integer(type), type)
       element_facts(id, t)
-      Term.new(t.text, t.int, present: "true")
+      t
     end
 
     # A call on an array of known size: `size` and `empty?` read it, `push`,
@@ -2693,11 +2868,31 @@ module Sparkle
       id = arr.try(&.array)
       if e.nilable && id && args.size == 1
         found = element(id)
-        return Term.new(found.text, found.int, present: "(< #{int(args[0])} #{@vars[id].text})")
+        inside = "(< #{int(args[0])} #{@vars[id].text})"
+        return found.copy_with(present: found.optional? ? "(and #{inside} #{found.present})" : inside)
       end
+      return byte(args[0]) if e.nilable && args.size == 1 && string?(e.recv)
       return fresh("value") unless e.bang
       out_of_range(id, args)
       id && args.size == 1 ? element(id) : fresh("value")
+    end
+
+    # `s[i]?` for a string: present only where `i` is below its size, which
+    # is bounded as an array's is.
+    private def byte(i : Term) : Term
+      present = flag
+      @facts << "(=> #{present} (< #{int(i)} #{Smt::RANGES["ISize"][1]}))"
+      fresh("byte", "U8").copy_with(present: present)
+    end
+
+    # Whether `e` is a parameter or a field declared as a `String`, which
+    # the walk has not given another value.
+    private def string?(e : Expr) : Bool
+      type = case e
+             when Ident   then @method.try(&.params.find { |param| param.name == e.name }).try(&.type) unless @vars.has_key?(e.name)
+             when IVarRef then @decl.try(&.fields.find { |field| field.name == e.name }).try(&.type)
+             end
+      type.is_a?(NamedType) && type.name == "String"
     end
 
     # Walks the parts of a place that is written, other than a variable;
@@ -3410,8 +3605,8 @@ module Sparkle
         old = @vars[name]? || next
         int = @types[name]? || hint
         @types[name] = int if int
-        term = fresh(name, int, old.int ? nil : NamedType.new(0, 0, "Bool"))
-        @inputs[term.text] = @inputs.values.includes?(name) ? "#{name} in the loop" : name
+        term = again(name, int, old)
+        @inputs[term.text] = @inputs.values.includes?(name) ? "#{name} in the loop" : name unless term.members || term.optional?
         @vars[name] = term
       end
       havoc if fields
@@ -3530,12 +3725,18 @@ module Sparkle
         forget(arr)
         return false
       end
-      if recv.is_a?(Ident) && !@vars.has_key?(recv.name)
+      if recv.is_a?(Ident) && !@vars.has_key?(recv.name) && !target.try { |decl, _, _| object?(decl) }
         @vars.keys.select { |name| name.starts_with?('#') && !@params.includes?(name) }.each { |name| resize(name) }
       end
       reached = target.try { |decl, method, _| @reach.types(decl, method, mutates?(method)) }
       return false if e.post || !changes_self?(e, reached)
       !(target && target[2] && !mutates?(target[1]))
+    end
+
+    # Whether a value of the type `decl` is an object of the program's, and
+    # so never an array.
+    private def object?(decl : TypeDecl) : Bool
+      !@dispatch.open?(decl) && !Rules.inline_only?(decl)
     end
 
     private def conjunction(facts : Array(String)) : String
