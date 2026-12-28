@@ -848,12 +848,8 @@ module Sparkle
     # A branch, loop, jump or block stops the walk; anything else is an
     # unknown value, after the checks inside it.
     private def other(e : Expr) : Term
-      if (e.is_a?(TypeRef) || e.is_a?(EnumRef)) && (v = constant_ref(e))
-        return Term.new(Smt.number(v), true, present: "true")
-      end
-      if e.is_a?(EnumRef) && (place = @enums[e.enum_name]?.try(&.index(e.member)))
-        return Term.new(place.to_s, true, present: "true", members: e.enum_name)
-      end
+      named = named_value(e)
+      return named if named
       case e
       when NilLit             then return nil_term
       when ArrayLit           then return array_literal(e)
@@ -877,6 +873,14 @@ module Sparkle
       Walk.map_children(e) { |child| value(child); child }
       found = unknown(e)
       e.is_a?(StrLit | FloatLit | CharLit | HashLit) ? found.copy_with(present: "true") : found
+    end
+
+    # A constant, or a member of an enum; nil for anything else.
+    private def named_value(e : Expr) : Term?
+      return unless e.is_a?(TypeRef) || e.is_a?(EnumRef)
+      constant_ref(e).try { |v| return Term.new(Smt.number(v), true, present: "true") }
+      place = @enums[e.enum_name]?.try(&.index(e.member)) if e.is_a?(EnumRef)
+      Term.new(place.to_s, true, present: "true", members: e.enum_name) if place && e.is_a?(EnumRef)
     end
 
     private def nil_term : Term
@@ -1138,17 +1142,14 @@ module Sparkle
       @stirred ||= !plain?(e.left) || !plain?(e.right)
       l, r = value(e.left), value(e.right)
       equal = e.op.in?("==", "!=")
+      opaque = equal && (l.optional? || r.optional? || (contents?(l) && contents?(r)))
+      same_type(e, l, r) if l.int && r.int && !@clause && !opaque
       compared = if equal && (tested = {e.left, e.right}.index { |side| nil_literal?(side) })
                    (tested == 0 ? r : l).present.try { |present| "(not #{present})" }
-                 elsif equal && l.parts && r.parts
+                 elsif equal
                    same(l, r)
-                 elsif l.int != r.int || (equal && contents?(l) && contents?(r))
-                   nil
-                 elsif equal && (l.optional? || r.optional?)
-                   same_optional(l, r)
-                 else
-                   same_type(e, l, r) if l.int && !@clause
-                   "(#{COMPARE[e.op]? || "="} #{l.text} #{r.text})"
+                 elsif l.int == r.int
+                   "(#{COMPARE[e.op]} #{l.text} #{r.text})"
                  end
       raise Untranslatable.new if @clause && compared.nil?
       compared ||= flag
@@ -1158,7 +1159,7 @@ module Sparkle
     # That two values are equal, a tuple part by part; nil when unknown.
     private def same(l : Term, r : Term) : String?
       if (ls = l.parts) && (rs = r.parts) && ls.size == rs.size
-        each = ls.zip(rs).map { |a, b| same(a, b).as(String?) }.compact
+        each = ls.zip(rs).compact_map { |a, b| same(a, b).as(String?) }
         return each.size == ls.size ? "(and #{each.join(' ')})" : nil
       end
       return if l.int != r.int || (contents?(l) && contents?(r))
@@ -1386,14 +1387,8 @@ module Sparkle
     end
 
     private def call(e : Call) : Term
-      if tested = nil_test(e) || member_test(e)
-        return tested
-      end
-      if read = read_call(e)
-        return read
-      end
-      if bound = type_bound(e)
-        return bound
+      if known = nil_test(e) || member_test(e) || read_call(e) || type_bound(e)
+        return known
       end
       recv = e.recv
       return clause_conversion(e, recv) if @clause
@@ -1406,15 +1401,21 @@ module Sparkle
       if recv.nil? && Rules::CONVERSIONS.has_key?(e.name)
         return unknown(e)
       end
-      if recv && PONY_CONVERSIONS.includes?(e.name) && e.args.empty?
-        v = value(recv)
-        return plain?(recv) && v.int ? wrapped(v, PONY_TARGETS[e.name]) : fresh("value")
+      if found = recv.try { |value| pony_conversion(e, value) }
+        return found
       end
       receiver = recv ? term(recv) : nil
       if receiver && (id = receiver.array) && @vars.has_key?(id)
         return array_call(e, receiver)
       end
       least_or_greatest(e, receiver) || reaching(e, receiver)
+    end
+
+    # `recv.u8`, wrapped into its type; nil for any other call.
+    private def pony_conversion(e : Call, recv : Expr) : Term?
+      return unless PONY_CONVERSIONS.includes?(e.name) && e.args.empty?
+      v = value(recv)
+      plain?(recv) && v.int ? wrapped(v, PONY_TARGETS[e.name]) : fresh("value")
     end
 
     # `x.nil?`; nil for any other call.
@@ -3630,9 +3631,8 @@ module Sparkle
           case e
           when Assign, OpAssign
             target = e.target
-            case target
-            when Ident   then names[target.name] ||= assigned_type(e)
-            when IVarRef then names["@#{target.name}"] ||= assigned_type(e)
+            if name = variable(target)
+              names[name] ||= assigned_type(e)
             else
               fields ||= changes_self?(target) unless renew_index(target)
             end
@@ -3652,6 +3652,14 @@ module Sparkle
         @vars[name] = term
       end
       havoc if fields
+    end
+
+    # The name in `@vars` of the local or field that `target` is, if one.
+    private def variable(target : Expr) : String?
+      case target
+      when Ident   then target.name
+      when IVarRef then "@#{target.name}"
+      end
     end
 
     QUIET = READS + Rules::LOOP_METHODS.to_a

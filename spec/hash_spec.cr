@@ -122,7 +122,7 @@ describe "Hash" do
     end
 
     it "runs the prelude's methods on fields, and on what a call gives" do
-      extra = <<-'SPK'
+      extra = <<-SPK
         class Dog
           getter name : String
           def self.new(name : String)
@@ -177,7 +177,7 @@ describe "Hash" do
     end
 
     it "orders and maps the keys by a block that looks each up" do
-      run_main(<<-'SPK').should eq({0, "a,b,c\n2,2,5\nb,c\n"})
+      run_main(<<-SPK).should eq({0, "a,b,c\n2,2,5\nb,c\n"})
         h = {"b" => 2, "a" => 2, "c" => 5} of String => Int32
         sorted = h.keys.sort.sort_by { |w| h[w]? || 0 }
         env.out <~ print(sorted.join(","))

@@ -378,17 +378,10 @@ module Sparkle
           grown = true if (calls[file] ||= Set({Int32, Int32}).new).add?({line, column})
         end
         decided = false
-        undecided = sites.map(&.call.as(Expr)).to_set
-        waiting = sites.select { |site| site.call.recv.try(&.in?(undecided)) }.map(&.call).to_set
-        reaching, others = sites.partition do |site|
-          site.call.recv.nil? || inliner.reaches?(site, types[{site.file, site.call.name_line, site.call.name_col}]?)
-        end
-        {reaching, others}.each do |group|
+        ready_sites(inliner, sites, types).each do |group|
           next if decided
-          group.reverse_each do |site|
-            next if waiting.includes?(site.call)
+          group.each do |site, type|
             yield files.index(site.file) || 0
-            type = site.call.recv ? types[{site.file, site.call.name_line, site.call.name_col}]? : nil
             decided = true if inliner.decide(site, type)
           end
         end
@@ -408,6 +401,17 @@ module Sparkle
         break unless grown
       end
       Rounds.new(calls, inliner, handled, negated, clean)
+    end
+
+    # The calls a round can decide, each with its receiver's type, last
+    # first: those that may reach a yielding method, then the others. A call
+    # on another undecided call's value is left out.
+    private def self.ready_sites(inliner : Inliner, sites : Array(Inliner::Site), types : Hash({String, Int32, Int32}, String)) : Tuple(Array({Inliner::Site, String?}), Array({Inliner::Site, String?}))
+      undecided = sites.map(&.call.as(Expr)).to_set
+      ready = sites.reject { |site| site.call.recv.try(&.in?(undecided)) }.reverse!.map do |site|
+        {site, site.call.recv ? types[{site.file, site.call.name_line, site.call.name_col}]? : nil}
+      end
+      ready.partition { |site, type| site.call.recv.nil? || inliner.reaches?(site, type) }
     end
 
     # What the field-or-method loop found: the method calls among bare

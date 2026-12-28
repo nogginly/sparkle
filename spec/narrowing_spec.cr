@@ -339,7 +339,7 @@ describe Narrowing do
     end
 
     it "assigns in an && chain whose value is used, before the parts that read it" do
-      extra = <<-'SPK'
+      extra = <<-SPK
         enum St
           Ready
           Done
@@ -382,7 +382,7 @@ describe Narrowing do
     end
 
     it "tests what is not a local with unless and nil?" do
-      extra = <<-'SPK'
+      extra = <<-SPK
         class C
           @x : Int64? = nil
           @t : {Int64?, Int64} = {4, 5}
