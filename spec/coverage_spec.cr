@@ -180,6 +180,65 @@ describe Coverage do
       SPK
   end
 
+  it "asks a guarantees of a method that changes a field" do
+    source = <<-SPK
+      class Shop
+        maintains @held <= 100
+
+        property limit : Int32 = 9
+        @held : Int32 = 0
+        @items : Array(Int32) = [] of Int32
+
+        def ref sell(n : Int32)
+          expects n > 0
+          @held -= n
+        end
+
+        def ref take(n : Int32) : Int32
+          expects n > 0
+          _store(n)
+          n
+        end
+
+        def ref _store(n : Int32)
+          guarantees @items.size == old(@items.size) + 1
+          @items << n
+        end
+
+        def ref show(n : Int32)
+          expects n > 0
+          m = n
+        end
+
+        def half(n : Int32) : Int32
+          expects n > 0
+          m = n
+          m / 2
+        end
+
+        def ref reset
+          @held = 0
+        end
+      end
+
+      actor A
+        @n : Int32 = 0
+
+        on add(n : Int32)
+          expects n > 0
+          @n = n
+        end
+      end
+      SPK
+    coverage(source).compact_map(&.gap).should eq [
+      "Shop.sell changes a field, and no `guarantees` says how",
+      "Shop.take changes a field, and no `guarantees` says how",
+      "Shop.reset states no contract",
+    ]
+    stored = coverage(source).find! { |entry| entry.label == "Shop._store" }
+    stored.without(stored.clauses).gap.should eq "Shop._store states no contract"
+  end
+
   it "places each entry at the method's name" do
     entry = coverage(STACK)[1]
     {entry.file, entry.line, entry.col}.should eq({"p.spk", 9, 11})
