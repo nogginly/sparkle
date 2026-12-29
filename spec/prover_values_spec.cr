@@ -332,4 +332,30 @@ describe "what the prover knows of values" do
       end
       SPK
   end
+
+  it "reads what a compound assignment changes before the value" do
+    judged(<<-SPK).should eq ["5 proved", "12 proved", "13 proved", "18 counterexample", "19 proved"]
+      class C
+        @n : Int32 = 1
+
+        def ref ten : Int32
+          guarantees @n == 10 && result == 1
+          @n = 10
+          1
+        end
+
+        def ref after
+          expects @n == 1
+          guarantees @n == 2
+          @n += ten
+        end
+
+        def ref before
+          expects @n == 1
+          guarantees @n == 11
+          @n += ten
+        end
+      end
+      SPK
+  end
 end

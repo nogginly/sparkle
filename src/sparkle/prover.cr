@@ -1333,15 +1333,15 @@ module Sparkle
              when Ident   then target.name
              when IVarRef then "@#{target.name}"
              end
+      current = name ? @vars[name]? || fresh(name) : nil
       rhs = value(e.value)
       @stirred ||= Smt.integer(e.checked).nil? && !e.op.starts_with?('&')
-      unless name
+      unless name && current
         @stirred = true
         write_place(target, target.is_a?(Index) ? array_value(target.recv) : nil)
         havoc if !renew_index(target) && changes_self?(target)
         return
       end
-      current = @vars[name]? || fresh(name)
       type = Smt.integer(e.wraps) || @types[name]?
       v = if e.op.starts_with?('&')
             type ? Term.new(Smt.wrap("(#{e.op[1]} #{int(current)} #{int(rhs)})", type), true) : fresh(name)
