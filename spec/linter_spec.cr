@@ -70,6 +70,10 @@ describe "sparkle lint" do
     lint("class T\n@n : USize = 1\ndef ref f\n@n += 1\n@n = 2\nend\nend\n").should eq ["2:1: `@n` is never read"]
   end
 
+  it "reads the indices of a `modifies`, and not what it lists" do
+    lint("class T\n@n : USize = 1\n@i : USize = 1\n@s : Array(USize) = [1]\ndef ref f\nmodifies @n, @s[@i]\n@n = 2\nend\nend\n").should eq ["2:1: `@n` is never read", "4:1: `@s` is never read"]
+  end
+
   it "knows the ways to read a field" do
     [
       "def f : USize\n@n\nend", "def ref f : USize\n@n += 1\nend", "def ref f\ng(@n += 1)\nend",

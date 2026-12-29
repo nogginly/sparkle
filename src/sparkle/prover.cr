@@ -28,7 +28,7 @@ module Sparkle
     # that takes the `maintains` proved here for granted, if it need not.
     # `checked` is false for what no check in the program would catch, and
     # `passes` true for a clause whose check goes through an array.
-    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil, before : String? = nil, checked : Bool = true, passes : Bool = false
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil, before : String? = nil, checked : Bool = true, passes : Bool = false, beside : String = ""
 
     # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
     # or `:not_covered`, with the inputs' values for a counterexample; or
@@ -116,13 +116,18 @@ module Sparkle
     ELEMENT = "%element%"
     HELD    = "%held%"
 
+    # Where an array may have changed: at the index `at`, or anywhere when
+    # nil, if `guard` holds.
+    private record Spot, at : String?, guard : String = "true"
+
     # How a state of an array's contents came from the state `from`: made
     # with `values` as its elements, filled with one value, one added at the
     # end or the front, one replaced or deleted, the last or the first
     # removed, all removed, or, joined, the state in `joins` whose guard
     # holds. `at` is the index of the element that was added at the end,
-    # replaced or deleted, or the size of a filled array.
-    private record Change, from : String?, kind : Kind, values = [] of Term, joins = [] of {String, String}, at = "" do
+    # replaced or deleted, or the size of a filled array. Framed, only
+    # elements at `places` may have changed, and the size is `at`.
+    private record Change, from : String?, kind : Kind, values = [] of Term, joins = [] of {String, String}, at = "", places = [] of Spot do
       enum Kind
         Made
         Filled
@@ -134,6 +139,7 @@ module Sparkle
         Deleted
         Cleared
         Joined
+        Framed
       end
     end
 
@@ -183,6 +189,7 @@ module Sparkle
     @read = {} of String => Term
     @names = {} of String => String
     @functions = Set(String).new
+    @one_array = {} of {String, String} => String
     @literals = {} of String => Int32
 
     # The variables made for values whose type is not known.
@@ -308,7 +315,7 @@ module Sparkle
     end
 
     private def stated(m : Method) : String
-      [m.expects, m.guarantees].reject(&.empty?).join(", ") { |clauses| "#{clauses[0].kind} #{clauses.join(", ", &.text)}" }
+      [m.expects, m.guarantees.reject(&.cond.is_a?(Places)), m.guarantees.select(&.cond.is_a?(Places))].reject(&.empty?).join(", ") { |clauses| "#{clauses[0].kind} #{clauses.join(", ", &.text)}" }
     end
 
     private def trusted_methods : Array({String, TypeDecl, Method})
@@ -367,6 +374,7 @@ module Sparkle
       starts(decl, m, label)
       accepts(decl, m) unless m.self_recv || m.expects.empty?
       m.expects.each { |clause| assume(clause) }
+      name_fields(decl) if places_of(m)
       @entry = @vars.dup
       body = m.body || return
       failures = @raises = [] of Arm if keeps_when_raising?(decl, m)
@@ -389,7 +397,7 @@ module Sparkle
     private def unreached(m : Method) : Nil
       m.guarantees.each do |clause|
         uncovered(clause, "")
-        @obligations[-1] = @obligations[-1].copy_with(what: "guarantees #{clause.text}", reason: nil, passes: passes?(clause)) unless @silent
+        @obligations[-1] = @obligations[-1].copy_with(what: "#{clause.kind} #{clause.text}", reason: nil, passes: passes?(clause)) unless @silent
       end
     end
 
@@ -484,7 +492,11 @@ module Sparkle
       @result = result.try { |found| held_as(found, m.ret) }
       where = at ? " (return at #{at.line}:#{at.col})" : ""
       @promising = true
-      m.guarantees.each { |clause| prove_clause(clause, "guarantees #{clause.text}#{" in #{@label}" if clause.source}#{where}", Drops.guarantees(@label)) }
+      m.guarantees.each do |clause|
+        places = clause.cond
+        next prove_places(clause, places, where) if places.is_a?(Places)
+        prove_clause(clause, "guarantees #{clause.text}#{" in #{@label}" if clause.source}#{where}", Drops.guarantees(@label))
+      end
       decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}", Drops.after(@label)) } if maintained?(m)
       decl.maintains.each { |clause| prove_clause(clause, "maintains #{clause.text} after #{@label}#{where}", "", checked: false) } if posed?(m)
     ensure
@@ -528,6 +540,7 @@ module Sparkle
       @read = {} of String => Term
       @names = {} of String => String
       @functions = Set(String).new
+      @one_array = {} of {String, String} => String
       @untyped = Set(String).new
       @objects = {} of String => TypeDecl
       @lost = {} of String => {String, Int32}
@@ -699,6 +712,7 @@ module Sparkle
     end
 
     private def assume(clause : Clause) : Nil
+      return if clause.cond.is_a?(Places)
       @facts << claimed(clause, lenient: true)
     rescue Untranslatable
     end
@@ -1358,8 +1372,9 @@ module Sparkle
 
     # The array `id` after `v` is written at the index in `args`.
     private def replace(id : String, args : Array(Term), v : Term) : Nil
-      args.size == 1 && args[0].int ? changed(id, :replaced, [v], args[0].text) : renew(id)
-      written(id)
+      at = args[0].text if args.size == 1 && args[0].int
+      at ? changed(id, :replaced, [v], at) : renew(id)
+      written(id, at)
     end
 
     # The array `id` assigned to `name`, a local or `@field`: unshared when
@@ -1663,15 +1678,25 @@ module Sparkle
       true
     end
 
-    # After a write to an element of array `id`: when another reference
-    # may hold it, any other array that is not unshared may be the same
-    # array, and its contents are forgotten.
-    private def written(id : String) : Nil
-      return if @trusted.includes?(id)
+    # After a write to the element at `at` of array `id`, or to any element
+    # when nil: each other array that may be the same one changed there, if
+    # it is.
+    private def written(id : String, at : String? = nil) : Nil
       @vars.keys.each do |name|
         other = name.lchop('%')
-        renew(other) if name.starts_with?("%#") && other != id && !@trusted.includes?(other)
+        next if other == name || other == id
+        guard = one_array(id, other) || next
+        renew(other, Change.new(contents(other), :framed, at: @vars[other].text, places: [Spot.new(at, guard)]))
       end
+    end
+
+    # What holds when the arrays `a` and `b` are one: an unknown when other
+    # references may hold both, and nil when they cannot be one.
+    private def one_array(a : String, b : String) : String?
+      return "true" if a == b
+      return if @trusted.includes?(a) || @trusted.includes?(b)
+      pair = a < b ? {a, b} : {b, a}
+      @one_array[pair]? || (@one_array[pair] = fresh("one", type: NamedType.new(0, 0, "Bool")).text)
     end
 
     # The templates that apply to array `id`'s elements.
@@ -1708,8 +1733,16 @@ module Sparkle
                       in .replaced?                     then weakened("(and #{before(change, t, id)} #{satisfies(t, change.values[0])})")
                       in .popped?, .shifted?, .deleted? then weakened(before(change, t, id))
                       in .cleared?                      then "true"
+                      in .framed?                       then weakened("(and #{before(change, t, id)} #{conjunction(change.places.map { |place| untouched(place, change.at) { |index| satisfies(t, element_of(state, index, @elements[id]?)) } })})")
                       in .joined?                       then ite(change.joins.map { |guard, joined| {guard, held(joined, t, id)} })
                       end
+    end
+
+    # That nothing changed at `place` of an array of the size `size`, or
+    # that the block's claim holds of the element there.
+    private def untouched(place : Spot, size : String, & : String -> String) : String
+      apart = "(not #{place.guard})"
+      place.at.try { |index| "(or #{apart} (not (< #{index} #{size})) #{yield index})" } || apart
     end
 
     private def before(change : Change, t : Template, id : String) : String
@@ -2065,6 +2098,7 @@ module Sparkle
     # forgotten, and its promises are assumed.
     private def unseen(e : Call, target : {TypeDecl, Method, Bool}, terms : Array(Term), scope : Hash(String, Term), entry : Hash(String, Term), object : String?) : Term
       decl, m, own = target
+      before = Before.new(@vars.dup, @trusted.dup)
       confined = confined?(e, decl, m, terms)
       terms.each { |arg| confined ? forget(arg) : passed(arg, e) } unless confined && reads_only?(m)
       havoc if !e.post && changes_self?(e, @reach.types(decl, m, mutates?(m))) && (!own || mutates?(m))
@@ -2072,6 +2106,7 @@ module Sparkle
       result = made ? object_term(made) : returned(e, decl, m)
       return result if e.post
       id = after_unseen(object, decl, m, e) || made
+      reframe(target, id, before, scope, entry, result)
       after = after_call(scope, result, own, id)
       kept = (own || !id.nil?) && maintained?(m)
       in_scope(after, entry, decl) { decl.maintains.each { |clause| assume(clause) } } if kept
@@ -3989,10 +4024,14 @@ module Sparkle
     end
 
     # One result per check: a check walked once per unrolled run keeps its
-    # worst verdict.
+    # worst verdict. So does a `modifies`, for each thing that it does not
+    # list, and only those that are not proved are told apart.
     private def self.merged(results : Array(Prover::Result)) : Array(Prover::Result)
-      results.group_by { |result| o = result.obligation; {o.file, o.line, o.col, o.what, o.reason, o.node} }.values.map do |group|
-        group.max_by { |result| RANK[result.verdict] + (result.assuming.empty? ? 0 : 1) }
+      checks = results.group_by { |result| o = result.obligation; {o.file, o.line, o.col, o.what, o.reason, o.node} }.values
+      checks.flat_map do |group|
+        worst = group.group_by(&.obligation.beside).values.map { |same| same.max_by { |result| RANK[result.verdict] + (result.assuming.empty? ? 0 : 1) } }
+        unproved = worst.reject { |result| result.verdict == :proved }
+        unproved.empty? ? [worst.max_by(&.assuming.size)] : unproved
       end
     end
 
@@ -4009,11 +4048,16 @@ module Sparkle
       o = result.obligation
       case result.verdict
       when :not_covered    then "not covered: #{o.reason}"
-      when :counterexample then "#{o.what}: counterexample#{o.run.empty? ? "" : " in #{o.run}"}#{when_(result.values)}"
-      when :unknown        then "#{o.what}: unknown"
+      when :counterexample then "#{o.what}: counterexample#{beside(o)}#{o.run.empty? ? "" : " in #{o.run}"}#{when_(result.values)}"
+      when :unknown        then "#{o.what}: unknown#{beside(o)}"
       when :trusted        then trusted(o)
       else                      "#{o.what}: proved#{resting("assuming", result.assuming)}#{resting("trusting", result.trusting)}"
       end
+    end
+
+    # What a `modifies` that is not proved leaves out.
+    private def self.beside(o : Prover::Obligation) : String
+      o.beside.empty? ? "" : ", #{o.beside}"
     end
 
     private def self.resting(word : String, names : Array(String)) : String

@@ -10,7 +10,7 @@ module Sparkle
       "when", "in", "then", "begin", "rescue", "ensure", "raise", "return",
       "break", "next", "self", "nil", "true", "false", "consume", "recover",
       "use", "require", "alias", "include", "abstract", "is", "isnt", "of", "enum", "yield",
-      "expects", "guarantees", "maintains", "unreachable",
+      "expects", "guarantees", "maintains", "modifies", "unreachable",
     }
 
     OPERATORS = [
@@ -35,7 +35,8 @@ module Sparkle
     # The comments of the source, in order, once it is tokenized.
     getter comments = [] of Comment
 
-    def initialize(source : String, @line : Int32 = 1, @col : Int32 = 1)
+    # `internal` allows the names reserved for Sparkle.
+    def initialize(source : String, @line : Int32 = 1, @col : Int32 = 1, @internal : Bool = false)
       @chars = source.chars
     end
 
@@ -147,7 +148,7 @@ module Sparkle
     end
 
     private def reserved(text : String, line : Int32, col : Int32) : Nil
-      return unless text.starts_with?(RESERVED_PREFIX)
+      return if @internal || !text.starts_with?(RESERVED_PREFIX)
       raise ParseError.new("names starting with `#{RESERVED_PREFIX}` are reserved for Sparkle", line, col)
     end
 
@@ -314,7 +315,7 @@ module Sparkle
           stop = interpolation_end(start)
           raise ParseError.new("unterminated string interpolation", line, col) unless stop
           inner = @chars[start...stop].join
-          sub = Lexer.new(inner, @line, @col)
+          sub = Lexer.new(inner, @line, @col, @internal)
           toks = sub.tokenize
           parts << toks
           (stop - start).times { advance }

@@ -1,6 +1,6 @@
 # What a method leaves alone
 
-Level 2 of [elements-design.md](elements-design.md): saying that the *other* slots of an array are as they were. The five decisions at the end are accepted; the work is under way. The trials were run on 2026-12-29.
+Level 2 of [elements-design.md](elements-design.md): saying that the *other* slots of an array are as they were. The five decisions at the end are accepted, and it is built: the rules are in [step1-spec.md](step1-spec.md#modifies), and [what the build found](#what-the-build-found) is at the end. The trials were run on 2026-12-29.
 
 ## The problem, in one example
 
@@ -73,7 +73,7 @@ flowchart TD
 |---|---|
 | on an object made in the caller | proved today |
 | on the object itself, `one(1)`, `two(2)` | counterexample; proved with `modifies` |
-| on a field, `@t.one(1)`, or a parameter | counterexample; with `modifies`, proved where nobody else can write to the object |
+| on a field, `@t.one(1)`, or a parameter | counterexample, with `modifies` too: the prover keeps no state of such an object, not even of a number in it |
 
 ## What it costs
 
@@ -91,7 +91,7 @@ So it is about three times an `all?`, which we already accept. A `--release` bui
 
 ## The rules
 
-1. **`modifies`** follows `guarantees` in a `def`, an `on` or an `abstract def`. It lists fields, `@count`; whole arrays, `@slots`; and slots, `@slots[i]`. An array parameter may be listed too, `xs` or `xs[i]`.
+1. **`modifies`** follows `guarantees` in a `def`. It lists fields, `@count`; whole arrays, `@slots`; and slots, `@slots[i]`. An array parameter may be listed too, `xs` or `xs[i]`.
 2. **Anything not listed is as it was**, when the method returns:
 
    | Not listed | What is promised |
@@ -105,8 +105,9 @@ So it is about three times an `all?`, which we already accept. A `--release` bui
 5. **The size** follows from the slots. With one slot `k` listed, an array grew by one, at `k`; shrank by one, at `k`; or kept its size. So a stack's `push` says `modifies @items[old(@items.size)]`, and its `pop!` says `modifies @items[@items.size]`.
 6. **"The same"** is `is`, or two NaNs. In Pony `nan is nan` is false, so `is` alone would call an untouched NaN changed.
 7. **After a call**, what is not listed is known as before, `all?` included. `--prove` keeps a check that rests on an array which another reference may change, as it does today.
-8. **An overriding or implementing method** may change no more than the method it stands in for says.
-9. **No `modifies`, no promise.** The clause stays optional, and `--strict` does not count it as the `guarantees` that a method owes: it says where, not what.
+8. **It cannot stand** in a trait or an interface, which has no fields to list; on a constructor, which gives every field its first value; or on a handler, whose end no caller sees.
+9. **A place is a place in an array, not in a name.** Two parameters may be one array, and then `modifies xs[0]` lists `ys[0]` too, as in Dafny. Without this, no method that is given two arrays could keep its word.
+10. **No `modifies`, no promise.** The clause stays optional, and `--strict` does not count it as the `guarantees` that a method owes: it says where, not what.
 
 ## What it will not do
 
@@ -144,3 +145,10 @@ So it is about three times an `all?`, which we already accept. A `--release` bui
    - a pool's `modifies @slots[result]`, a stack's `push` and `pop!`, and an untouched NaN;
    - the 77 programs: no proof lost, and the time compared;
    - random methods with a random `modifies`, each run as well as proved.
+
+## What the build found
+
+1. **The programs of decision 5** behave as asked. The ring has 35 proofs and nothing unproved. The neighbour bug is a counterexample, `@slots may change elsewhere`, and stops the program. The vending machine without its nine clauses has 91 proofs and nothing unproved, and a `coin` that restocks it is `counterexample, @stock may change`. The 77 programs have the verdicts they had.
+2. **Random methods, run as well as proved.** Some 2,500 clauses, on methods that write to two arrays, on methods that call those, and with both arrays the same one: no clause that was proved failed. Two builds with a fault put in on purpose gave 170 and 21 false proofs, so the trial can find one.
+3. **"The same object" is not "the same contents".** The first build kept what it knew of an array in an *optional* field after a call that did not list the field. The clause promises only that it is the same array. A trial written to break the rule found it.
+4. **Arrays that may be one.** A write to one array used to make the prover forget every other that might be the same. It now supposes, for each such pair, that they are one or are not, and only the slot written is in doubt.

@@ -66,7 +66,7 @@ Coming from Crystal or Ruby, read [from-crystal](reference/from-crystal.md) befo
 5. **`!` and `?`.** `def first!` can fail and must be called as `first!`. `def empty?` is a predicate.
 6. **Numbers.** `x = 0` is an `Int32` and `x = 1.5` a `Float64`. Types never mix silently: convert with `n.to_usize`, or declare `i : USize = 0`. Integer `+ - * / %`, unary `-` and conversions such as `n.to_u8` stop the program on overflow or division by zero; `&+ &- &*` and Pony's `n.u8` wrap, giving a wrong number in silence. Use them only where wrapping is the point, such as a hash, and never to be rid of an unproved check: read [the prover](reference/prover.md) before you act on what `sparkle prove` says.
 7. **Blocks.** A method of yours that `yield`s is inlined at each call, as in Crystal. On Pony's types, `each`, `each_with_index` and `times` are loops, the prelude's methods (`map`, `select`, …) are inlined too, and any other block is a lambda. See [blocks](reference/blocks.md) and [collections](reference/collections.md).
-8. **Contracts.** `expects`, `guarantees` and `maintains` lines open a method, type, loop or block body, and a `maintains` may also follow a loop's or block's statements as a checkpoint; each is checked at run time; a failure exits the program. See [contracts](reference/contracts.md).
+8. **Contracts.** `expects`, `guarantees`, `modifies` and `maintains` lines open a method, type, loop or block body, `modifies` lists the fields and array slots that a method may change, and a `maintains` may also follow a loop's or block's statements as a checkpoint; each is checked at run time; a failure exits the program. See [contracts](reference/contracts.md).
 9. **Actors.** Call a method and wait for its reply; post a message and go on. `on name(args)` declares a message handler, and `actor <~ name(args)` posts the message. Output order between actors is not fixed. See [actors](reference/actors.md).
 10. **Spelling stays Crystal's.** Pony's types are written as Crystal writes types: type arguments in parentheses, `Array(Int32)`, not Pony's `Array[I32]`. Prefer Crystal's number names, `Int32` and `UInt8`; Pony's `I32` and `U8` also work.
 11. **Printing.** `env.out <~ print(s)` posts a `String` to the output actor, which adds the newline: do not end `s` with `\n`.
@@ -91,7 +91,7 @@ Read the page for the feature at hand.
 | [collections](reference/collections.md) | `map`, `select`, `reduce`, `min?`, `join` and the rest on `Array` |
 | [library](reference/library.md) | Pony's `String`, parsing numbers, more `Array` methods, `env.args` and exit codes, in Sparkle's spelling |
 | [enums](reference/enums.md) | `enum`, members, predicates, exhaustive `case` with `in` |
-| [contracts](reference/contracts.md) | `expects`, `guarantees`, `maintains` on a type, loop or block, checkpoints, `old`, `result`, release builds, `trusted` wrappers around a library |
+| [contracts](reference/contracts.md) | `expects`, `guarantees`, `modifies`, `maintains` on a type, loop or block, checkpoints, `old`, `result`, release builds, `trusted` wrappers around a library |
 | [prover](reference/prover.md) | `sparkle prove`: its verdicts, what it relies on, what it cannot model, `--strict` and methods without a contract |
 | [errors](reference/errors.md) | Partial methods (`!`), `raise`, `begin … rescue … ensure`, `unreachable` |
 | [packages](reference/packages.md) | `require` of files, wildcards and libraries; laying out a project |

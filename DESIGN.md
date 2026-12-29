@@ -35,6 +35,7 @@ Each layer is one file in `src/sparkle/`, or a directory for the compiler, and d
 | Statistics | `cap_stats.cr` | Capability annotations are counted per file |
 | Compiler | `ponyc/lib_ponyc.cr`, `ponyc/shim.c`, `ponyc/compiler.cr`, `ponyc/session.cr`, `ponyc/tree.cr`, `ponyc/token_ids.cr` | An AST built node by node is type-checked or compiled in-process by the linked-in `libponyc`, and its errors come back as data and as text |
 | Contracts | `contracts.cr` | `expects`, `guarantees` and `maintains` become plain methods: a wrapper that checks around the renamed body |
+| What a method leaves alone | `frame_checks.cr`, `frames.cr` | The wrapper compares what `modifies` does not list with a copy from before the call; the prover proves it, and relies on it after a call |
 | Taken clauses | `inherited.cr` | A type's methods take the clauses of the traits and interfaces it includes |
 | Class methods | `class_methods.cr` | `def self.name` moves into a primitive beside its type, and `Foo.name(…)` calls it there |
 | Packages | `packages.cr`, `ponyc/packages.cr` | The files and library packages a build requires are found, parsed and ordered; the program's files become one in-memory Pony package, and each library package another |

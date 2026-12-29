@@ -104,6 +104,7 @@ module Sparkle
       when Call       then call(e)
       when Ternary    then ternary(e)
       when Index      then index(e)
+      when Places     then places(e)
       else                 integer(declared(e))
       end
     end
@@ -129,6 +130,10 @@ module Sparkle
         settle(arg, "USize") if known.nil? && declared(e.recv).as?(NamedType).try(&.name) == "Array"
       end
       integer(declared(e))
+    end
+
+    private def places(e : Places) : Nil
+      e.items.each { |item| walk(item) }
     end
 
     # Both sides of an operation have one type, so either gives the other's.

@@ -114,9 +114,16 @@ module Sparkle
       in .shifted?           then before.call(shifted(index, 1))
       in .deleted?           then choice("(< #{index} #{change.at})", before.call(index), before.call(shifted(index, 1)))
       in .cleared?           then function(state, index, type)
+      in .framed?            then change.places.reduce(before.call(index)) { |rest, place| changed_at(place, index, function(state, index, type), rest) }
       in .joined?
         named(choose(change.joins.map { |guard, joined| {guard, element_of(joined, index, type)} }))
       end
+    end
+
+    # `v` where `place` is or takes in `index`, and `rest` elsewhere.
+    private def changed_at(place : Spot, index : String, v : Term, rest : Term) : Term
+      there = place.guard == "true" ? v : choice(place.guard, v, rest)
+      place.at.try { |found| where(index, found, there, rest) } || there
     end
 
     # `v` where `index` is `place`, and `rest` elsewhere.

@@ -128,7 +128,7 @@
       }
     },
     "keyword": {
-      "match": "\\b(consume|expects|guarantees|maintains|unreachable)\\b",
+      "match": "\\b(consume|expects|guarantees|maintains|modifies|unreachable)\\b",
       "name": "keyword.other.sparkle"
     },
     "identity": {

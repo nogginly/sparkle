@@ -127,8 +127,9 @@ module Sparkle
       return unless first
       unsupported(first, "a yielding method") if Contracts.yields?(m)
       unsupported(first, "a `tag` method") if m.cap == "tag"
+      validate_places(m)
       if (g = m.guarantees.first?) && m.kind == "be"
-        raise ParseError.new("a message handler cannot have `guarantees`: no caller sees its end", g.line, g.col)
+        raise ParseError.new("a message handler cannot have `#{g.kind}`: no caller sees its end", g.line, g.col)
       end
       return if m.body || Contracts.returns_value?(m)
       used = m.guarantees.find { |clause| Walk.find(clause.cond, &.is_a?(ResultRef)) } || return
@@ -142,6 +143,7 @@ module Sparkle
     private def reset : Nil
       @args = Hash(String, String).new
       @olds = [] of {String, Old, Expr}
+      @keeps = [] of Expr
       @result_used = false
       @view_used = false
     end
@@ -176,6 +178,7 @@ module Sparkle
       stmts = views(m, !(m.expects.empty? && guarantees.empty?))
       stmts.concat(expects)
       stmts.concat(old_values(m))
+      stmts.concat(@keeps)
       call : Expr = Call.new(m.line, m.col, nil, body_name, m.params.map { |param| argument(param) }, [] of NamedArg, nil, true, m.line, m.col)
       call = Begin.new(m.line, m.col, [call] of Expr, [maintains_call(m), Raise.new(m.line, m.col)] of Expr, nil) if partial && checked
       ret = m.ret
@@ -270,10 +273,12 @@ module Sparkle
     private def conditions(m : Method, clauses : Array(Clause)) : Array(Expr)
       params = m.params.map(&.name).to_set
       isolated = m.params.select { |param| param.type.as?(NamedType).try(&.cap) == "iso" }.map(&.name).to_set
-      clauses.map do |clause|
+      clauses.flat_map do |clause|
+        places = clause.cond
+        next place_checks(m, clause, places, params) if places.is_a?(Places)
         @isolated = clause.kind == "expects" ? isolated : Set(String).new
         message = StrLit.new(clause.line, clause.col, ["#{place(clause)}: contract failed in #{Rules.without_holders(label(m))}: #{clause.kind} #{escape(clause.text)}"] of String | Expr)
-        check(clause, view(clause.cond.clone, params, Set(String).new), message).as(Expr)
+        [check(clause, view(clause.cond.clone, params, Set(String).new), message).as(Expr)]
       end
     end
 
@@ -591,7 +596,17 @@ module Sparkle
       when HashLit
         e.keys = block.call(e.keys)
         e.values = block.call(e.values)
-      when TupleLit, TuplePattern then e.items = block.call(e.items)
+      when TupleLit, TuplePattern, Places then e.items = block.call(e.items)
+      end
+    end
+
+    # Visits each expression in `list`, and in those.
+    def self.each(list : Array(Expr), &visit : Expr -> Nil) : Nil
+      list.each do |stmt|
+        find(stmt) do |e|
+          visit.call(e)
+          false
+        end
       end
     end
 

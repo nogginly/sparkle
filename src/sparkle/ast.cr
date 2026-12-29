@@ -48,7 +48,7 @@ module Sparkle
     end
   end
 
-  macro node(name, parent, *fields)
+  macro node(name, parent, *fields, &block)
     class {{ name }} < {{ parent }}
       {% for f in fields %}
         property {{ f.var }} : {{ f.type }}{% if !f.value.is_a?(Nop) %} = {{ f.value }}{% end %}
@@ -75,6 +75,8 @@ module Sparkle
       end
 
       def_clone
+
+      {{ block.body if block }}
     end
   end
 
@@ -184,9 +186,33 @@ module Sparkle
   # `owner` is the method, as `Sink.put`.
   record Source, file : String, line : Int32, col : Int32, owner : String
 
+  # What a `modifies` clause lists: fields and parameters that hold arrays,
+  # and slots of one, `a[i]`.
+  node Places, Expr, items : Array(Expr) do
+    # Whether `name`, as `@count` or `xs`, is listed as a whole.
+    def whole?(name : String) : Bool
+      items.any? { |item| Places.name(item) == name }
+    end
+
+    # The index of each slot of the array `name` that is listed.
+    def slots(name : String) : Array(Expr)
+      items.compact_map { |item| item.args[0] if item.is_a?(Index) && Places.name(item.recv) == name }
+    end
+
+    # The name of the field or variable `e`, as it is written.
+    def self.name(e : Expr) : String?
+      case e
+      when IVarRef then "@#{e.name}"
+      when Ident   then e.name
+      end
+    end
+  end
+
   # One condition of an `expects`, `guarantees` or `maintains` clause, with
   # its source text; `kind` is the clause's word. `source` is where a clause
-  # that a type takes from a trait or an interface was written.
+  # that a type takes from a trait or an interface was written. A method's
+  # `modifies` lines are one clause among its `guarantees`, whose condition
+  # is a `Places`.
   node Clause, Node, kind : String, cond : Expr, text : String, source : Source? = nil
 
   # `&block : A, B -> C` in a method's parameters: the block's parameter

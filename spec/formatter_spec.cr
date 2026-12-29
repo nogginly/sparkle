@@ -268,6 +268,28 @@ describe Sparkle::Formatter do
     Sparkle::Formatter.format("class A\r\nend").should eq "class A\nend\n"
   end
 
+  it "aligns the lines of a `modifies`" do
+    formats(<<-SPK, <<-SPK)
+      class T
+        def ref go
+            guarantees @a==1
+          modifies @a,@s[ i ],
+          @t
+          @a = 1
+        end
+      end
+      SPK
+      class T
+        def ref go
+          guarantees @a == 1
+          modifies @a, @s[i],
+            @t
+          @a = 1
+        end
+      end
+      SPK
+  end
+
   it "sets a trusted method apart, as any method" do
     formats(<<-SPK, <<-SPK)
       class T

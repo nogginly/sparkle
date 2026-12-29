@@ -18,7 +18,7 @@ module Sparkle
     HEADERS = %w[if unless while until elsif when in case]
 
     # Words that are always apart from a bracket after them.
-    APART = HEADERS + %w[then else is isnt rescue expects guarantees maintains do begin of]
+    APART = HEADERS + %w[then else is isnt rescue expects guarantees maintains modifies do begin of]
     GLUE  = %w[. :: .. ...]
 
     # Something open: a block, up to its `end` or `}`, or a bracket.

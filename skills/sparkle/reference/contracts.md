@@ -48,6 +48,7 @@ took 30, left 70
 |---|---|---|---|
 | `expects cond, …` | first lines of a `def` or `on` | on entry | the caller broke the contract |
 | `guarantees cond, …` | after any `expects` | on each normal return | the method broke its promise |
+| `modifies place, …` | after any `guarantees` | on each normal return | the method changed something that it does not list |
 | `maintains cond, …` | first lines of a `class`, `struct` or `actor` | after each constructor, public `ref` method and message handler | the type broke its own rule |
 | `maintains cond, …` | first lines of a `while`, `until` or `loop do` body | each time the loop tests its condition | the loop broke its own rule |
 | `maintains cond, …` | first lines of a block's body | at the start and end of each run of the block | the block broke its own rule |
@@ -68,7 +69,53 @@ took 30, left 70
 - Do not repeat a type's `maintains` as an `expects` of its handlers or public methods. It already holds when they start, and the prover assumes it there. The copy proves nothing more, and is one more `not covered` line at each `<~`. Write only what the rule does not say: with `maintains @in_flight <= 5`, the handler needs `expects @in_flight > 0`.
 - Do not turn an impossible state into a silent skip, as `if @in_flight > 0` around `@in_flight -= 1` does: a stray message then goes unnoticed. Write `expects @in_flight > 0`.
 - A clause that the type already gives, such as `xs.size >= 0`, says nothing: a size is unsigned.
-- `expects`, `guarantees` and `maintains` are reserved words.
+- `expects`, `guarantees`, `modifies` and `maintains` are reserved words.
+
+## What a method leaves alone
+
+`guarantees` says what a method did. `modifies` lists all that it may have changed, so that nothing else has:
+
+```crystal
+class Ring
+  maintains @count <= @slots.size, @tail < @slots.size
+
+  @slots : Array(Int32) = [0, 0, 0]
+  @tail : USize = 0
+  @count : USize = 0
+
+  def ref push(item : Int32)
+    expects @count < @slots.size
+    guarantees @slots[old(@tail)]? == item, @count == old(@count) + 1
+    modifies @slots[old(@tail)], @tail, @count
+
+    @slots[(@tail + 1) % @slots.size]! = item rescue unreachable
+    @slots[@tail]! = item rescue unreachable
+    @tail = (@tail + 1) % @slots.size
+    @count += 1
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    Ring.new.push(7)
+  end
+end
+```
+
+The first line of the body is a bug. Both `guarantees` hold, and the program stops:
+
+```text
+main.spk:11:14: contract failed in Ring.push: modifies @slots[old(@tail)], @tail, @count: @slots[1] changed
+```
+
+- List fields, `@count`; whole arrays, `@slots`, or a parameter `xs : ref Array(T)`; and slots, `@slots[i]`, without `?` or `!`.
+- List every field that the method changes. A forgotten one is reported: `modifies @credit: @stock changed`.
+- An index is read after the body, as in `guarantees`. Where the method moves `@tail`, the slot it wrote is `@slots[old(@tail)]`.
+- `push` on an array changes the slot after its last: `modifies @items[old(@items.size)]`. `pop!` changes the one that was last: `modifies @items[@items.size]`. After `shift!`, `unshift` and `delete_at!` every slot may differ: `modifies @items`.
+- A slot written and then put back has not changed.
+- For an object it says that the field holds the same object, not that the object is unchanged. The same goes for a hash.
+- A debug build copies each array that is not listed whole, at each call. For an array of 100,000 elements that is some milliseconds; `--release` leaves it out, and so does `--prove` once it is proved.
+- It cannot stand on a constructor, a handler, or a method of a trait or interface.
 
 ## Failure
 
@@ -125,12 +172,12 @@ made
 
 ## Where each applies
 
-| Method | `expects` | `guarantees` | `maintains` after it |
+| Method | `expects` | `guarantees`, `modifies` | `maintains` after it |
 |---|---|---|---|
 | `def` (`box`) | yes | yes | no: it cannot change `self` |
 | `def ref`, public | yes | yes | yes |
 | `def ref _helper` | yes | yes | no: a helper may leave the rule broken for its caller to restore |
-| `def self.new` | its arguments only | yes, without `result` or `old` | yes |
+| `def self.new` | its arguments only | `guarantees` only, without `result` or `old` | yes |
 | none written | | | yes, after the default constructor |
 | `on` | yes, when the message is processed | no: no caller sees its end | yes |
 | `def name!` | yes | on normal return only | yes, if `ref`, and also when it raises |

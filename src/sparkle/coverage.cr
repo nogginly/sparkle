@@ -62,7 +62,7 @@ module Sparkle
         type = Rules.without_holders(decl.name)
         next [] of Entry if Rules.inline_only?(decl)
         decl.methods.select { |method| counts?(decl, method) }.map do |method|
-          promises = places(method.guarantees, file) if method.kind != "be" && changes_field?(decl, method)
+          promises = places(method.guarantees.reject(&.cond.is_a?(Places)), file) if method.kind != "be" && changes_field?(decl, method)
           Entry.new(File.basename(file), method.name_line, method.name_col, "#{type}.#{method.name}", clauses(decl, method, file), promises)
         end
       end

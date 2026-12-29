@@ -49,6 +49,11 @@ module Sparkle
 
     # Parses a token stream that holds exactly one expression (string
     # interpolation).
+    # The statements in `source`, which Sparkle wrote.
+    def self.statements(source : String) : Array(Expr)
+      new(Lexer.new(source, internal: true).tokenize).statements
+    end
+
     def parse_standalone : Expr
       skip_separators
       e = parse_expr
@@ -514,7 +519,7 @@ module Sparkle
     private def parse_abstract_clauses : {Array(Clause), Array(Clause)}
       start = @i
       skip_separators
-      return parse_method_clauses(abstract_method: true) if tok.kw?("expects") || tok.kw?("guarantees")
+      return parse_method_clauses(abstract_method: true) if method_clause?(tok)
       @i = start
       {[] of Clause, [] of Clause}
     end
@@ -522,6 +527,7 @@ module Sparkle
     private def parse_method_clauses(abstract_method : Bool = false) : {Array(Clause), Array(Clause)}
       expects = [] of Clause
       guarantees = [] of Clause
+      places = [] of Clause
       while tok.kw?("expects")
         note(tok, :under) if abstract_method
         expects.concat(parse_clause)
@@ -531,7 +537,34 @@ module Sparkle
         guarantees.concat(parse_clause)
       end
       error("`expects` must come before `guarantees`") if tok.kw?("expects")
+      while tok.kw?("modifies")
+        note(tok, :under) if abstract_method
+        places.concat(parse_clause)
+      end
+      error("`#{tok.text}` must come before `modifies`") if method_clause?(tok)
+      guarantees << listed(places) unless places.empty?
       {expects, guarantees}
+    end
+
+    private def method_clause?(t : Token) : Bool
+      t.kw?("expects") || t.kw?("guarantees") || t.kw?("modifies")
+    end
+
+    # The places that a method's `modifies` lines list, as one clause.
+    private def listed(places : Array(Clause)) : Clause
+      first = places.first
+      places.each { |clause| place(clause) }
+      Clause.new(first.line, first.col, first.kind, Places.new(first.line, first.col, places.map(&.cond)), places.join(", ", &.text))
+    end
+
+    # `clause` must name a field, a parameter, or a slot of one.
+    private def place(clause : Clause) : Nil
+      e = clause.cond
+      return if Places.name(e)
+      return if e.is_a?(Index) && Places.name(e.recv) && e.args.size == 1 && !e.bang && !e.nilable
+      message = "`modifies` lists fields, as `@count`, arrays, as `@slots` or the parameter `xs`, and slots, as `@slots[i]`, not `#{clause.text}`"
+      message += "; write the slot without `#{e.bang ? "!" : "?"}`" if e.is_a?(Index) && (e.bang || e.nilable)
+      raise ParseError.new(message, clause.line, clause.col)
     end
 
     # A method's statements, `expects` and `guarantees`, up to its `end`.
@@ -780,6 +813,10 @@ module Sparkle
       tok.kind.eof? || (tok.kind.kw? && TERMINATORS.includes?(tok.text)) || tok.op?("}")
     end
 
+    protected def statements : Array(Expr)
+      parse_stmts
+    end
+
     private def parse_stmts : Array(Expr)
       stmts = [] of Expr
       @depth += 1
@@ -817,7 +854,7 @@ module Sparkle
       t = tok
       no_declarator(t)
       no_for(t)
-      error("`#{t.text}` must open a `def` or an `on`, before its body") if t.kw?("expects") || t.kw?("guarantees")
+      error("`#{t.text}` must open a `def` or an `on`, before its body") if method_clause?(t)
       return [checkpoint] of Expr if t.kw?("maintains") && @depth == @checkpoint_depth
       error("`maintains` must open a type, before its fields and methods, or stand at the top level of a loop's or block's body") if t.kw?("maintains")
       error("`#{t.text}` is a keyword and cannot be a name") if t.kind.kw? && (peek.op?("=") || peek.op?(":") || peek.op?(",") || (OP_ASSIGN.has_key?(peek.text) && peek.kind.op?))
@@ -1285,7 +1322,7 @@ module Sparkle
 
     # `old(expr)` or `result`, which only `guarantees` may use.
     private def parse_contract_word(t : Token) : Expr
-      error("`#{t.text}` is only allowed in `guarantees`", t) unless @clause == "guarantees"
+      error("`#{t.text}` is only allowed in `guarantees` and `modifies`", t) unless @clause.in?("guarantees", "modifies")
       advance
       return ResultRef.new(t.line, t.col) if t.text == "result"
       expect_op("(")
