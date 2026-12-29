@@ -1,6 +1,6 @@
 # What a method leaves alone
 
-Level 2 of [elements-design.md](elements-design.md): saying that the *other* slots of an array are as they were. A proposal: nothing here is built, and the decisions at the end are open. The trials were run on 2026-12-29.
+Level 2 of [elements-design.md](elements-design.md): saying that the *other* slots of an array are as they were. The five decisions at the end are accepted; the work is under way. The trials were run on 2026-12-29.
 
 ## The problem, in one example
 
@@ -49,14 +49,14 @@ A clause that lists what a method may change. What it does not list, the method 
 def ref push(item : T)
   expects @count < @capacity
   guarantees @slots[old(@tail)]? is item, @count == old(@count) + 1
-  changes @slots[old(@tail)], @tail, @count
+  modifies @slots[old(@tail)], @tail, @count
 ```
 
 For the prover this needs no "for all". It takes one slot that is not in the list, any slot, and asks what is there now and what was there before. Level 1 answers both from the history of the contents.
 
 ```mermaid
 flowchart TD
-  C["changes @slots[k], @tail"] --> W{{"Who asks?"}}
+  C["modifies @slots[k], @tail"] --> W{{"Who asks?"}}
   W -->|"the method itself"| M["Take any slot i other than k:<br/>is it what it was?"]
   M --> F["Take each field not listed:<br/>is it what it was?"]
   W -->|"a caller"| A["Slot k is unknown,<br/>but for the guarantees"]
@@ -66,18 +66,18 @@ flowchart TD
 
 ### Who gains
 
-1. **The method itself.** The neighbour's slot becomes a counterexample at `changes`. This is the main gain.
+1. **The method itself.** The neighbour's slot becomes a counterexample at `modifies`. This is the main gain.
 2. **A caller that the prover cannot follow into the method.** It already walks into a method of an object that the caller made itself, so there it needs no such clause. It does not for these, where it now forgets the whole array:
 
 | Call | After `one(1)`, which sets slot 0, and `two(2)`, which sets slot 1, is slot 0 still 1? |
 |---|---|
 | on an object made in the caller | proved today |
-| on the object itself, `one(1)`, `two(2)` | counterexample; proved with `changes` |
-| on a field, `@t.one(1)`, or a parameter | counterexample; with `changes`, proved where nobody else can write to the object |
+| on the object itself, `one(1)`, `two(2)` | counterexample; proved with `modifies` |
+| on a field, `@t.one(1)`, or a parameter | counterexample; with `modifies`, proved where nobody else can write to the object |
 
 ## What it costs
 
-**The prover.** Written by hand as z3 questions, for a ring of unknown capacity: the right `push` is proved; the neighbour bug has a counterexample; and a caller that sees only the clauses can prove that after 1, 2 and 3 go in, 1 comes out. All four questions together take 0.03 s of z3's time. Without `changes`, the last has a counterexample.
+**The prover.** Written by hand as z3 questions, for a ring of unknown capacity: the right `push` is proved; the neighbour bug has a counterexample; and a caller that sees only the clauses can prove that after 1, 2 and 3 go in, 1 comes out. All four questions together take 0.03 s of z3's time. Without `modifies`, the last has a counterexample.
 
 **The running program.** The check copies the array before the call and compares after it. Per call of a method that writes one slot, in a debug build:
 
@@ -91,7 +91,7 @@ So it is about three times an `all?`, which we already accept. A `--release` bui
 
 ## The rules
 
-1. **`changes`** follows `guarantees` in a `def`, an `on` or an `abstract def`. It lists fields, `@count`; whole arrays, `@slots`; and slots, `@slots[i]`. An array parameter may be listed too, `xs` or `xs[i]`.
+1. **`modifies`** follows `guarantees` in a `def`, an `on` or an `abstract def`. It lists fields, `@count`; whole arrays, `@slots`; and slots, `@slots[i]`. An array parameter may be listed too, `xs` or `xs[i]`.
 2. **Anything not listed is as it was**, when the method returns:
 
    | Not listed | What is promised |
@@ -101,44 +101,46 @@ So it is about three times an `all?`, which we already accept. A `--release` bui
    | any other field | the same value or object; the state of that object is not spoken of |
 
 3. **A change is what can be seen at the end.** A slot that is written and then put back has not changed.
-4. **An index is read at the end, as in `guarantees`.** So `old(@tail)` is where `@tail` was, and `result` may be used: a pool that hands out a free slot says `changes @slots[result]`.
-5. **The size** follows from the slots. With one slot `k` listed, an array grew by one, at `k`; shrank by one, at `k`; or kept its size. So a stack's `push` says `changes @items[old(@items.size)]`, and its `pop!` says `changes @items[@items.size]`.
+4. **An index is read at the end, as in `guarantees`.** So `old(@tail)` is where `@tail` was, and `result` may be used: a pool that hands out a free slot says `modifies @slots[result]`.
+5. **The size** follows from the slots. With one slot `k` listed, an array grew by one, at `k`; shrank by one, at `k`; or kept its size. So a stack's `push` says `modifies @items[old(@items.size)]`, and its `pop!` says `modifies @items[@items.size]`.
 6. **"The same"** is `is`, or two NaNs. In Pony `nan is nan` is false, so `is` alone would call an untouched NaN changed.
 7. **After a call**, what is not listed is known as before, `all?` included. `--prove` keeps a check that rests on an array which another reference may change, as it does today.
 8. **An overriding or implementing method** may change no more than the method it stands in for says.
-9. **No `changes`, no promise.** The clause stays optional, and `--strict` does not count it as the `guarantees` that a method owes: it says where, not what.
+9. **No `modifies`, no promise.** The clause stays optional, and `--strict` does not count it as the `guarantees` that a method owes: it says where, not what.
 
 ## What it will not do
 
-- **Moves.** After `shift!`, `unshift` or `delete_at!`, every slot may hold something else, so only `changes @slots` is true. Saying that all moved up by one is level 3.
-- **Loops.** A loop that writes to an array makes its slots unknown afterwards, but for what its `maintains` says. A method that writes in a loop cannot have a slot-wise `changes` proved; it is still checked when run.
+- **Moves.** After `shift!`, `unshift` or `delete_at!`, every slot may hold something else, so only `modifies @slots` is true. Saying that all moved up by one is level 3.
+- **Loops.** A loop that writes to an array makes its slots unknown afterwards, but for what its `maintains` says. A method that writes in a loop cannot have a slot-wise `modifies` proved; it is still checked when run.
 - **The state of an object in an array or a field**, as in `@accounts[i]!.balance`.
 - **Hashes.** An unlisted hash is the same hash; its entries are not spoken of.
 
 ## Decisions
 
-1. **How is it said?** I recommend **a clause of its own, `changes`**.
+1. **How is it said?** **A clause of its own, `modifies`**, as in Dafny and JML. The first proposal was `changes`, which no other prover uses, and which is a likelier name for a variable. `mutates` suggests changing an object in place, which `def ref` already says.
 
-   | | `changes @slots[old(@tail)]` | As SPARK: `@slots == old(@slots).with(old(@tail), item)` | As Dafny: an `all?` over the indices |
+   | | `modifies @slots[old(@tail)]` | As SPARK: `@slots == old(@slots).with(old(@tail), item)` | As Dafny: an `all?` over the indices |
    |---|---|---|---|
    | Says levels 1 and 2 together | no, two clauses | yes | no |
    | Fields too | yes | no | no |
    | Easy to get wrong | no | no | yes: the range, the exception, `old` inside a block |
    | New in the language | a reserved word | a method that copies an array | `old` that copies an array |
 
-   No `.spk` file in the repository or in the exercise runs uses `changes` as a name.
+   No `.spk` file in the repository or in the exercise runs uses `modifies` as a name.
 
-2. **Does it speak of every field, or only of the arrays it names?** I recommend **every field**. `changes @slots[old(@tail)]` on a method that also moves `@tail` reads as untrue. And the strength of a full list is that *forgetting is safe*: leave out `@stock`, and the prover asks why the stock changed. With arrays only, `coin` could still conjure a tea. The price is a longer line: a method that changes four fields lists four.
+2. **Does it speak of every field, or only of the arrays it names?** I recommend **every field**. `modifies @slots[old(@tail)]` on a method that also moves `@tail` reads as untrue. And the strength of a full list is that *forgetting is safe*: leave out `@stock`, and the prover asks why the stock changed. With arrays only, `coin` could still conjure a tea. The price is a longer line: a method that changes four fields lists four.
 
 3. **Is a change a write, or a difference?** I recommend **a difference**, seen at the end. A running program can check it by comparing, wherever the write came from. Dafny counts writes, so a slot swapped and swapped back is an error there; ACSL, for C, counts differences.
 
-4. **What does a debug build do?** I recommend **copy and compare**, as measured above. The other way is to check nothing and leave it to `prove`. Then a wrong `changes` would go unseen in every program that is not proved, and yet its callers rely on it.
+   A reader of Dafny meets two more differences. There, a method without `modifies` may write to nothing that existed before the call; here it promises nothing. And Dafny reads the clause at the start, so `modifies @slots[@tail]` would mean the old tail there and means the new one here. The report of a slot that is not listed says so.
+
+4. **What does a debug build do?** I recommend **copy and compare**, as measured above. The other way is to check nothing and leave it to `prove`. Then a wrong `modifies` would go unseen in every program that is not proved, and yet its callers rely on it.
 
 5. **Which programs show it worked?** I recommend these:
-   - the ring with `changes` on `push` and `shift`: 0 unproved;
-   - the neighbour bug: a counterexample at `changes`, and the running program stops there;
-   - the vending machine, with its nine "nothing happened" clauses replaced by `changes`: 0 unproved; and a `coin` that restocks the machine: a counterexample at `changes`;
+   - the ring with `modifies` on `push` and `shift`: 0 unproved;
+   - the neighbour bug: a counterexample at `modifies`, and the running program stops there;
+   - the vending machine, with its nine "nothing happened" clauses replaced by `modifies`: 0 unproved; and a `coin` that restocks the machine: a counterexample at `modifies`;
    - a method that calls two others of its own object: slot 0 is still 1;
-   - a pool's `changes @slots[result]`, a stack's `push` and `pop!`, and an untouched NaN;
+   - a pool's `modifies @slots[result]`, a stack's `push` and `pop!`, and an untouched NaN;
    - the 77 programs: no proof lost, and the time compared;
-   - random methods with a random `changes`, each run as well as proved.
+   - random methods with a random `modifies`, each run as well as proved.

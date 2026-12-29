@@ -153,7 +153,7 @@ The item was a NaN, which does not equal itself. A class may define `==` as it l
    | A generic ring | needs `T : val` | needs `T : val Equatable(T)` |
    | What a reader must learn | when to write `is` | nothing |
 
-3. **Level 2: now, later or never?** I recommend **later, as its own note**, which is now [changes-design.md](changes-design.md). The solver is not the obstacle: 17 ms. The clause is. Said plainly, it compares the array with a copy of itself from before the call, so the *running* check would copy the whole array each time. The likely answer is a clause of its own, such as `changes @slots[old(@tail)]`, which the prover checks from the history, and a debug build checks by copying. That is new syntax, and deserves an example or two from real programs first.
+3. **Level 2: now, later or never?** I recommend **later, as its own note**, which is now [modifies-design.md](modifies-design.md). The solver is not the obstacle: 17 ms. The clause is. Said plainly, it compares the array with a copy of itself from before the call, so the *running* check would copy the whole array each time. The likely answer is a clause of its own, such as `changes @slots[old(@tail)]`, which the prover checks from the history, and a debug build checks by copying. That is new syntax, and deserves an example or two from real programs first.
 
 4. **Which programs show it worked?** I recommend these, before it is called done:
    - the ring, with its two clauses: 0 unproved;
