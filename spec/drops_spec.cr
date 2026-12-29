@@ -473,6 +473,37 @@ describe "sparkle build --prove" do
     binary.should_not contain "maintains @a + @b <= 10"
   end
 
+  it "leaves out a clause about an element only of an array no other reference can change" do
+    code, said, binary, report = build_proved(<<-SPK, "k = Keeper.new; k.own(1); k.lent(k.share, 1)")
+      class Keeper
+        @own : Array(Int32) = [0]
+        @lent : Array(Int32) = [0]
+
+        def self.new
+        end
+
+        def ref share : ref Array(Int32)
+          @lent
+        end
+
+        def ref own(v : Int32)
+          guarantees @own.last? == v
+          @own << v
+        end
+
+        def ref lent(xs : ref Array(Int32), v : Int32)
+          guarantees @lent.last? == old(@lent.last?)
+          xs << v
+        end
+      end
+      SPK
+    code.should eq 0
+    said.should contain "dropped 0 of 0 arithmetic checks and 1 of 2 contract checks"
+    binary.should_not contain "guarantees @own.last? == v"
+    binary.should contain "guarantees @lent.last? == old(@lent.last?)"
+    report.should contain "guarantees @lent.last? == old(@lent.last?): proved"
+  end
+
   it "keeps every maintains that rests on a method that may break it" do
     code, said, _, report = build_proved(<<-SPK, "c = C.new; c.up; c.wild(3)")
       class C

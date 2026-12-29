@@ -1,6 +1,6 @@
 # What an element holds
 
-For proving which value is where in an array. A proposal: nothing here is built, and the decisions at the end are open. The trials were run on 2026-12-29.
+For proving which value is where in an array. The four decisions at the end are accepted, and level 1 is built; the rules it follows are in [step1-spec.md](step1-spec.md), *Elements of arrays*. The trials were run on 2026-12-29.
 
 ## The problem, in one example
 
@@ -130,7 +130,9 @@ nan.spk:4:16: contract failed in Bag.add: guarantees @s.last? == item
 
 The item was a NaN, which does not equal itself. A class may define `==` as it likes, too. So a prover that takes `item == item` for granted proves something false.
 
-`is` asks whether they are the same value or object, which is what the clause means, and it needs nothing of `T`. For integers, `Bool` and enums the two agree.
+`is` asks whether they are the same value or object, which is what the clause means. For integers, `Bool` and enums the two agree.
+
+`is` does not rescue the NaN, though: in Pony `nan is nan` is false, for a `Float64` and for a `T` that holds one. So `is` on a `T` is proved only where every type the program gives for `T` has values that are themselves: integers, `Bool`, `String`, enums and the program's own classes and actors. In a program with a `Bag(Float64)`, the clause is `not covered`.
 
 ## What it will not do
 
@@ -147,7 +149,7 @@ The item was a NaN, which does not equal itself. A class may define `==` as it l
 
    | | `is` for the rest | Assume `x == x` always |
    |---|---|---|
-   | The NaN above | `not covered` | proved, and false |
+   | The NaN above | `not covered`, with `is` too | proved, and false |
    | A generic ring | needs `T : val` | needs `T : val Equatable(T)` |
    | What a reader must learn | when to write `is` | nothing |
 
@@ -160,9 +162,11 @@ The item was a NaN, which does not equal itself. A class may define `==` as it l
    - the 77 programs: no proof lost, and the time compared;
    - random programs of writes and reads, each clause that is proved also run.
 
-## The work, if accepted
+## What was built
 
-1. The function and the history: reads, writes, `push` and the removals, in code. One proof gained already: two reads of one element agree.
-2. Reads in clauses, with `old`, `is` and `==`, and the messages.
-3. Calls, loops and shared arrays, with the specs for rule 7.
-4. The skill's pages, and a question for `learn/`: the `push` that keeps its promise and still loses an item.
+Level 1, as the rules above say, and with it:
+
+- `Array(T).init(v, n)`, and `all?` over an array of optionals: a collector's slots, `Array(USize?).init(nil, 8)`, need both.
+- The overflow of `a[i]! += 1` and `x.n += 1`, which `prove` did not list.
+
+The programs of decision 4: the ring has 0 unproved, for a `T` and an unknown capacity too; each wrong slot has a counterexample at its clause; the neighbour bug is still proved; no proof of the 77 programs is lost. They take 54 s in place of 80 s, as z3 now looks for the smallest counterexample for a second, not five. In random programs of writes and reads, over 600 claims that held on a sample were tried on 4,000 inputs each: none that was proved failed.
