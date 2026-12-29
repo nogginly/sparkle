@@ -279,6 +279,30 @@ describe "sparkle prove, of a clause's own arithmetic" do
     code.should eq 1
   end
 
+  it "finds the type of a sum in either result of a choice" do
+    code, lines = prove(<<-SPK)
+      class Ring
+        maintains @cap > 0
+        maintains @h + @n < @cap ? @t == @h + @n : @t == @h + @n - @cap
+        @cap : USize
+        @h : USize = 0
+        @n : USize = 0
+        @t : USize = 0
+
+        def self.new(cap : USize)
+          expects cap > 0
+          @cap = cap
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:2:13: maintains @cap > 0 after Ring.new: proved",
+      "p.spk:3:13: maintains @h + @n < @cap ? @t == @h + @n : @t == @h + @n - @cap after Ring.new: proved",
+      "2 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+    ]
+    code.should eq 0
+  end
+
   it "agrees with the run, and --prove keeps the check" do
     source = SAME + <<-SPK
 

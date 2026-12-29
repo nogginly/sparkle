@@ -102,6 +102,7 @@ module Sparkle
       when Unary      then keep(e, walk(e.operand))
       when Binary     then binary(e)
       when Call       then call(e)
+      when Ternary    then ternary(e)
       else                 integer(declared(e))
       end
     end
@@ -130,10 +131,24 @@ module Sparkle
       keep(e, type) if ARITHMETIC.includes?(e.op)
     end
 
+    # Both results of `c ? a : b` have one type, so either gives the other's.
+    private def ternary(e : Ternary) : String?
+      walk(e.cond)
+      yes, no = walk(e.then_), walk(e.else_)
+      type = yes || no
+      return if type.nil? || (yes && no && yes != no)
+      settle(e.then_, type) unless yes
+      settle(e.else_, type) unless no
+      type
+    end
+
     # Gives `type` to the literals' arithmetic in `e`, which had none.
     private def settle(e : Expr, type : String) : Nil
       case e
       when Paren, Old then settle(e.expr, type)
+      when Ternary
+        settle(e.then_, type)
+        settle(e.else_, type)
       when Unary
         keep(e, type)
         settle(e.operand, type)

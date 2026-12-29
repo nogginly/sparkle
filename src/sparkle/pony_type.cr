@@ -94,10 +94,17 @@ module Sparkle
           skip_space
           right = parse_type
           return unless right
-          return ArrowType.new(0, 0, left, right)
+          return ArrowType.new(0, 0, viewpoint(left), right)
         end
         @i = save
         left
+      end
+
+      # What `left->` is read through. Pony prints a type there, as in
+      # `Array[T] box->T`, but accepts only its capability, `box->T`.
+      private def viewpoint(left : TypeNode) : TypeNode
+        cap = left.cap if left.is_a?(NamedType)
+        cap && CAP_WORDS.includes?(cap) ? CapType.new(0, 0, cap) : left
       end
 
       private def peek?(str : String) : Bool
