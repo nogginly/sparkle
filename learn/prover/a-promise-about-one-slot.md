@@ -50,7 +50,7 @@ end
 
 ```prove
 main.spk:12:16: guarantees @slots[old(@tail)]? == item: proved
-main.spk:24:16: guarantees result == old(@slots[@head]?): proved
+main.spk:22:16: guarantees result == old(@slots[@head]?): proved
 ```
 
 **Question.** 1, 2 and 3 went in; 3, 2 and 3 came out. Yet every clause is proved, and every clause is true. Which `push` lost the 1, and what does no clause say?

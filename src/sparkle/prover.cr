@@ -346,7 +346,7 @@ module Sparkle
       @obligations.map do |obligation|
         answer = obligation.query ? answers.next : nil
         if answer.is_a?(Smt::Answer)
-          used = obligation.query.try(&.claim.scan(/[A-Za-z_]\w*/).map(&.[0]).to_set) || Set(String).new
+          used = answer.verdict == :counterexample ? obligation.query.try { |query| mentioned(query) } || Set(String).new : Set(String).new
           values = answer.values.compact_map { |sym, value| (name = obligation.names[sym]?) && used.includes?(sym) ? {name, value} : nil }
           if (through = obligation.through) && answer.verdict != :proved
             hidden = obligation.copy_with(what: "not covered", reason: "#{obligation.what}: #{through}")

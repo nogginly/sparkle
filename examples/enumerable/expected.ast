@@ -1077,7 +1077,7 @@
                                     (positionalargs
                                       (seq (reference (id y27_total)))
                                       (seq (reference (id y27_x)))
-                                      (seq "main.spk:7:100249")
+                                      (seq "main.spk:7:100247")
                                     )
                                     x
                                     x
@@ -1179,13 +1179,13 @@
                             (cases:scope
                               (case:scope
                                 (let
-                                  (id spk_n3_s)
+                                  (id spk_n5_s)
                                   (nominal x (id I32) x val x)
                                 )
                                 x
                                 (seq
                                   (call
-                                    (. (reference (id spk_n3_s)) (id string))
+                                    (. (reference (id spk_n5_s)) (id string))
                                     x
                                     x
                                     x
@@ -1592,7 +1592,7 @@
                                         (positionalargs
                                           (seq (reference (id y17_n)))
                                           (seq 1)
-                                          (seq "main.spk:12:100206")
+                                          (seq "main.spk:12:100204")
                                         )
                                         x
                                         x
@@ -2190,61 +2190,30 @@
                               (seq
                                 (seq:scope
                                   (= (var (id y10_self) x) (reference (id xs)))
-                                  (= (var (id y10_done) x) false)
-                                  (=
-                                    (var
-                                      (id y10_out)
-                                      (uniontype
-                                        (nominal x (id I32) x val x)
-                                        (nominal x (id None) x x x)
-                                      )
-                                    )
-                                    (reference (id None))
-                                  )
-                                  (for
-                                    (let (id y10_x) x)
-                                    (seq
+                                  (try
+                                    (seq:scope
                                       (call
-                                        (.
-                                          (reference (id y10_self))
-                                          (id values)
-                                        )
+                                        (reference (id y10_self))
+                                        (positionalargs (seq 0))
                                         x
-                                        x
-                                        x
+                                        ?
                                       )
                                     )
-                                    (seq
-                                      (=
-                                        (reference (id y10_out))
-                                        (reference (id y10_x))
-                                      )
-                                      (= (reference (id y10_done)) true)
-                                      (if:scope
-                                        (seq (reference (id y10_done)))
-                                        (seq:scope (break x))
-                                        x
-                                      )
-                                    )
-                                    x
-                                  )
-                                  (if:scope
-                                    (seq (reference (id y10_done)))
-                                    (seq:scope (reference (id y10_out)))
                                     (seq:scope (reference (id None)))
+                                    x
                                   )
                                 )
                               )
                               (cases:scope
                                 (case:scope
                                   (let
-                                    (id spk_n4_s)
+                                    (id spk_n3_s)
                                     (nominal x (id I32) x val x)
                                   )
                                   x
                                   (seq
                                     (call
-                                      (. (reference (id spk_n4_s)) (id string))
+                                      (. (reference (id spk_n3_s)) (id string))
                                       x
                                       x
                                       x
@@ -2300,7 +2269,7 @@
                                         (cases:scope
                                           (case:scope
                                             (let
-                                              (id spk_n5_y9_best)
+                                              (id spk_n6_y9_best)
                                               (nominal x (id I32) x val x)
                                             )
                                             (seq
@@ -2309,7 +2278,7 @@
                                                   (<
                                                     (reference (id y9_x))
                                                     (reference
-                                                      (id spk_n5_y9_best)
+                                                      (id spk_n6_y9_best)
                                                     )
                                                     x
                                                   )
@@ -2408,7 +2377,7 @@
                                         (cases:scope
                                           (case:scope
                                             (let
-                                              (id spk_n6_y8_best)
+                                              (id spk_n7_y8_best)
                                               (nominal x (id I32) x val x)
                                             )
                                             (seq
@@ -2417,7 +2386,7 @@
                                                   (>
                                                     (reference (id y8_x))
                                                     (reference
-                                                      (id spk_n6_y8_best)
+                                                      (id spk_n7_y8_best)
                                                     )
                                                     x
                                                   )
@@ -2509,61 +2478,30 @@
                                     (var (id y7_self) x)
                                     (reference (id empty))
                                   )
-                                  (= (var (id y7_done) x) false)
-                                  (=
-                                    (var
-                                      (id y7_out)
-                                      (uniontype
-                                        (nominal x (id I32) x val x)
-                                        (nominal x (id None) x x x)
-                                      )
-                                    )
-                                    (reference (id None))
-                                  )
-                                  (for
-                                    (let (id y7_x) x)
-                                    (seq
+                                  (try
+                                    (seq:scope
                                       (call
-                                        (.
-                                          (reference (id y7_self))
-                                          (id values)
-                                        )
+                                        (reference (id y7_self))
+                                        (positionalargs (seq 0))
                                         x
-                                        x
-                                        x
+                                        ?
                                       )
                                     )
-                                    (seq
-                                      (=
-                                        (reference (id y7_out))
-                                        (reference (id y7_x))
-                                      )
-                                      (= (reference (id y7_done)) true)
-                                      (if:scope
-                                        (seq (reference (id y7_done)))
-                                        (seq:scope (break x))
-                                        x
-                                      )
-                                    )
-                                    x
-                                  )
-                                  (if:scope
-                                    (seq (reference (id y7_done)))
-                                    (seq:scope (reference (id y7_out)))
                                     (seq:scope (reference (id None)))
+                                    x
                                   )
                                 )
                               )
                               (cases:scope
                                 (case:scope
                                   (let
-                                    (id spk_n7_s)
+                                    (id spk_n4_s)
                                     (nominal x (id I32) x val x)
                                   )
                                   x
                                   (seq
                                     (call
-                                      (. (reference (id spk_n7_s)) (id string))
+                                      (. (reference (id spk_n4_s)) (id string))
                                       x
                                       x
                                       x

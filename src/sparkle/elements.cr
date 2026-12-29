@@ -12,6 +12,9 @@ module Sparkle
     # The longest text of a term that is written out where it is used.
     SHORT = 40
 
+    # The definition of an alias.
+    ALIAS = /\A\(= (u_element_\w+) (.*)\)\z/m
+
     # The name of the type of `type`'s values, when each of them `is` itself
     # and is not nil; nil for a float, or a type that may hold one.
     private def kind(type : TypeNode?) : String?
@@ -206,6 +209,18 @@ module Sparkle
       @definitions << "(= #{sym} #{text})"
       @untyped << sym if int && untyped?(text)
       sym
+    end
+
+    # The symbols in the claim of `query`, and in what the aliases among
+    # them stand for.
+    private def mentioned(query : Smt::Query) : Set(String)
+      texts = query.facts.compact_map { |fact| (found = fact.match(ALIAS)) ? {found[1], found[2]} : nil }.to_h
+      seen = Set(String).new
+      queue = [query.claim]
+      while text = queue.pop?
+        text.scan(/[A-Za-z_]\w*/) { |found| queue << texts.fetch(found[0], "") if seen.add?(found[0]) }
+      end
+      seen
     end
 
     # The block's result; the facts it adds, which are about new symbols
