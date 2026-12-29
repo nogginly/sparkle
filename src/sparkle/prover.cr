@@ -1401,7 +1401,7 @@ module Sparkle
       if recv.nil? && Rules::CONVERSIONS.has_key?(e.name)
         return unknown(e)
       end
-      if found = recv.try { |value| pony_conversion(e, value) }
+      if found = recv.try { |value| pony_conversion(e, value) || reported_sum(e, value) }
         return found
       end
       receiver = recv ? term(recv) : nil
@@ -1416,6 +1416,31 @@ module Sparkle
       return unless PONY_CONVERSIONS.includes?(e.name) && e.args.empty?
       v = value(recv)
       plain?(recv) && v.int ? wrapped(v, PONY_TARGETS[e.name]) : fresh("value")
+    end
+
+    # The operator of each of Pony's operations that report an overflow.
+    REPORTED = {"addc" => "+", "subc" => "-", "mulc" => "*", "divc" => "/"}
+
+    # `a.addc(b)` and the like on integers: the result, known when it fits,
+    # and whether it does not; nil for any other call.
+    private def reported_sum(e : Call, recv : Expr) : Term?
+      op = REPORTED[e.name]? || return
+      type = value_type(recv) || Smt.integer(receiver_type(e)) || return
+      return unless e.args.size == 1 && e.named.empty?
+      a, b = value(recv), value(e.args[0])
+      return unless a.int && b.int
+      {a, b}.each { |side| @facts << Smt.in_range(side.text, type) if unbounded?(side) }
+      exact = op == "/" ? Smt.quotient(a.text, b.text) : "(#{op} #{a.text} #{b.text})"
+      fits = Smt.in_range(exact, type)
+      fits = "(and (not (= #{b.text} 0)) #{fits})" if op == "/"
+      result = fresh("sum", type)
+      @facts << "(=> #{fits} (= #{result.text} #{exact}))"
+      tuple([result, Term.new("(not #{fits})", false, present: "true")])
+    end
+
+    # The type a round printed for the receiver of `e`.
+    private def receiver_type(e : Call) : TypeNode?
+      @receivers[{@path, e.name_line, e.name_col}]?.try { |printed| PonyType.parse(printed) }
     end
 
     # `x.nil?`; nil for any other call.

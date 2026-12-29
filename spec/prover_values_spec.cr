@@ -300,4 +300,36 @@ describe "what the prover knows of values" do
       end
       SPK
   end
+
+  it "knows whether addc and the like fit, and what they give when they do" do
+    judged(<<-SPK).should eq ["3 proved", "3 proved", "9 counterexample", "13 proved", "18 proved", "19 proved", "24 counterexample"]
+      class Till
+        def add(n : Int32, k : Int32) : Int32
+          guarantees k != 1 || n == Int32.max_value || result == n + k
+          sum, over = n.addc(k)
+          return 0 if over
+          sum
+        end
+        def wrong(n : UInt8) : UInt8
+          guarantees n == 0 || result == 0
+          n.subc(1)[0]
+        end
+        def less(n : UInt8) : UInt8
+          guarantees n == 0 ? result == 0 : result == n - 1
+          d = n.subc(1)
+          d[1] ? 0 : d[0]
+        end
+        def half(n : Int8, k : Int8) : Int8
+          guarantees k != 0 || result == 0
+          guarantees k != 2 || result == n / 2
+          q, bad = n.divc(k)
+          bad ? 0 : q
+        end
+        def fits(a : UInt64, b : UInt64) : Bool
+          guarantees result
+          !a.mulc(b)[1]
+        end
+      end
+      SPK
+  end
 end

@@ -218,6 +218,32 @@ main.spk:19:5: expects @items.size > 0 of Stack.pop: counterexample
 - In a loop, say what stays true of the object: `maintains stack.size == i`, where `size` is a getter.
 - To prove a call on an object you were given, state what you need in your own `expects`, through a getter, or test it first and handle the other case. The prover does not know that object's state, so the call itself stays `not covered`.
 
+## Refusing what does not fit
+
+`expects` stops the program when the caller breaks it. To refuse instead, use `addc`: the prover knows whether the sum fitted, and the sum when it did.
+
+```crystal
+class Till
+  maintains @taken >= 0
+
+  @taken : Int32 = 0
+
+  def ref coin(amount : Int32) : Bool
+    expects amount >= 1, amount <= 5
+    guarantees @taken == old(@taken) + (result ? amount : 0)
+
+    sum, over = @taken.addc(amount)
+    return false if over
+    @taken = sum
+    true
+  end
+end
+```
+
+```prove
+main.spk:8:16: guarantees @taken == old(@taken) + (result ? amount : 0): proved
+```
+
 ## An index and a size
 
 An array that is filled later is empty at first, and then no index is below its size. An invariant that ties an index to it says either that the array is empty, or that the index is below its size. Here `@slots` is empty until the first `push!`, and `@last` is where the newest element is:
