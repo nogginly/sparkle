@@ -164,7 +164,7 @@ module Sparkle
 
       stmts = views(m, !(m.expects.empty? && guarantees.empty?))
       stmts.concat(expects)
-      stmts.concat(old_values)
+      stmts.concat(old_values(m))
       call : Expr = Call.new(m.line, m.col, nil, body_name, m.params.map { |param| argument(param) }, [] of NamedArg, nil, true, m.line, m.col)
       call = Begin.new(m.line, m.col, [call] of Expr, [maintains_call(m), Raise.new(m.line, m.col)] of Expr, nil) if partial && checked
       ret = m.ret
@@ -231,10 +231,12 @@ module Sparkle
       stmts
     end
 
-    private def old_values : Array(Expr)
+    # The values that `old` keeps, each under a name declared where `m` is:
+    # a name must not be used before its place in the source.
+    private def old_values(m : Method) : Array(Expr)
       @olds.flat_map do |name, old, value|
         keep = Call.new(old.line, old.col, TypeRef.new(old.line, old.col, NamedType.new(old.line, old.col, SUPPORT)), "keep", [ident(old, name)] of Expr, [] of NamedArg, nil, true, old.line, old.col)
-        [Assign.new(old.line, old.col, ident(old, name), value, nil), keep] of Expr
+        [Assign.new(old.line, old.col, ident(m, name), value, nil), keep] of Expr
       end
     end
 

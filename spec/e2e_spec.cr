@@ -456,6 +456,34 @@ describe "end to end" do
       err.should contain "a constant's value must be a literal for now"
     end
 
+    it "compares an element with what `old` keeps of it" do
+      source = <<-SPK
+        class C
+          @s : Array(Int32) = [1]
+
+          def self.new
+          end
+
+          def ref add(v : Int32)
+            guarantees @s[0]? == old(@s[0]?)
+            guarantees @s.last? == old(@s.last?)
+            @s << v
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            C.new.add(1)
+            env.out <~ print("kept")
+            C.new.add(2)
+          end
+        end
+        SPK
+      code, _, err = run_source(source)
+      code.should eq 1
+      err.should contain "guarantees @s.last? == old(@s.last?)"
+    end
+
     it "runs the parts of an interpolated string left to right" do
       source = <<-'SPK'
         class Log
