@@ -377,6 +377,7 @@ Pony has no operator precedence, so every nested binary expression is grouped, a
 | `x == nil`, `x != nil` | `x is None`, `x isnt None` |
 | `a << b` | `a.shl(b)` when `a` is an integer, by its type from a round, as narrowing reads a subject's, or a bare integer literal; otherwise `a.push(b)` |
 | `a += b` (also `-= *= /= %=`) | `a = a + b`, checked on integers (see *Checked arithmetic*) |
+| `a[k]! += b`, `x.n += b`, `k` or `x` with an effect | `(var spk_r1 = k(); a(spk_r1)? = a(spk_r1)? + b)`: each part of the place is computed once, before `b`. When `b` may have an effect, an index that reads a field is bound too |
 | `c ? a : b` | `if c then a else b end` |
 | `a...b` / `a..b` | `Range[USize].till(a, b)` / `Range[USize].through(a, b)`, adding `use "collections"` if missing *(typeless: the element type is fixed at `USize`)* |
 

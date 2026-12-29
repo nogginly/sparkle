@@ -973,8 +973,42 @@ module Sparkle
       value ? with_value(e, result, reference(name, at(target))) : result
     end
 
-    # `target = target op value`, or `recv.set_n(recv.n() op value)` for a setter.
+    # `target = target op value`, or `recv.set_n(recv.n() op value)` for a
+    # setter. What `target` holds that has an effect is computed once, first.
     private def other_op_assign(e : OpAssign, target : Expr, kind : Tk) : Node
+      binds = [] of Expr
+      target = once(target, effects?(e.value), binds)
+      return place_op_assign(e, target, kind) if binds.empty?
+      parts = binds.flat_map { |bind| [expr(bind), @tree.node(Tk::SEMI, at(e))] }
+      @tree.node(Tk::SEQ, at(e), parts << place_op_assign(e, target, kind))
+    end
+
+    # The place `target` with each of its parts that has an effect read from
+    # a local, which an assignment added to `binds` sets; and, where the
+    # value assigned may change fields, each index that reads one.
+    private def once(target : Expr, changing : Bool, binds : Array(Expr)) : Expr
+      place = target.dup
+      case place
+      when Call      then place.recv = place.recv.try { |recv| effects?(recv) ? bound(recv, binds) : recv }
+      when FieldRead then place.recv = bound(place.recv, binds) if effects?(place.recv)
+      when Index
+        place.recv = bound(place.recv, binds) if effects?(place.recv)
+        place.args = place.args.map do |arg|
+          reads = changing && Walk.find(arg) { |e| e.is_a?(IVarRef | FieldRead | Call) }
+          reads || effects?(arg) ? bound(arg, binds) : arg
+        end
+      end
+      place
+    end
+
+    private def bound(part : Expr, binds : Array(Expr)) : Expr
+      @bound += 1
+      name = Ident.new(part.line, part.col, "spk_r#{@bound}")
+      binds << Assign.new(part.line, part.col, name, part, nil)
+      name
+    end
+
+    private def place_op_assign(e : OpAssign, target : Expr, kind : Tk) : Node
       case target
       when Call
         name_at = {target.name_line, target.name_col}
