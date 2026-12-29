@@ -104,6 +104,7 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - Branch `strict-guarantees`, stacked on `exercise-set2-fixes`: `prove --strict` also lists a method that changes a field and states no `guarantees` (spec §6; `Coverage::Entry#gap`). The user's decision, after Haiku left two such methods in exercise 8. The count of methods that state a contract is unchanged.
 - Branch `prove-addc`, stacked on `strict-guarantees`: the prover knows `addc`, `subc`, `mulc` and `divc` (`Prover#reported_sum`), which the second run of set2's exercise 2 tried and gave up. In that run, on `exercise-set2-fixes`, a local model proved all of the vending machine.
 - Branch `clause-elements`, stacked on `prove-addc`: a sum inside a `? :` of a `maintains` has a type (`ClauseTypes#ternary`), and a clause may compare a generic's optional element (`PonyType`'s `viewpoint`). Both came from the first run of set2's exercise 3, a ring buffer: 50 proved, yet a `push` into the wrong slot is proved too, as the prover does not know which value an element holds. That is the candidate for the next piece of prover work.
+- Branch `elements-design`, stacked on `clause-elements`: [docs/elements-design.md](docs/elements-design.md), a proposal for proving what an array's element holds. Its four decisions are open; nothing is built.
 
 ## What's next
 
