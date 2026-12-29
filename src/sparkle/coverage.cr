@@ -6,15 +6,23 @@ module Sparkle
   # Which methods of a program state a contract.
   class Coverage
     # A method that could state a contract; `label` is `Stack.push`, and
-    # `clauses` where each clause that states one was written.
-    record Entry, file : String, line : Int32, col : Int32, label : String, clauses : Array({String, Int32, Int32}) do
+    # `clauses` where each clause that states one was written. `promises`
+    # are those of its `guarantees` when it changes its object's fields, and
+    # so owes one; nil when it does not.
+    record Entry, file : String, line : Int32, col : Int32, label : String, clauses : Array({String, Int32, Int32}), promises : Array({String, Int32, Int32})? = nil do
       def stated? : Bool
         !clauses.empty?
       end
 
+      # What the method leaves unsaid, for `--strict`; nil when nothing.
+      def gap : String?
+        return "#{label} states no contract" unless stated?
+        "#{label} changes a field, and no `guarantees` says how" if promises.try(&.empty?)
+      end
+
       # The entry, less the clauses written at `hollow`, which say nothing.
       def without(hollow : Array({String, Int32, Int32})) : Entry
-        copy_with(clauses: clauses - hollow)
+        copy_with(clauses: clauses - hollow, promises: promises.try { |list| list - hollow })
       end
     end
 
@@ -54,7 +62,8 @@ module Sparkle
         type = Rules.without_holders(decl.name)
         next [] of Entry if Rules.inline_only?(decl)
         decl.methods.select { |method| counts?(decl, method) }.map do |method|
-          Entry.new(File.basename(file), method.name_line, method.name_col, "#{type}.#{method.name}", clauses(decl, method, file))
+          promises = places(method.guarantees, file) if method.kind != "be" && changes_field?(decl, method)
+          Entry.new(File.basename(file), method.name_line, method.name_col, "#{type}.#{method.name}", clauses(decl, method, file), promises)
         end
       end
     end
@@ -106,7 +115,12 @@ module Sparkle
     private def clauses(decl : TypeDecl, m : Method, file : String) : Array({String, Int32, Int32})
       found = m.expects + m.guarantees
       found += decl.maintains if m.kind == "be" && !m.name.starts_with?('_')
-      found.map { |clause| (source = clause.source) ? {source.file, source.line, source.col} : {file, clause.line, clause.col} }
+      places(found, file)
+    end
+
+    # Where each of `clauses` was written.
+    private def places(clauses : Array(Clause), file : String) : Array({String, Int32, Int32})
+      clauses.map { |clause| (source = clause.source) ? {source.file, source.line, source.col} : {file, clause.line, clause.col} }
     end
 
     private def getter?(m : Method) : Bool

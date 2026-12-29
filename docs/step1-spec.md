@@ -946,6 +946,7 @@ A proof says nothing of a promise nobody wrote, so after the report `prove` says
 - **Left out** are constructors, for which `maintains` speaks; abstract methods, whose clauses count for the types that take them over; methods that cannot take a clause, which are `tag`, yielding and inline-only ones; a getter whose body is one expression, which the prover reads in place; a setter that only assigns its argument; and a method that returns a `String` and cannot change its object, as clauses say little about text.
 - **A method states a contract** when it has an `expects` or a `guarantees`. A handler, which cannot have `guarantees`, also does when its type has a `maintains`.
 - **A clause that says nothing** (below) does not count, if it is a `guarantees` or a `maintains`. One that says little does.
+- **A method that changes a field owes a `guarantees`.** `--strict` also lists one that states only `expects`, `Shop.sell changes a field, and no `guarantees` says how`, and exits with status 1. Changing a field is judged as for a handler, above. A handler, which cannot have one, is not listed, and nor does the type's `maintains` answer for a method: it says what is always true, not what the call did. The count of methods that state a contract is unchanged.
 - `build --prove` and certificates leave the line out.
 
 **Clauses that say nothing.** Before that line `prove` names each clause of the root package's types and methods that is empty, as z3 sees it. No verdict changes.

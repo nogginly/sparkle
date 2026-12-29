@@ -358,7 +358,8 @@ stack.spk:11:11: Stack.clear states no contract
 
 With `--strict` the exit code is 1 while any is listed. To satisfy it:
 
-- A method needs an `expects` or a `guarantees`. Say what it did: `guarantees @items.empty?`.
+- A method needs an `expects` or a `guarantees`.
+- A method that changes a field needs a `guarantees`, which says how: `guarantees @items.empty?`. An `expects` alone gives `Shop.sell changes a field, and no `guarantees` says how`, as what it did could be anything that `maintains` allows.
 - A message handler that changes a field needs an `expects`, or a `maintains` on its actor.
 - A `_` helper is a method like any other: its callers know of it only what its clauses say. Its type's `maintains` is not checked after it, so state what it leaves true.
 - Constructors, plain getters and setters, and methods that only print or return text are not counted.

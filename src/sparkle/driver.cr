@@ -233,7 +233,8 @@ module Sparkle
     # clauses that say nothing, and how many methods state a contract.
     # Returns 1 when a check may fail, a method's `expects` cannot all hold,
     # the solver gave up, or the program does not compile. With `strict`,
-    # also lists the methods that state no contract, and returns 1 when
+    # also lists the methods that state no contract, or that change a field
+    # and state no `guarantees`, and returns 1 when
     # there are any, a `guarantees` or `maintains` that says nothing, or a
     # `trusted` method that need not be one or that uses no library.
     def self.prove(path : String, output : IO = STDOUT, err : IO = STDERR, strict : Bool = false) : Int32
@@ -245,10 +246,10 @@ module Sparkle
       hollow = proof.empties.select { |empty| empty.kind == :hollow }.map { |empty| {empty.path, empty.line, empty.col} }
       coverage = proof.coverage.map(&.without(hollow))
       Coverage.summary(coverage).try { |line| output.puts line }
-      silent = strict ? coverage.reject(&.stated?) : [] of Coverage::Entry
-      silent.each { |entry| output.puts "#{entry.file}:#{entry.line}:#{entry.col}: #{entry.label} states no contract" }
+      gaps = strict ? coverage.compact_map { |entry| entry.gap.try { |gap| "#{entry.file}:#{entry.line}:#{entry.col}: #{gap}" } } : [] of String
+      gaps.each { |line| output.puts line }
       return 1 if proof.empties.any? { |empty| empty.kind == :impossible } || (strict && !(hollow.empty? && misplaced.empty?))
-      silent.empty? && proof.results.none?(&.verdict.in?(:counterexample, :unknown)) ? 0 : 1
+      gaps.empty? && proof.results.none?(&.verdict.in?(:counterexample, :unknown)) ? 0 : 1
     end
 
     # What `prove` found: its results, its report, the inliner's origins
