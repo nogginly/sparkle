@@ -67,6 +67,14 @@ describe Smt do
       end
     end
 
+    it "asks again when z3 crashes before it has read the query" do
+      long = Array.new(5000) { |i| "(declare-const x#{i} Int)" }
+      with_crashing_z3(1) { z3_verdict("(= (+ 1 1) 2)", long).verdict.should eq :proved }
+      with_crashing_z3(9) do
+        expect_raises(Smt::Failure, /z3 stopped early \(SEGV\)/) { z3_verdict("(= (+ 1 1) 2)", long) }
+      end
+    end
+
     it "proves a true claim" do
       z3_verdict("(= (+ 1 1) 2)").verdict.should eq :proved
     end

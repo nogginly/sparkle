@@ -68,13 +68,14 @@ module Sparkle
 
     # Answers each query with one z3 process; raises `Failure` when z3 cannot
     # be run. A counterexample's integers are the smallest that break the
-    # claim, each in turn, so that every version of z3 gives the same ones.
+    # claim, each in turn, so that every version of z3 gives the same ones,
+    # unless finding them takes longer than `SMALLEST_MS`.
     def self.answer(queries : Array(Query), timeout_ms : Int32 = 5000) : Array(Answer)
       return [] of Answer if queries.empty?
       answers = run(queries, timeout_ms, minimize: false)
       found = (0...queries.size).select { |i| answers[i].verdict == :counterexample && !queries[i].shown.empty? }
       return answers if found.empty?
-      smallest = run(found.map { |i| queries[i] }, timeout_ms, minimize: true)
+      smallest = run(found.map { |i| queries[i] }, SMALLEST_MS, minimize: true)
       found.each_with_index do |i, k|
         answers[i] = smallest[k] if smallest[k].verdict == :counterexample && !smallest[k].values.empty?
       end
@@ -119,6 +120,9 @@ module Sparkle
 
     ATTEMPTS = 3
 
+    # How long z3 may look for the smallest values of one counterexample.
+    SMALLEST_MS = 1000
+
     # What z3 prints for `script`, on its output and its errors. z3 can
     # crash, rarely, on a script it answers the next time, so it is asked
     # again then.
@@ -127,12 +131,24 @@ module Sparkle
       loop do
         output = IO::Memory.new
         error = IO::Memory.new
-        status = Process.run("z3", ["-in", "-smt2"], input: IO::Memory.new(script), output: output, error: error)
+        status = tell(script, output, error)
         return {output.to_s, error.to_s, status} if status.normal_exit? || attempt == ATTEMPTS
         attempt += 1
       end
-    rescue File::NotFoundError | IO::Error
+    rescue File::Error
       raise Failure.new("z3 not found: install it (apt install z3, brew install z3, or pip install z3-solver) to use `sparkle prove`")
+    end
+
+    # Runs z3 on `script`. One that crashes before it has read all of it
+    # breaks the pipe, and its status tells of that.
+    private def self.tell(script : String, output : IO, error : IO) : Process::Status
+      process = Process.new("z3", ["-in", "-smt2"], input: :pipe, output: output, error: error)
+      begin
+        process.input.print(script)
+        process.input.close
+      rescue IO::Error
+      end
+      process.wait
     end
 
     # `query` as an SMT-LIB file of its own, for any solver: `unsat`

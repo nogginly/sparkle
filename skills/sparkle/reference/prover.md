@@ -103,6 +103,31 @@ primitive Digits
 end
 ```
 
+A clause can also say what one slot holds, with `a[i]?`, `a.first?` or `a.last?`:
+
+```crystal
+class Scores
+  @scores : Array(Int32) = [] of Int32
+
+  def ref add(score : Int32)
+    guarantees @scores.last? == score, @scores.size == old(@scores.size) + 1
+    @scores << score
+  end
+
+  def ref swap(i : USize, j : USize)
+    expects i < @scores.size, j < @scores.size
+    guarantees @scores[i]? == old(@scores[j]?), @scores[j]? == old(@scores[i]?)
+    x = @scores[i]! rescue unreachable
+    y = @scores[j]! rescue unreachable
+    @scores[i]! = y rescue unreachable
+    @scores[j]! = x rescue unreachable
+  end
+end
+```
+
+- **After a loop or a call**, a slot holds what their clauses say, and is unknown otherwise.
+- **Objects, and a type parameter `T`:** ask with `is`, as `guarantees @items.last? is item`. `==` on an object runs its own code. On a `T` it is proved unless the program uses the type with a float, an interface or an optional: a NaN is not itself.
+
 ## Unshared arrays
 
 A local array stays unshared while only this method can reach it: a new array, or one a primitive's method made from plain values, until it is stored, assigned to another name, or passed to a call that may keep it. Passing it to a primitive's method that returns nothing, an integer, a `Bool` or a `String`, with plain values or arrays of integers as its other arguments, does not share it, and a field passed to such a method stays kept to itself. If the method takes the array as `box` or `val`, what was known of it stays known. A `recover` block's array is unshared from then on.
@@ -317,19 +342,32 @@ class Queue
   def ref push(x : Int64)
     expects @count < @slots.size
     guarantees @count == old(@count) + 1, @head == old(@head)
+    guarantees @slots[old(@tail)]? == x
 
     @slots[@tail]! = x rescue unreachable
     @tail = (@tail + 1) % @slots.size
     @count += 1
+  end
+
+  def ref shift : Int64
+    expects @count > 0
+    guarantees result == old(@slots[@head]?), @count == old(@count) - 1
+
+    x = @slots[@head]! rescue unreachable
+    @head = (@head + 1) % @slots.size
+    @count -= 1
+    x
   end
 end
 ```
 
 ```prove
 main.spk:4:13: maintains @tail == (@head + @count) % @slots.size after Queue.push: proved
+main.spk:14:16: guarantees @slots[old(@tail)]? == x: proved
+main.spk:23:16: guarantees result == old(@slots[@head]?): proved
 ```
 
-Which value went into the slot is beyond the prover (below), so give it an example in `spec/` that reads values back after the indices have wrapped.
+Write such a clause for each method that stores or takes a value: with `@slots[@head]! = x` in `push`, only `guarantees @slots[old(@tail)]? == x` has a counterexample. It does not say that the other slots are left alone, and no clause can yet, so keep an example in `spec/` that reads values back after the indices have wrapped.
 
 ## What it cannot model
 
@@ -337,10 +375,10 @@ A clause with one of these is `not covered`:
 
 | A clause that | Such as |
 |---|---|
-| compares two strings, or reads a string's size | `result == t`, `result == t.size` |
+| reads a string's size | `result == t.size` |
+| compares two objects with `==`, which is code of their own | `@items.last? == item`; use `is` |
 | is about floats | `result >= 0.0` |
 | reads a hash | `result == @h.size` |
-| reads an element | `result == @xs[0]!` |
 | calls a method with a block, other than `all?`, or calls `includes?` | `@xs.any? { \|x\| x > 3 }`, `@xs.includes?(3)` |
 | calls your own method with an argument | `ok?(result)` |
 | calls another object's getter | `result == b.n`, for a parameter `b` |

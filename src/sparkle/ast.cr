@@ -35,6 +35,17 @@ module Sparkle
     def self.alike?(a, b) : Bool
       a == b
     end
+
+    # Each node directly inside this one, types included.
+    def each_node(&visit : Node -> Nil) : Nil
+    end
+
+    protected def self.nodes(value, visit : Node -> Nil) : Nil
+      case value
+      when Node         then visit.call(value)
+      when Array, Tuple then value.each { |each| nodes(each, visit) }
+      end
+    end
   end
 
   macro node(name, parent, *fields)
@@ -55,6 +66,12 @@ module Sparkle
           {% end %}
         {% end %}
         true
+      end
+
+      def each_node(&visit : Node -> Nil) : Nil
+        {% for f in fields %}
+          Node.nodes(@{{ f.var }}, visit)
+        {% end %}
       end
 
       def_clone

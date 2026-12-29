@@ -94,6 +94,7 @@ What `sparkle prove` can show, and what it needs from you.
 2. [A primitive that hands the array back](prover/primitive-that-returns-the-array.md): returning is a way of keeping.
 3. [A conversion the prover cannot model](prover/unmodelled-conversion.md): kept checks are the facts dropped ones stand on.
 4. [What `push` and `shift?` must say](prover/push-and-shift.md): the facts behind a proved buffer.
+5. [A promise about one slot](prover/a-promise-about-one-slot.md): true clauses that leave something out.
 
 ## Certificates
 

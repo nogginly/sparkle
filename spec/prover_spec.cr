@@ -1797,14 +1797,21 @@ describe "sparkle prove" do
           expects xs.all? { |c| c < 100 }
           0
         end
+
+        def given!(xs : ref Array(U32), i : USize, x : U32) : U32
+          expects xs.all? { |c| c < 100 }
+          xs[i]! = x
+          xs[i]! + 1
+        end
       end
       SPK
     lines.should contain "p.spk:4:5: overflow: proved"
     lines.should contain "p.spk:11:14: overflow: proved"
-    lines.should contain "p.spk:19:5: overflow: counterexample"
+    lines.should contain "p.spk:19:5: overflow: proved"
     lines.should contain "p.spk:25:5: overflow: proved"
     lines.should contain "p.spk:32:5: expects xs.all? { |c| c < 100 } of Grid.take: proved"
     lines.should contain "p.spk:38:5: expects xs.all? { |c| c < 100 } of Grid.take: counterexample, when x = 100"
+    lines.join('\n').should match /^p\.spk:49:5: overflow: counterexample, when .*x = 4294967295/m
   end
 
   it "keeps what all? says through a loop that writes elements, and a read with a default" do

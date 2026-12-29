@@ -103,6 +103,7 @@ module Sparkle
       when Binary     then binary(e)
       when Call       then call(e)
       when Ternary    then ternary(e)
+      when Index      then index(e)
       else                 integer(declared(e))
       end
     end
@@ -120,9 +121,20 @@ module Sparkle
       type
     end
 
+    # The index of an array is a `USize`.
+    private def index(e : Index) : String?
+      walk(e.recv)
+      e.args.each do |arg|
+        known = walk(arg)
+        settle(arg, "USize") if known.nil? && declared(e.recv).as?(NamedType).try(&.name) == "Array"
+      end
+      integer(declared(e))
+    end
+
     # Both sides of an operation have one type, so either gives the other's.
     private def binary(e : Binary) : String?
       left, right = walk(e.left), walk(e.right)
+      return left || right if e.op == "||"
       return unless ARITHMETIC.includes?(e.op) || COMPARISON.includes?(e.op)
       type = left || right
       return if type.nil? || (left && right && left != right)
@@ -222,6 +234,7 @@ module Sparkle
         type = declared(recv)
       end
       return unless type.is_a?(NamedType)
+      return element(type) if type.name == "Array" && e.name.in?("first?", "last?")
       if decl = @named[type.name]?
         found = returned(decl, e.name)
         return found if found || !SIZED.includes?(type.name)

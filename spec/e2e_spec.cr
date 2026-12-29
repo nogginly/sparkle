@@ -456,6 +456,79 @@ describe "end to end" do
       err.should contain "a constant's value must be a literal for now"
     end
 
+    it "computes the place of a compound assignment once" do
+      source = <<-'SPK'
+        class C
+          property z : Int32 = 5
+          @runs : Int32 = 0
+          @i : USize = 0
+          @c : Array(Int32) = [10, 20, 30]
+
+          def self.new
+          end
+
+          def ref next_index : USize
+            @runs += 1
+            @runs.to_usize
+          end
+
+          def ref me : ref C
+            @runs += 100
+            self
+          end
+
+          def ref move : Int32
+            @i = 2
+            1
+          end
+
+          def ref go(out : tag OutStream)
+            @c[next_index]! += 1 rescue nil
+            @c[@i]! += move rescue nil
+            me.z += 1
+            out <~ print("#{@runs} #{@c[0]?} #{@c[1]?} #{@c[2]?} #{@z}")
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            C.new.go(env.out)
+          end
+        end
+        SPK
+      code, out, err = run_source(source)
+      err.should eq ""
+      {code, out}.should eq({0, "101 11 21 30 6\n"})
+    end
+
+    it "compares an element with what `old` keeps of it" do
+      source = <<-SPK
+        class C
+          @s : Array(Int32) = [1]
+
+          def self.new
+          end
+
+          def ref add(v : Int32)
+            guarantees @s[0]? == old(@s[0]?)
+            guarantees @s.last? == old(@s.last?)
+            @s << v
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            C.new.add(1)
+            env.out <~ print("kept")
+            C.new.add(2)
+          end
+        end
+        SPK
+      code, _, err = run_source(source)
+      code.should eq 1
+      err.should contain "guarantees @s.last? == old(@s.last?)"
+    end
+
     it "runs the parts of an interpolated string left to right" do
       source = <<-'SPK'
         class Log

@@ -7,6 +7,7 @@ require "./smt"
 require "./dispatch"
 require "./reach"
 require "./drops"
+require "./instances"
 
 module Sparkle
   # Proves, one method at a time, that a package's checks cannot fail
@@ -83,8 +84,9 @@ module Sparkle
     # an object the prover follows is named by its variable `$k` (see
     # `Objects` below). `present` says when the value is not nil: `true` for
     # one whose type has no nil, and nil when that is not known. A member of
-    # the enum `members` is the integer of its place in it.
-    private record Term, text : String, int : Bool, array : String? = nil, present : String? = nil, object : String? = nil, members : String? = nil, parts : Array(Term)? = nil do
+    # the enum `members` is the integer of its place in it. `kind` names the
+    # type of a value that `is` itself, when that is known (see `Elements`).
+    private record Term, text : String, int : Bool, array : String? = nil, present : String? = nil, object : String? = nil, members : String? = nil, parts : Array(Term)? = nil, kind : String? = nil do
       # Whether its type is known to allow nil.
       def optional? : Bool
         !present.nil? && present != "true"
@@ -100,24 +102,36 @@ module Sparkle
     PRESENT = "(and true)"
 
     # What `a.all? { |x| P }` in a clause says of each element: `P`'s
-    # text with `ELEMENT` for `x`, for arrays of the element type `type`.
+    # text with `ELEMENT` for `x`, and `HELD` for that it is not nil, for
+    # arrays of the element type `type`.
     private record Template, type : String, text : String, int : Bool do
-      def of(v : String) : String
-        text.gsub(ELEMENT, v)
+      # What it says of `v`; nil when `v` is not known as such an element.
+      def of(v : Term) : String?
+        return if v.present.nil? && text.includes?(HELD)
+        return unless v.int == int || v.present == "false"
+        text.gsub(ELEMENT, v.text).gsub(HELD, v.present)
       end
     end
 
     ELEMENT = "%element%"
+    HELD    = "%held%"
 
     # How a state of an array's contents came from the state `from`: made
-    # with `values` as its elements, one added or replaced, some removed,
-    # all removed, or, joined, the state in `joins` whose guard holds.
-    private record Change, from : String?, kind : Kind, values = [] of Term, joins = [] of {String, String} do
+    # with `values` as its elements, filled with one value, one added at the
+    # end or the front, one replaced or deleted, the last or the first
+    # removed, all removed, or, joined, the state in `joins` whose guard
+    # holds. `at` is the index of the element that was added at the end,
+    # replaced or deleted, or the size of a filled array.
+    private record Change, from : String?, kind : Kind, values = [] of Term, joins = [] of {String, String}, at = "" do
       enum Kind
         Made
+        Filled
         Added
+        Fronted
         Replaced
-        Removed
+        Popped
+        Shifted
+        Deleted
         Cleared
         Joined
       end
@@ -166,6 +180,10 @@ module Sparkle
     @shared = {} of String => Array(String)
     @contents = {} of String => Change
     @definitions = [] of String
+    @read = {} of String => Term
+    @names = {} of String => String
+    @functions = Set(String).new
+    @literals = {} of String => Int32
 
     # The variables made for values whose type is not known.
     @untyped = Set(String).new
@@ -239,6 +257,7 @@ module Sparkle
       end
       @predicates = Rules.enum_predicates(@programs)
       @reach = Reach.new(@programs, @named)
+      @instances = Instances.new(@programs, @named)
       @dispatch = Dispatch.new(@named)
       @programs.each { |program| program.items.each { |item| @clause_types.merge!(ClauseTypes.of(item, @named)) if item.is_a?(TypeDecl) } }
       @programs.each_with_index { |program, i| program.items.each { |item| @homes[item.object_id] = @files[i] } }
@@ -327,7 +346,7 @@ module Sparkle
       @obligations.map do |obligation|
         answer = obligation.query ? answers.next : nil
         if answer.is_a?(Smt::Answer)
-          used = obligation.query.try(&.claim.scan(/[A-Za-z_]\w*/).map(&.[0]).to_set) || Set(String).new
+          used = answer.verdict == :counterexample ? obligation.query.try { |query| mentioned(query) } || Set(String).new : Set(String).new
           values = answer.values.compact_map { |sym, value| (name = obligation.names[sym]?) && used.includes?(sym) ? {name, value} : nil }
           if (through = obligation.through) && answer.verdict != :proved
             hidden = obligation.copy_with(what: "not covered", reason: "#{obligation.what}: #{through}")
@@ -447,8 +466,8 @@ module Sparkle
       obligation(clause, what, claim)
       @facts.pop
       @obligations[-1] = @obligations[-1].copy_with(through: through, checked: false)
-    rescue Untranslatable
-      uncovered(clause, "#{what}: #{through || "it uses something the prover cannot model"}", checked: false)
+    rescue ex : Untranslatable
+      uncovered(clause, "#{what}: #{through || reason(ex)}", checked: false)
     end
 
     # The methods that must keep `decl`'s `maintains`.
@@ -506,6 +525,9 @@ module Sparkle
       @holding = {} of String => String
       @contents = {} of String => Change
       @definitions = [] of String
+      @read = {} of String => Term
+      @names = {} of String => String
+      @functions = Set(String).new
       @untyped = Set(String).new
       @objects = {} of String => TypeDecl
       @lost = {} of String => {String, Int32}
@@ -573,7 +595,7 @@ module Sparkle
       int = Smt.integer(type)
       bool = type.is_a?(NamedType) && type.name == "Bool"
       unless int || bool
-        @vars[name] = fresh(symbol, type: type) if optional?(type) || members(type) || type.is_a?(TupleType)
+        @vars[name] = fresh(symbol, type: type) if optional?(type) || members(type) || type.is_a?(TupleType) || kind(type)
         return
       end
       sym = symbol(symbol)
@@ -581,7 +603,7 @@ module Sparkle
       @facts << Smt.in_range(sym, int) if int
       @types[name] = int if int
       @inputs[sym] = name
-      @vars[name] = Term.new(sym, !bool, present: "true")
+      @vars[name] = Term.new(sym, !bool, present: "true", kind: kind(type))
     end
 
     private def symbol(base : String) : String
@@ -610,7 +632,8 @@ module Sparkle
       @facts << Smt.in_range(sym, int) if int
       @facts << member(sym, enum_name) if enum_name
       @untyped << sym unless int || bool || enum_name
-      Term.new(sym, !bool, present: never_nil?(type) ? "true" : nil, members: enum_name)
+      named = kind(type)
+      Term.new(sym, !bool, present: named || never_nil?(type) ? "true" : nil, members: enum_name, kind: named)
     end
 
     # A tuple of `parts`. An array or object in it is read as an unknown one.
@@ -627,7 +650,7 @@ module Sparkle
     private def again(name : String, int : String?, old : Term) : Term
       return fresh(name) if old.parts
       type = old.members.try { |enum_name| NamedType.new(0, 0, enum_name) } || (old.int ? nil : NamedType.new(0, 0, "Bool"))
-      fresh(name, int, type).copy_with(present: old.optional? ? flag : old.present)
+      fresh(name, int, type).copy_with(present: old.optional? ? flag : old.present, kind: old.kind)
     end
 
     # `value` held by a variable of the type `type`.
@@ -670,6 +693,11 @@ module Sparkle
       "(and (<= 0 #{term}) (< #{term} #{@enums[name].size}))"
     end
 
+    # Why a clause is not covered.
+    private def reason(ex : Untranslatable) : String
+      ex.message || "it uses something the prover cannot model"
+    end
+
     private def assume(clause : Clause) : Nil
       @facts << claimed(clause, lenient: true)
     rescue Untranslatable
@@ -682,8 +710,8 @@ module Sparkle
       @vars = @vars.merge({"result" => @result}.compact)
       term = claimed(clause)
       obligation(at, what, term, op, checked)
-    rescue Untranslatable
-      uncovered(at, "#{what}: it uses something the prover cannot model", op, checked: checked)
+    rescue ex : Untranslatable
+      uncovered(at, "#{what}: #{reason(ex)}", op, checked: checked)
     ensure
       @vars = saved if saved
     end
@@ -875,8 +903,10 @@ module Sparkle
       e.is_a?(StrLit | FloatLit | CharLit | HashLit) ? found.copy_with(present: "true") : found
     end
 
-    # A constant, or a member of an enum; nil for anything else.
+    # A constant, a member of an enum, or a string without interpolation;
+    # nil for anything else.
     private def named_value(e : Expr) : Term?
+      return string(e) if e.is_a?(StrLit)
       return unless e.is_a?(TypeRef) || e.is_a?(EnumRef)
       constant_ref(e).try { |v| return Term.new(Smt.number(v), true, present: "true") }
       place = @enums[e.enum_name]?.try(&.index(e.member)) if e.is_a?(EnumRef)
@@ -974,7 +1004,12 @@ module Sparkle
 
     # Whether `t` has a part whose type the walk did not know.
     private def unbounded?(t : Term) : Bool
-      @untyped.any? { |sym| t.text.includes?(sym) }
+      untyped?(t.text)
+    end
+
+    private def untyped?(text : String) : Bool
+      return false if @untyped.empty?
+      text.split(/\W+/).any? { |symbol| @untyped.includes?(symbol) }
     end
 
     # Walks one branch under `guard`, keeping what it changes apart.
@@ -1038,7 +1073,8 @@ module Sparkle
       presents = options.compact_map { |guard, term| (present = term.present) ? {guard, present} : nil }
       enums = options.compact_map { |_, term| term.members unless term.present == "false" }.to_set
       whole = options.all? { |_, term| term.members || term.present == "false" }
-      Term.new(text, same ? first.int : true, array, presents.size == options.size ? ite(presents) : nil, members: whole && enums.size == 1 ? enums.first : nil, parts: joined_parts(options))
+      kinds = options.compact_map { |_, term| term.kind || "" unless term.present == "false" }.to_set
+      Term.new(text, same ? first.int : true, array, presents.size == options.size ? ite(presents) : nil, members: whole && enums.size == 1 ? enums.first : nil, parts: joined_parts(options), kind: kinds.size == 1 ? kinds.first.presence : nil)
     end
 
     # The parts of the tuple that each guard selects, when all are tuples of
@@ -1129,10 +1165,11 @@ module Sparkle
         if e.op == "<<" && (arr = array_value(e.left)) && (id = arr.array)
           added = value(e.right)
           raise Untranslatable.new if @clause
-          changed(id, :added, [added])
+          changed(id, :added, [added], @vars[id].text)
           @vars[id] = Term.new("(+ #{@vars[id].text} 1)", true)
           return arr
         end
+        return identity(e) if e.op.in?("is", "isnt")
         l, r = value(e.left), value(e.right)
         bits(e, l, r) || unknown(e)
       end
@@ -1151,7 +1188,7 @@ module Sparkle
                  elsif l.int == r.int
                    "(#{COMPARE[e.op]} #{l.text} #{r.text})"
                  end
-      raise Untranslatable.new if @clause && compared.nil?
+      raise Untranslatable.new((OWN_EQUALITY if l.kind && l.kind == r.kind)) if @clause && compared.nil?
       compared ||= flag
       Term.new(e.op == "!=" ? "(not #{compared})" : compared, false, present: "true")
     end
@@ -1162,8 +1199,14 @@ module Sparkle
         each = ls.zip(rs).compact_map { |a, b| same(a, b).as(String?) }
         return each.size == ls.size ? "(and #{each.join(' ')})" : nil
       end
-      return if l.int != r.int || (contents?(l) && contents?(r))
-      l.optional? || r.optional? ? same_optional(l, r) : "(= #{l.text} #{r.text})"
+      return if l.int != r.int
+      equal = "(= #{l.text} #{r.text})"
+      if l.kind == "String" && r.kind == "String"
+        equal = "(= #{letters(l)} #{letters(r)})"
+      elsif contents?(l) && contents?(r)
+        return
+      end
+      l.optional? || r.optional? ? same_optional(l, r, equal) : equal
     end
 
     private def nil_literal?(e : Expr) : Bool
@@ -1172,9 +1215,9 @@ module Sparkle
 
     # Two values, either of which may be nil, are equal when both are nil,
     # or neither is and they are the same; nil when that is not known of one.
-    private def same_optional(l : Term, r : Term) : String?
+    private def same_optional(l : Term, r : Term, equal : String) : String?
       a, b = l.present || return, r.present || return
-      "(and (= #{a} #{b}) (=> #{a} (= #{l.text} #{r.text})))"
+      "(and (= #{a} #{b}) (=> #{a} #{equal}))"
     end
 
     # Whether `t` may stand for a value with contents, as an array or an
@@ -1223,7 +1266,7 @@ module Sparkle
     private def logical(e : Binary) : Term
       left = value(e.left)
       l = bool(left)
-      raise Untranslatable.new if @clause && left.optional? && e.op == "||"
+      return fallback(e, left) if @clause && left.optional? && e.op == "||"
       r = guarded(e.op == "&&" ? l : "(not #{l})") { bool(value(e.right)) }
       Term.new("(#{e.op == "&&" ? "and" : "or"} #{l} #{r})", false, present: "true")
     end
@@ -1292,17 +1335,7 @@ module Sparkle
              when Ident   then target.name
              when IVarRef then "@#{target.name}"
              end
-      unless name
-        arr = target.is_a?(Index) ? array_value(target.recv) : nil
-        @stirred ||= arr.nil?
-        write_place(target, arr)
-        arr.try(&.array).try do |id|
-          changed(id, :replaced, [v])
-          written(id)
-        end
-        havoc if arr.nil? && changes_self?(target)
-        return
-      end
+      return write(target, v) unless name
       v = v.copy_with(object: nil) unless target.is_a?(Ident)
       v = v.widened if optional?(e.type) || (e.type.nil? && @vars[name]?.try(&.optional?))
       int = Smt.integer(e.type) || @types[name]? || value_type(e.value)
@@ -1312,6 +1345,21 @@ module Sparkle
       end
       v.array.try { |id| hold(id, name, Prover.new_array?(e.value)) }
       @vars[name] = v
+    end
+
+    # `v` assigned to a place other than a variable.
+    private def write(target : Expr, v : Term) : Nil
+      arr = target.is_a?(Index) ? array_value(target.recv) : nil
+      @stirred ||= arr.nil?
+      args = write_place(target, arr)
+      arr.try(&.array).try { |id| replace(id, args, v) }
+      havoc if arr.nil? && changes_self?(target)
+    end
+
+    # The array `id` after `v` is written at the index in `args`.
+    private def replace(id : String, args : Array(Term), v : Term) : Nil
+      args.size == 1 && args[0].int ? changed(id, :replaced, [v], args[0].text) : renew(id)
+      written(id)
     end
 
     # The array `id` assigned to `name`, a local or `@field`: unshared when
@@ -1333,24 +1381,40 @@ module Sparkle
              when Ident   then target.name
              when IVarRef then "@#{target.name}"
              end
+      return place_op_assign(e, target) unless name
+      current = @vars[name]? || fresh(name)
       rhs = value(e.value)
       @stirred ||= Smt.integer(e.checked).nil? && !e.op.starts_with?('&')
-      unless name
+      @vars[name] = combined(e, current, rhs, @types[name]?)
+    end
+
+    # The value that `e` assigns: `current` and `rhs` under its operator.
+    private def combined(e : OpAssign, current : Term, rhs : Term, type : String?) : Term
+      if e.op.starts_with?('&')
+        type = Smt.integer(e.wraps) || type
+        return type ? Term.new(Smt.wrap("(#{e.op[1]} #{int(current)} #{int(rhs)})", type), true, present: "true") : fresh("value")
+      end
+      checked = Smt.integer(e.checked) || return fresh("value")
+      arithmetic(e, e.op, current, rhs, checked)
+    end
+
+    # `a[i]! += v`, which reads `a` and `i` once, then the element, then
+    # `v`; or `x.n += v`.
+    private def place_op_assign(e : OpAssign, target : Expr) : Nil
+      arr = target.is_a?(Index) ? array_value(target.recv) : nil
+      if target.is_a?(Index) && (id = arr.try(&.array))
+        args = write_place(target, arr)
+        known = args.size == 1 && args[0].int
+        v = combined(e, known ? element(id, args[0].text, "true") : fresh("value"), value(e.value), nil)
+        id = array_value(target.recv).try(&.array) || id if target.recv.is_a?(Ident | IVarRef)
+        out_of_range(id, args) if target.bang
         @stirred = true
-        write_place(target, target.is_a?(Index) ? array_value(target.recv) : nil)
-        havoc if !renew_index(target) && changes_self?(target)
+        replace(id, args, v)
         return
       end
-      current = @vars[name]? || fresh(name)
-      type = Smt.integer(e.wraps) || @types[name]?
-      v = if e.op.starts_with?('&')
-            type ? Term.new(Smt.wrap("(#{e.op[1]} #{int(current)} #{int(rhs)})", type), true) : fresh(name)
-          elsif checked = Smt.integer(e.checked)
-            arithmetic(e, e.op, current, rhs, checked)
-          else
-            fresh(name)
-          end
-      @vars[name] = v
+      combined(e, value(target), value(e.value), nil)
+      @stirred = true
+      havoc if changes_self?(target)
     end
 
     # A call on an array, or to a getter, read in place.
@@ -1477,7 +1541,8 @@ module Sparkle
     private def reaching(e : Call, receiver : Term?) : Term
       args = e.args.map { |arg| term(arg) }
       named = e.named.to_h { |arg| {arg.name, term(arg.value)} }
-      @stirred = true if !reserves?(e) && stirs?(e, args + named.values)
+      @stirred = true if !reserves?(e) && !fills?(e) && stirs?(e, args + named.values)
+      filled_array(e, args).try { |found| return found }
       object = receiver.try { |found| tracked(found) }
       others_expect(e, args, named)
       target = callee(e, object)
@@ -1616,6 +1681,7 @@ module Sparkle
     end
 
     private def template_type(type : TypeNode?) : String
+      return "#{template_type(without_nil(type))}?" if type && optional?(type)
       Smt.integer(type) || (type.is_a?(NamedType) ? type.name : "")
     end
 
@@ -1636,12 +1702,13 @@ module Sparkle
       end
       change = @contents[state]? || return @holding[key] = flag(id)
       @holding[key] = case change.kind
-                      in .made?     then conjunction(change.values.map { |v| satisfies(t, v) })
-                      in .added?    then "(and #{before(change, t, id)} #{satisfies(t, change.values[0])})"
-                      in .replaced? then weakened("(and #{before(change, t, id)} #{satisfies(t, change.values[0])})")
-                      in .removed?  then weakened(before(change, t, id))
-                      in .cleared?  then "true"
-                      in .joined?   then ite(change.joins.map { |guard, joined| {guard, held(joined, t, id)} })
+                      in .made?                         then conjunction(change.values.map { |v| satisfies(t, v) })
+                      in .filled?                       then "(or (= #{change.at} 0) #{satisfies(t, change.values[0])})"
+                      in .added?, .fronted?             then "(and #{before(change, t, id)} #{satisfies(t, change.values[0])})"
+                      in .replaced?                     then weakened("(and #{before(change, t, id)} #{satisfies(t, change.values[0])})")
+                      in .popped?, .shifted?, .deleted? then weakened(before(change, t, id))
+                      in .cleared?                      then "true"
+                      in .joined?                       then ite(change.joins.map { |guard, joined| {guard, held(joined, t, id)} })
                       end
     end
 
@@ -1657,7 +1724,7 @@ module Sparkle
     end
 
     private def satisfies(t : Template, v : Term) : String
-      v.int == t.int ? t.of(v.text) : flag("", shared: false)
+      t.of(v) || flag("", shared: false)
     end
 
     private def flag(id : String, shared : Bool = true) : String
@@ -1666,14 +1733,17 @@ module Sparkle
       term
     end
 
-    # Array `id` after a change of `kind` with `values`.
-    private def changed(id : String, kind : Change::Kind, values = [] of Term) : Nil
-      renew(id, Change.new(contents(id), kind, values))
+    # Array `id` after a change of `kind` with `values`, `at` an index.
+    private def changed(id : String, kind : Change::Kind, values = [] of Term, at = "") : Nil
+      renew(id, Change.new(contents(id), kind, values, at: at))
     end
 
-    # What each template says of `v`, an element of array `id`.
-    private def element_facts(id : String, v : Term) : Nil
-      templates(id).each { |template| @facts << "(=> #{holds(id, template)} #{template.of(v.text)})" if template.int == v.int }
+    # What each template says of `v`, an element of array `id` where
+    # `inside` holds.
+    private def element_facts(id : String, v : Term, inside : String) : Nil
+      templates(id).each do |template|
+        template.of(v).try { |text| @facts << "(=> (and #{inside} #{holds(id, template)}) #{text})" }
+      end
     end
 
     # `a.all? { |x| P }` in a clause: whether every element of `a`
@@ -1682,10 +1752,11 @@ module Sparkle
       raise Untranslatable.new unless block.params.size == 1
       name = block.params[0].name
       type = @elements[id]?
-      int = !(type.is_a?(NamedType) && type.name == "Bool")
+      held = without_nil(type)
+      int = !(held.is_a?(NamedType) && held.name == "Bool")
       saved, typed = @vars[name]?, @types[name]?
-      @vars[name] = Term.new(ELEMENT, int)
-      Smt.integer(type).try { |range| @types[name] = range }
+      @vars[name] = Term.new(ELEMENT, int, present: optional?(type) ? HELD : nil)
+      Smt.integer(held).try { |range| @types[name] = range }
       outer = @sides
       sides = @sides = [] of String
       begin
@@ -2142,8 +2213,8 @@ module Sparkle
       clauses.each do |clause, what|
         in_scope(scope, scope, decl) { obligation(e, what, claimed(clause)) }
         @facts.pop if @dispatch.open?(decl)
-      rescue Untranslatable
-        why = !own && reads_state?(clause, m) ? "it reads the object's state, which the prover does not know here#{lost_at(e)}" : "it uses something the prover cannot model"
+      rescue ex : Untranslatable
+        why = !own && reads_state?(clause, m) ? "it reads the object's state, which the prover does not know here#{lost_at(e)}" : reason(ex)
         uncovered(e, "#{what}: #{why}")
       end
     end
@@ -2159,8 +2230,8 @@ module Sparkle
         what = "maintains #{clause.text} before #{label}"
         begin
           in_scope(scope, scope, decl) { obligation(e, what, claimed(clause)) }
-        rescue Untranslatable
-          uncovered(e, "#{what}: it uses something the prover cannot model")
+        rescue ex : Untranslatable
+          uncovered(e, "#{what}: #{reason(ex)}")
         end
         @obligations[-1] = @obligations[-1].copy_with(before: helper, checked: false)
       end
@@ -2215,8 +2286,8 @@ module Sparkle
       obligation(e, what, claim)
       @facts.pop
       @obligations[-1] = @obligations[-1].copy_with(through: hidden) if hidden
-    rescue Untranslatable
-      why = reads_state?(clause, target.method) ? "it reads the object's state, which the prover does not know here" : "it uses something the prover cannot model"
+    rescue ex : Untranslatable
+      why = reads_state?(clause, target.method) ? "it reads the object's state, which the prover does not know here" : reason(ex)
       uncovered(e, "#{what}: #{why}")
     end
 
@@ -2835,20 +2906,20 @@ module Sparkle
       type.is_a?(NamedType) ? type.args[0]? : nil
     end
 
-    # A new array of `size` elements of type `element`.
-    private def new_array(element : TypeNode?, size : String, values : Array(Term)? = nil) : Term
+    # A new array of `size` elements of type `element`, made by `change`.
+    private def new_array(element : TypeNode?, size : String, change : Change? = nil) : Term
       id = "#" + symbol("array")
       @vars[id] = Term.new(size, true)
       @types[id] = "USize"
       @elements[id] = element
-      values ? renew(id, Change.new(nil, :made, values)) : renew(id)
+      renew(id, change)
       Term.new(fresh("array").text, true, array: id, present: "true")
     end
 
     private def array_literal(e : ArrayLit) : Term
       raise Untranslatable.new if @clause
       elems = e.elems.map { |elem| value(elem) }
-      new_array(e.of_type, e.elems.size.to_s, elems)
+      new_array(e.of_type, e.elems.size.to_s, Change.new(nil, :made, elems))
     end
 
     # `Array(T).new`, or `Array(T).new(n)`, which only reserves space.
@@ -2856,9 +2927,22 @@ module Sparkle
       e.name == "new" && !e.post && Prover.new_array?(e) && e.args.size <= 1 && e.named.empty?
     end
 
+    # `Array(T).init(v, n)`, which holds `v` `n` times.
+    private def fills?(e : Call) : Bool
+      e.name == "init" && !e.post && Prover.new_array?(e) && e.args.size == 2 && e.named.empty?
+    end
+
+    private def filled_array(e : Call, args : Array(Term)) : Term?
+      return unless fills?(e) && args[1].int && (type = e.recv.as?(TypeRef).try(&.type))
+      passed(args[0], e)
+      size = args[1].text
+      @facts << Smt.size(size)
+      new_array(element_type(type), size, Change.new(nil, :filled, [args[0]], at: size))
+    end
+
     private def empty_array(e : Call) : Term?
       type = e.recv.as?(TypeRef).try(&.type) || return
-      new_array(element_type(type), "0", [] of Term) if reserves?(e)
+      new_array(element_type(type), "0", Change.new(nil, :made)) if reserves?(e)
     end
 
     # The array a variable holds, when the prover knows its size.
@@ -2872,13 +2956,6 @@ module Sparkle
       term if term && (id = term.array) && @vars.has_key?(id)
     end
 
-    private def element(id : String) : Term
-      type = @elements[id]?
-      t = fresh("element", Smt.integer(type), type)
-      element_facts(id, t)
-      t
-    end
-
     # A call on an array of known size: `size` and `empty?` read it, `push`,
     # `<<`, `unshift`, `pop!`, `shift!`, `delete_at!` and `clear` change it,
     # and a partial one may raise. Any other call may change it.
@@ -2888,6 +2965,8 @@ module Sparkle
       case {e.name, e.args.size}
       when {"size", 0}   then return Term.new(size, true)
       when {"empty?", 0} then return Term.new("(= #{size} 0)", false)
+      when {"first?", 0} then return possible(id, "0")
+      when {"last?", 0}  then return possible(id, "(- #{size} 1)", "(> #{size} 0)")
       end
       raise Untranslatable.new if @clause
       args = e.args.map { |arg| value(arg) }
@@ -2896,13 +2975,15 @@ module Sparkle
       @stirred = true
       case {e.name, args.size}
       when {"push", 1}, {"<<", 1}, {"unshift", 1}
-        changed(id, :added, [args[0]])
+        changed(id, e.name == "unshift" ? Change::Kind::Fronted : Change::Kind::Added, [args[0]], size)
         @vars[id] = Term.new("(+ #{size} 1)", true)
         return arr
       when {"pop!", 0}, {"shift!", 0}
         may_raise("(> #{size} 0)")
+        how, at = e.name == "pop!" ? {Change::Kind::Popped, "(- #{size} 1)"} : {Change::Kind::Shifted, "0"}
       when {"delete_at!", 1}, {"delete!", 1}
-        may_raise("(< #{int(args[0])} #{size})")
+        how, at = Change::Kind::Deleted, int(args[0])
+        may_raise("(< #{at} #{size})")
       when {"clear", 0}
         changed(id, :cleared)
         @vars[id] = Term.new("0", true)
@@ -2914,35 +2995,10 @@ module Sparkle
         partial(e)
         return fresh("value")
       end
-      removed = element(id)
-      changed(id, :removed)
+      removed = element(id, at, "true")
+      changed(id, how, at: at)
       @vars[id] = Term.new("(- #{size} 1)", true)
       removed
-    end
-
-    # `a[i]` and `a[i]!`: the second raises when `i` is out of range.
-    private def index(e : Index) : Term
-      if (place = ClauseTypes.part(e)) && array_value(e.recv).nil?
-        found = value(e.recv).parts.try(&.[place]?)
-        raise Untranslatable.new if @clause && found.nil?
-        @stirred ||= found.nil?
-        return found || fresh("value")
-      end
-      raise Untranslatable.new if @clause
-      arr = array_value(e.recv)
-      @stirred ||= arr.nil?
-      value(e.recv) unless arr
-      args = e.args.map { |arg| value(arg) }
-      id = arr.try(&.array)
-      if e.nilable && id && args.size == 1
-        found = element(id)
-        inside = "(< #{int(args[0])} #{@vars[id].text})"
-        return found.copy_with(present: found.optional? ? "(and #{inside} #{found.present})" : inside)
-      end
-      return byte(args[0]) if e.nilable && args.size == 1 && string?(e.recv)
-      return fresh("value") unless e.bang
-      out_of_range(id, args)
-      id && args.size == 1 ? element(id) : fresh("value")
     end
 
     # `s[i]?` for a string: present only where `i` is below its size, which
@@ -2957,7 +3013,7 @@ module Sparkle
     # the walk has not given another value.
     private def string?(e : Expr) : Bool
       type = case e
-             when Ident   then @method.try(&.params.find { |param| param.name == e.name }).try(&.type) unless @vars.has_key?(e.name)
+             when Ident   then return @vars[e.name]?.try(&.kind) == "String"
              when IVarRef then @decl.try(&.fields.find { |field| field.name == e.name }).try(&.type)
              end
       type.is_a?(NamedType) && type.name == "String"
@@ -2965,16 +3021,18 @@ module Sparkle
 
     # Walks the parts of a place that is written, other than a variable;
     # `arr` is the array it is an element of, when known. `a[i]! = v`
-    # raises when `i` is out of range, as reading it does.
+    # raises when `i` is out of range, as reading it does. Returns the
+    # indices.
     @[Raises]
-    private def write_place(target : Expr, arr : Term?) : Nil
+    private def write_place(target : Expr, arr : Term?) : Array(Term)
       unless target.is_a?(Index)
         Walk.map_children(target) { |child| value(child); child }
-        return
+        return [] of Term
       end
       value(target.recv) unless arr
       args = target.args.map { |arg| value(arg) }
       out_of_range(arr.try(&.array), args) if target.bang
+      args
     end
 
     # The failure of a `!` index of `args` into the array `id`, if known.
@@ -3299,8 +3357,8 @@ module Sparkle
         what = "maintains #{clause.text} between runs of #{ghost.where}"
         begin
           obligation(clause, what, "(=> #{ran} #{claimed(clause)})", Drops::MAINTAINS)
-        rescue Untranslatable
-          uncovered(clause, "#{what}: it uses something the prover cannot model", Drops::MAINTAINS)
+        rescue ex : Untranslatable
+          uncovered(clause, "#{what}: #{reason(ex)}", Drops::MAINTAINS)
         end
       end
     end
@@ -3362,7 +3420,7 @@ module Sparkle
           param.name
         end
         if source && (first = names.first?) && @vars["%#{source}"]? == before["%#{source}"]?
-          element_facts(source, @vars[first])
+          element_facts(source, @vars[first], "true")
         end
         @loops << frame
         begin
@@ -3469,7 +3527,7 @@ module Sparkle
       end
       first = params.first?
       if source && first && values.try(&.first?).nil? && @vars["%#{source}"]? == before["%#{source}"]?
-        element_facts(source, @vars[first.name])
+        element_facts(source, @vars[first.name], "true")
       end
     end
 
@@ -3673,10 +3731,17 @@ module Sparkle
         int = @types[name]? || hint
         @types[name] = int if int
         term = again(name, int, old)
-        @inputs[term.text] = @inputs.values.includes?(name) ? "#{name} in the loop" : name unless term.members || term.optional?
+        show(name, term)
         @vars[name] = term
       end
       havoc if fields
+    end
+
+    # Shows the value of `name`, changed in a loop, in a counterexample,
+    # when it is one that can be read there.
+    private def show(name : String, term : Term) : Nil
+      return if term.members || term.optional? || (term.kind && @untyped.includes?(term.text))
+      @inputs[term.text] = @inputs.values.includes?(name) ? "#{name} in the loop" : name
     end
 
     # The name in `@vars` of the local or field that `target` is, if one.
