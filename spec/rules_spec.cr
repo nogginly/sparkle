@@ -1031,9 +1031,9 @@ describe "translation rules" do
           new create(env: Env) =>
             var a: Array[I32] = [1]
             a(0) = a(0) + 1
-            x().set_n(x().n() + 1)
+            (var spk_r1 = x(); spk_r1.set_n(spk_r1.n() + 1))
             o().n = 2
-            o().n = o().n + 2
+            (var spk_r2 = o(); spk_r2.n = spk_r2.n + 2)
 
         PONY
     end

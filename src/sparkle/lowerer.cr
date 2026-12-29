@@ -979,7 +979,7 @@ module Sparkle
       binds = [] of Expr
       target = once(target, effects?(e.value), binds)
       return place_op_assign(e, target, kind) if binds.empty?
-      parts = binds.flat_map { |bind| [expr(bind), @tree.node(Tk::SEMI, at(e))] }
+      parts = binds.flat_map { |bind| [statement(bind, false), @tree.node(Tk::SEMI, at(e))] }
       @tree.node(Tk::SEQ, at(e), parts << place_op_assign(e, target, kind))
     end
 
