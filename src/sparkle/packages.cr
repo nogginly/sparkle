@@ -195,7 +195,8 @@ module Sparkle
       end
       inherit(indexes)
       indexes.each do |index|
-        checked = at(index) { Contracts.apply(@programs[index], @files[index], all: @contracts, drops: @drops) } || checked if @lower_contracts
+        next at(index) { Contracts.validate(@programs[index], @files[index]) } unless @lower_contracts
+        checked = at(index) { Contracts.apply(@programs[index], @files[index], all: @contracts, drops: @drops) } || checked
       end
       Contracts.support(@programs[indexes.first]) if checked && !indexes.empty?
       implicit = (prelude = @prelude) && !@in_prelude ? [prelude] : [] of String

@@ -1011,14 +1011,13 @@ describe "sparkle prove" do
     ]
   end
 
-  it "proves the expects of a message but assumes none of its guarantees" do
+  it "proves the expects of a message but assumes nothing of what it does" do
     _, lines = prove(<<-SPK)
       actor Counter
         @count : UInt8 = 0
 
         on add(n : UInt8)
           expects n < 10
-          guarantees @count == n
           @count = n
         end
 
@@ -1029,10 +1028,9 @@ describe "sparkle prove" do
       end
       SPK
     lines.should eq [
-      "p.spk:6:16: guarantees @count == n: proved",
-      "p.spk:11:5: expects n < 10 of Counter.add: counterexample, when n = 10",
-      "p.spk:12:5: overflow: counterexample, when @count = 255",
-      "1 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
+      "p.spk:10:5: expects n < 10 of Counter.add: counterexample, when n = 10",
+      "p.spk:11:5: overflow: counterexample, when @count = 255",
+      "0 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
   end
 
@@ -2803,5 +2801,22 @@ describe "sparkle prove" do
     lines.should contain "p.spk:32:16: guarantees result <= 100: proved"
     lines.should contain "p.spk:37:16: guarantees result <= 7: proved, assuming Bad.sides"
     lines.should contain "p.spk:42:16: guarantees result <= 100: proved, assuming every other Sized.length"
+  end
+end
+
+describe "sparkle prove, of a clause that may not stand" do
+  it "refuses it as a build does" do
+    RULE_HOME || pending!("ponyc not found")
+    dir = File.tempname("refused")
+    Dir.mkdir_p(dir)
+    begin
+      path = File.join(dir, "main.spk")
+      File.write(path, "actor A\n  @n : Int32 = 0\n  on f\n    guarantees @n == 1\n    @n = 1\n  end\nend\n")
+      err = IO::Memory.new
+      Sparkle::Driver.prove(path, IO::Memory.new, err).should eq 1
+      err.to_s.should contain "main.spk:4:16: a message handler cannot have `guarantees`: no caller sees its end"
+    ensure
+      FileUtils.rm_rf(dir)
+    end
   end
 end

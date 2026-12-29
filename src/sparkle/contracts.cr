@@ -31,6 +31,12 @@ module Sparkle
       program.items.select(TypeDecl).map { |decl| new(File.basename(file), decl, all, drops, file).apply }.includes?(true)
     end
 
+    # Raises a `ParseError` for a clause in `program` that stands where none
+    # may, as `apply` does, and makes no checks.
+    def self.validate(program : Program, file : String) : Nil
+      program.items.select(TypeDecl).each { |decl| new(File.basename(file), decl, true, nil, file).validate }
+    end
+
     # Whether `m` yields to a block.
     def self.yields?(m : Method) : Bool
       m.body.try(&.any? { |stmt| Walk.find(stmt, &.is_a?(Yield)) }) || false
@@ -62,24 +68,29 @@ module Sparkle
     @result_used = false
     @view_used = false
 
-    def initialize(@file : String, @decl : TypeDecl, @all : Bool, @drops : Drops? = nil, @path : String = @file)
+    def initialize(@file : String, @decl : TypeDecl, @all : Bool, @drops : Drops?, @path : String)
     end
 
-    def apply : Bool
+    def validate : Nil
       if Rules.inline_only?(@decl)
         @decl.methods.each { |method| (method.expects.first? || method.guarantees.first? || loop_clauses(method).first?).try { |clause| unsupported(clause, "an inline-only method") } }
-        return false
+        return
       end
-      maintains = @decl.maintains
-      first = maintains.first?
+      first = @decl.maintains.first?
       if first && !WITH_STATE.includes?(@decl.kind)
         raise ParseError.new("`maintains` is not supported in a #{@decl.kind} yet", first.line, first.col)
       end
+      @decl.methods.each { |method| validate(method) }
+    end
+
+    def apply : Bool
+      validate
+      return false if Rules.inline_only?(@decl)
+      maintains = @decl.maintains
       used = false
       any_checked = false
       methods = [] of Method
       @decl.methods.each do |method|
-        validate(method)
         kept = @all || method.trusted
         used = true if (kept || @drops) && loop_checks(method)
         if method.body.nil?
