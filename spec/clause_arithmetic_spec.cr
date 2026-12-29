@@ -99,6 +99,25 @@ describe "sparkle prove, of a clause's own arithmetic" do
     code.should eq 1
   end
 
+  it "knows a literal's conversion" do
+    code, lines = prove(<<-SPK)
+      class C
+        @s : Array(Int32) = [1, 2]
+
+        def first : Int32?
+          guarantees result == @s[0.usize]?
+          @s[0]?
+        end
+      end
+      SPK
+    lines.should eq [
+      "p.spk:5:16: guarantees result == @s[0.usize]?: proved",
+      "p.spk:5:29: wraps: .usize",
+      "1 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 1 wrapping",
+    ]
+    code.should eq 0
+  end
+
   it "divides only where the clause is computed" do
     code, lines = prove(<<-SPK)
       primitive P

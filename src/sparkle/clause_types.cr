@@ -180,7 +180,7 @@ module Sparkle
       from = recv.try { |found| walk(found) }
       return unless e.args.empty? && e.named.empty?
       if recv && (target = ClauseTypes.converted(e))
-        keep(e, from)
+        keep(e, from || ("I32" if recv.is_a?(IntLit)))
         return target
       end
       integer(declared(e))
