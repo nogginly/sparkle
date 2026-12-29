@@ -395,6 +395,7 @@ boxed
 ```
 
 - `class Box(A)` has an unconstrained parameter. `Box(A : val)` demands a `val` argument; `Box(A : val Stringable)` also a type bound. See [capabilities](capabilities.md).
+- To compare elements with `==`, demand it: `class Bag(T : val Equatable(T))`. Without it, `==` on a `T` is an error. Numbers, strings and classes that `include Equatable(Foo)` satisfy it.
 - Type arguments are always written out at a constructor: `Box(String).new(…)`.
 - Generic methods are not supported; only types are generic.
 

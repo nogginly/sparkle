@@ -74,6 +74,12 @@ describe PonyType do
       to_spk("Any #send").should eq "send"
     end
 
+    it "reads what a type is seen through as its capability, which Pony accepts" do
+      {"Array[T val] box->T val" => "box->T val", "this->T val" => "this->T val", "A->B" => "A->B"}.each do |printed, pony|
+        PonyType.to_pony(PonyType.parse(printed) || raise "cannot parse #{printed}").should eq pony
+      end
+    end
+
     it "fails to parse prose" do
       PonyType.parse("see below").should be_nil
       PonyType.parse("Foo[").should be_nil

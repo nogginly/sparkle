@@ -301,6 +301,36 @@ main.spk:14:16: overflow: proved
 
 With `maintains @last < @slots.size` alone, the report has a counterexample after `Ring.new`.
 
+Bounds keep an index inside the array, not in the right place. A queue that writes to the wrong slot can satisfy all of them. Say how its indices are tied, so that a wrong step breaks a clause:
+
+```crystal
+class Queue
+  maintains @slots.size > 0, @count <= @slots.size
+  maintains @head < @slots.size
+  maintains @tail == (@head + @count) % @slots.size
+
+  @slots : Array(Int64) = [0, 0, 0]
+  @head : USize = 0
+  @tail : USize = 0
+  @count : USize = 0
+
+  def ref push(x : Int64)
+    expects @count < @slots.size
+    guarantees @count == old(@count) + 1, @head == old(@head)
+
+    @slots[@tail]! = x rescue unreachable
+    @tail = (@tail + 1) % @slots.size
+    @count += 1
+  end
+end
+```
+
+```prove
+main.spk:4:13: maintains @tail == (@head + @count) % @slots.size after Queue.push: proved
+```
+
+Which value went into the slot is beyond the prover (below), so give it an example in `spec/` that reads values back after the indices have wrapped.
+
 ## What it cannot model
 
 A clause with one of these is `not covered`:

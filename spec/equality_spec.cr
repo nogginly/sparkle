@@ -155,6 +155,22 @@ describe "comparing by value" do
         SPK
     end
 
+    it "compares a generic's optional element in a clause" do
+      compares("a = Bag(String).new\na.add(\"x\")\n", {"a.size == 1" => true}, <<-SPK)
+        class Bag(T : val Equatable(T))
+          @items : Array(T) = [] of T
+          def ref add(item : T)
+            guarantees @items.last? == item, @items[old(@items.size)]? == item
+            @items.push(item)
+          end
+          def size : USize
+            @items.size
+          end
+        end
+
+        SPK
+    end
+
     it "sees through an alias" do
       compares("xs : Names = [\"a\"]\np : Pair = {1, 2}\nh : Hash(String, Pair) = {\"a\" => {1, 2}}\n", {
         "xs == [\"a\"]"          => true,
