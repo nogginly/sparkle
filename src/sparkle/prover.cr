@@ -2201,7 +2201,7 @@ module Sparkle
     end
 
     private def fields(vars : Hash(String, Term)) : Hash(String, Term)
-      vars.select { |name, _| name.starts_with?('@') || name.starts_with?('#') }
+      vars.select { |name, _| name.starts_with?('@') || name.starts_with?('#') || name.starts_with?('%') }
     end
 
     # The callee's `expects` must hold at the call, and so must the type's
