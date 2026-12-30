@@ -410,6 +410,15 @@ describe Diagnostics do
       text.should contain "DIR/main.spk:3:5: this literal's type is not known when `each` is looked up: give it a type first, as in `xs = [1, 2] of Int64` or `n : Int64 = 1`, then call `xs.each`"
     end
 
+    it "suggests this-> for the elements of a copied array field" do
+      ["Array(N)", "this->Array(N)"].each do |type|
+        code, text = check_source("class N\n  getter x : USize = 0\nend\n\nclass L\n  @ns : Array(N) = [] of N\n\n  def ns : #{type}\n    @ns.clone\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+        code.should eq 1
+        text.should contain "and the elements of a copy as it sees those of the field: `def ns : Array(this->N)`"
+        text.should_not contain "this->this->"
+      end
+    end
+
     it "accepts parameters named as Pony's reserved words" do
       code, text = check_source("class A\n  def f(box : USize, object : USize) : USize\n    match = box + object\n    match\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    A.new.f(1, object: 2)\n  end\nend\n")
       text.should eq ""
