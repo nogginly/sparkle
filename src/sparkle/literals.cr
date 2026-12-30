@@ -72,6 +72,39 @@ module Sparkle
       e.type.try { |type| fill(e.value, type) }
     end
 
+    # Types the local that `e` declares as `String`, or its array of them,
+    # when the value is text made when it runs: `iso` to ponyc, and not a
+    # value that can be read in place. Whether it is one.
+    private def made_text(e : Assign) : Bool
+      value = e.value
+      string = NamedType.new(e.line, e.col, "String")
+      if made_text?(value)
+        e.type = string
+      elsif value.is_a?(ArrayLit) && value.of_type.nil? && value.elems.all? { |each| text?(each) } && value.elems.any? { |each| made_text?(each) }
+        value.of_type = string
+      else
+        return false
+      end
+      true
+    end
+
+    # Whether `e` is text made when it runs, `"n = #{n}"`, on every path.
+    private def made_text?(e : Expr) : Bool
+      case e
+      when StrLit  then !e.parts.all?(String)
+      when Paren   then made_text?(e.expr)
+      when Ternary then text?(e.then_) && text?(e.else_) && (made_text?(e.then_) || made_text?(e.else_))
+      when If
+        ends = [e.then_, e.else_].map { |list| list.try(&.last?) }
+        ends.all? { |last| last && text?(last) } && ends.any? { |last| last && made_text?(last) }
+      else false
+      end
+    end
+
+    private def text?(e : Expr) : Bool
+      e.is_a?(StrLit) || made_text?(e)
+    end
+
     # Types the array of literals that `e`, a `recover` block, ends in.
     private def type_recovered(e : Expr) : Nil
       last = e.body.last? if e.is_a?(Recover)
