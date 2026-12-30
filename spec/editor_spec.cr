@@ -29,6 +29,7 @@ private SAMPLES = {
   "expects"     => "expects n > 0",
   "guarantees"  => "guarantees result > 0",
   "maintains"   => "maintains @n > 0",
+  "modifies"    => "modifies @slots[old(@tail)]",
   "unreachable" => "x rescue unreachable",
   "trusted"     => "trusted def ref roll : USize",
   "old"         => "guarantees @n == old(@n)",

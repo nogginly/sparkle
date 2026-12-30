@@ -59,7 +59,9 @@ module Sparkle
         @all.select(T).reject { |e| written.includes?(e.object_id) }.map(&.name).to_set
       end
 
+      # A `modifies` reads its indices, and not what it lists.
       private def add(e : Expr) : Nil
+        return e.items.each { |item| add(item.args[0]) if item.is_a?(Index) } if e.is_a?(Places)
         Walk.find(e) do |inner|
           @all << inner
           clauses(inner).each { |clause| add(clause.cond) }

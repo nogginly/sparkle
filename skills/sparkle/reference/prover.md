@@ -367,7 +367,44 @@ main.spk:14:16: guarantees @slots[old(@tail)]? == x: proved
 main.spk:23:16: guarantees result == old(@slots[@head]?): proved
 ```
 
-Write such a clause for each method that stores or takes a value: with `@slots[@head]! = x` in `push`, only `guarantees @slots[old(@tail)]? == x` has a counterexample. It does not say that the other slots are left alone, and no clause can yet, so keep an example in `spec/` that reads values back after the indices have wrapped.
+Write such a clause for each method that stores or takes a value: with `@slots[@head]! = x` in `push`, only `guarantees @slots[old(@tail)]? == x` has a counterexample. It does not say that the other slots are left alone. `modifies` does:
+
+```crystal
+class Queue
+  maintains @slots.size > 0, @tail < @slots.size
+
+  @slots : Array(Int64) = [0, 0, 0]
+  @tail : USize = 0
+
+  def ref push(x : Int64)
+    guarantees @slots[old(@tail)]? == x, @tail == (old(@tail) + 1) % @slots.size
+    modifies @slots[old(@tail)], @tail
+
+    @slots[(@tail + 1) % @slots.size]! = x rescue unreachable
+    @slots[@tail]! = x rescue unreachable
+    @tail = (@tail + 1) % @slots.size
+  end
+
+  def ref two
+    guarantees @slots[old(@tail)]? == 1 || @slots.size == 1
+    push(1)
+    push(2)
+  end
+end
+```
+
+```prove
+main.spk:8:16: guarantees @slots[old(@tail)]? == x: proved
+main.spk:9:14: modifies @slots[old(@tail)], @tail: counterexample, @slots may change elsewhere, when @slots.size = 2, @tail = 0, slot = 1
+main.spk:17:16: guarantees @slots[old(@tail)]? == 1 || @slots.size == 1: proved, assuming Queue.push
+```
+
+`slot` is one that is not listed and may differ. Without the first line of the body `modifies` is proved, and callers may rely on it: `two` calls `push` twice, and knows from the clause that the second leaves the first's slot alone. See [contracts](contracts.md#what-a-method-leaves-alone) for what to list.
+
+- **`@slots may change elsewhere (the index reads `@tail` at the end …)`** is most often a missing `old`.
+- **`@stock may change`** names a field that the method changes and does not list. List it if it should change; else it is a bug.
+- **In a loop** a slot-wise `modifies` is not proved. List the array whole, or keep the clause, which runs.
+- **It is not a `guarantees`**, and `--strict` still asks for one: `modifies` says where a method may write, not what.
 
 ## What it cannot model
 
@@ -452,7 +489,7 @@ stack.spk:11:11: Stack.clear states no contract
 
 With `--strict` the exit code is 1 while any is listed. To satisfy it:
 
-- A method needs an `expects` or a `guarantees`.
+- A method needs an `expects`, a `guarantees` or a `modifies`.
 - A method that changes a field needs a `guarantees`, which says how: `guarantees @items.empty?`. An `expects` alone gives `Shop.sell changes a field, and no `guarantees` says how`, as what it did could be anything that `maintains` allows.
 - A message handler that changes a field needs an `expects`, or a `maintains` on its actor.
 - A `_` helper is a method like any other: its callers know of it only what its clauses say. Its type's `maintains` is not checked after it, so state what it leaves true.

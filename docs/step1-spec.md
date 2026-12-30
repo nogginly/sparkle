@@ -699,18 +699,46 @@ fun box _spk_maintains(spk_after: String) =>
   if not (_balance >= 0) then _SpkContract.fail("main.spk:2:13: contract failed after " + spk_after + ": maintains @balance >= 0") end
 ```
 
-- **Placement.** `expects` and then `guarantees` lines open a `def` or `on`, before its body; `maintains` lines open a type, before its fields and methods, or a loop's or block's body ([loop](#maintains-on-a-loop), [block](#maintains-in-a-block)), or follow statements in that body ([checkpoint](#maintains-after-statements)). A clause anywhere else is an error. The three words are reserved.
+- **Placement.** `expects`, then `guarantees`, then [`modifies`](#modifies) lines open a `def`, and `expects` lines an `on`, before its body; `maintains` lines open a type, before its fields and methods, or a loop's or block's body ([loop](#maintains-on-a-loop), [block](#maintains-in-a-block)), or follow statements in that body ([checkpoint](#maintains-after-statements)). A clause anywhere else is an error. The four words are reserved.
 - **Conditions.** A clause holds one or more conditions, separated by commas; each is checked, and reported, on its own. Each is a `Bool` expression. A clause is not a call: a parenthesis right after the word, as in `expects(x > 0, "message")`, is an error that says so; `expects (x > 0)`, with a space, is a condition in parentheses.
 - **Read-only.** Conditions in the wrapper see `self` through `spk_view`, a `box` alias (a call without a receiver included: `ok(n)` is `self.ok(n)`), and each argument through a `box->` alias, so calling a `ref` method in a condition is a type error. `maintains` is checked in a `box` method. An `iso` argument or result seen through `box->` is a `tag`, which a condition cannot read, but for one thing: an `expects` may ask an `iso` argument's `size` and `empty?`, which it asks the argument itself, `d.size()`.
 - **Blocks.** A condition may call a method with a block, as code may. Its parameters are the block's own, and the rest of its body reads `self` and the arguments read-only, as the condition does: `expects cells.all? { |c| c < @limit }` checks each element against the field. `all?`, `any?` and the other inline-only methods are inlined into the check (step 4).
-- **`result`** is the return value, and **`old(expr)`** is `expr` evaluated before the body runs; both only in `guarantees`. `old`'s value must be `val`, which numbers, `Bool` and `String` literals are: `_SpkContract.keep` takes `Any val`, so `old(@items)` of a `ref` array is a type error. Write `old(@items.size)`.
+- **`result`** is the return value, and **`old(expr)`** is `expr` evaluated before the body runs; both only in `guarantees` and in an index of `modifies`. `old`'s value must be `val`, which numbers, `Bool` and `String` literals are: `_SpkContract.keep` takes `Any val`, so `old(@items)` of a `ref` array is a type error. Write `old(@items.size)`.
 - **When.** `expects` is checked on entry, `guarantees` on each normal return; a partial method that fails promises nothing. Every call, recursive ones included, goes through the wrapper.
 - **`maintains`** is checked after each constructor, each public `ref` method and each message handler. It is checked after a public `ref` method that raises too, before the error reaches the caller, who may rescue it and go on using the object. A constructor that raises leaves no object to check. A method whose name starts with `_` is a helper and is not checked, so it may leave the invariant broken for its caller to restore. A `class`, `struct` or `actor` with `maintains` and no constructor gets an empty `def self.new`, so the rule is checked, and proved, after the default constructor too: `@n : Int32 = 0` under `maintains @n >= 1` fails `after C.new`.
 - **Constructors** are not wrapped: `expects` is checked before the body and `guarantees` and `maintains` after it. `result` and `old` are errors in a constructor's clauses, and so is `return` in a constructor with clauses or under `maintains`.
 - **Message handlers** take `expects`, checked when the message is processed, and `maintains`. `guarantees` on a handler is an error: no caller sees its end.
 - **Failure** writes `file:line:column: contract failed in Type.method: clause` to standard error and exits with status 1, through C's `fprintf` and `exit`, declared once per package with Pony FFI in a generated primitive `_SpkContract`. Output that other actors have not yet written, `env.out <~ print` included, may be lost.
-- **Builds.** `check` and `build` check every clause. `build --release` keeps only `expects`; `--contracts=all` keeps all three.
+- **Builds.** `check` and `build` check every clause. `build --release` keeps only `expects`; `--contracts=all` keeps all four.
 - **Not yet**, each an error that says so: clauses on a yielding method or a `tag` method, and `maintains` in a trait, interface or primitive. A yielding `ref` method is not checked against `maintains`.
+
+#### `modifies`
+
+`modifies` lists what a method may change, and says that the rest is as it was ([modifies-design.md](modifies-design.md)):
+
+```crystal
+def ref push(item : T)
+  expects @count < @slots.size
+  guarantees @slots[old(@tail)]? is item, @count == old(@count) + 1
+  modifies @slots[old(@tail)], @tail, @count
+```
+
+- **What it lists.** A field, `@count`; an array, `@slots`, or a parameter `xs` that is an `Array` the method may change; and a slot of either, `@slots[i]`, without `?` or `!`. Several `modifies` lines are one list.
+- **What it promises** when the method returns:
+
+  | Not listed | Is |
+  |---|---|
+  | a field that is not an `Array` | the same value or object, by `is`, or a NaN as before. The state of that object is not spoken of |
+  | a field that is an `Array` | the same array, with the same slots |
+  | an array parameter | an array with the same slots |
+  | a slot of an array, some of whose slots are listed | the same element, or still past the end |
+
+- **A change is a difference seen at the end.** What is written and put back has not changed.
+- **An index is read at the end**, as in `guarantees`: `old(@tail)` is where `@tail` was, and `result` may be used. So a stack's `push` says `modifies @items[old(@items.size)]`, and its `pop!` says `modifies @items[@items.size]`.
+- **A place is a place in an array, not in a name.** Where `xs` and `ys` are one array, `modifies xs[0]` lists `ys[0]` too.
+- **When it runs,** the wrapper keeps each field that is not listed, and a copy of each array that is not listed whole, and compares them after the body: `contract failed in Ring.push: modifies @slots[old(@tail)], @tail, @count: @slots[0] changed`. That takes a pass over each such array at each call. Its builds are those of `guarantees`.
+- **Where it may not stand:** in a trait or an interface, which has no fields to list; on a constructor; on a handler, as no caller sees its end; and wherever `guarantees` may not. Each is an error that says so.
+- **Without it** a method promises nothing of the kind.
 
 #### Trusted methods
 
@@ -723,7 +751,7 @@ trusted def ref roll : USize
 end
 ```
 
-- **Where.** In a type, on the line of the `def`, in front of it. `trusted` is a name anywhere else. The method states an `expects` or a `guarantees`: without one it is an error, as is `trusted` on a handler, which cannot have `guarantees`, or on an abstract method, which has no body.
+- **Where.** In a type, on the line of the `def`, in front of it. `trusted` is a name anywhere else. The method states an `expects`, a `guarantees` or a `modifies`: without one it is an error, as is `trusted` on a handler, which cannot have `guarantees`, or on an abstract method, which has no body.
 - **Builds.** Its `guarantees`, its type's `maintains` after it, and the `maintains` of its loops and blocks are checked in every build, `--release` included.
 - **`prove`** lists what it cannot prove of the method as `trusted, checked when it runs`; for a clause with a block, such as `all?`, it adds `by going through the whole array`. What it can prove is `proved`, and `--prove` may drop its check. Where the walk of the body stops, the line is `trusted, as the prover cannot follow it: …`, and each `guarantees` is listed as trusted.
 - **Callers** use its `guarantees`. A proof that rests on a trusted one is `proved, trusting Cup.roll`; it counts as proved, and `--prove` may drop its check, as control never comes back from `roll` with a false clause.
@@ -941,10 +969,14 @@ A clause that uses what the prover cannot model is `not covered`. One about a va
 | `a.pop!`, `pop?` | what it held |
 | `a.shift!`, `shift?`; `a.delete_at!(k)` | what `i + 1` held, from the place removed on |
 | the two branches of an `if` | what the branch taken left |
-| `clear`, a loop or a call that may change `a`, a write to another array that may be `a` | an unknown value of the element type, the same one each time it is read |
+| `b[k]! = v`, where `b` may be `a` | if they are one array and `i == k`, an unknown value; else what it held |
+| a call that states a `modifies` | an unknown value at the slots it lists; else what it held |
+| `clear`, a loop or another call that may change `a` | an unknown value of the element type, the same one each time it is read |
 
 - **`a[i]?` is nil** exactly where `i` is not below the size, or the element is nil. **`a[i]!` in a clause** makes it part of the claim that `i` is below the size.
-- **A callee's effect** on an array is what its `guarantees` say. That it leaves the other slots alone cannot be said yet (docs/elements-design.md), so a caller of `set(0, 5)` knows slot 0 and has forgotten slot 1.
+- **A callee's effect** on an array is what its `guarantees` say, and its `modifies` says what it leaves alone. A caller of `set(0, 5)` without a `modifies` knows slot 0 and has forgotten slot 1.
+- **`modifies`** is proved of the method itself: each field that is not listed holds what it held, and so does any one slot that is not. All of this must be proved for the line to be `proved` and for `--prove` to drop its check; else each thing that is not has a line, `modifies @slots[old(@tail)], @tail: counterexample, @slots may change elsewhere, when slot = 1`. A value that may be of several types, as `(Int32 | String)`, is known to be the same only where it was not assigned. A loop that writes to an array leaves only what its `maintains` says, so a slot-wise `modifies` after one is not proved.
+- **After a call** that the walk does not follow, on `self` or with an array as an argument, what `modifies` does not list is as it was before. Of an object in a field or a parameter the prover keeps no state, with or without `modifies`: after `@t.one(1)` and `@t.two(2)`, it does not know that `@t.zero` is still 1.
 - **`a is b`** is known for two values of one type when each value of that type is itself: an integer, a `Bool`, a `String`, an enum, or a type of the program that is not an interface. A NaN is not itself, so a float is not such a type. A type parameter is one when every argument that the program writes for it is; `is` on any other is `not covered`.
 - **`a == b`** on objects runs their own `==`, so it is `not covered` in a clause, and the report says to use `is`. On integers, `Bool`, enums, `String`, and optionals and tuples of these, it is known.
 - **Two names for one array.** What is known of an array that another reference may change is listed as its size is (see *When* below): the verdict is `proved`, taking two names to be two arrays, and `--prove` keeps the check.
@@ -966,9 +998,9 @@ A proof says nothing of a promise nobody wrote, so after the report `prove` says
 - **A method counts** when it can change its object or returns a value, and **a handler** when it, or a method of its type that it calls, assigns a field or an element of one, or calls a method on a field whose name says it changes its object: a `ref` method of the same file, or a collection's `push`, `clear` and the like.
 - **Private methods count too**, those whose names start with `_`, and so do `Main`'s: a caller, in the type or outside, knows of a method only what its clauses say. `maintains` does not speak for a `_` handler, as it is not checked after one.
 - **Left out** are constructors, for which `maintains` speaks; abstract methods, whose clauses count for the types that take them over; methods that cannot take a clause, which are `tag`, yielding and inline-only ones; a getter whose body is one expression, which the prover reads in place; a setter that only assigns its argument; and a method that returns a `String` and cannot change its object, as clauses say little about text.
-- **A method states a contract** when it has an `expects` or a `guarantees`. A handler, which cannot have `guarantees`, also does when its type has a `maintains`.
+- **A method states a contract** when it has an `expects`, a `guarantees` or a `modifies`. A handler, which cannot have `guarantees`, also does when its type has a `maintains`.
 - **A clause that says nothing** (below) does not count, if it is a `guarantees` or a `maintains`. One that says little does.
-- **A method that changes a field owes a `guarantees`.** `--strict` also lists one that states only `expects`, `Shop.sell changes a field, and no `guarantees` says how`, and exits with status 1. Changing a field is judged as for a handler, above. A handler, which cannot have one, is not listed, and nor does the type's `maintains` answer for a method: it says what is always true, not what the call did. The count of methods that state a contract is unchanged.
+- **A method that changes a field owes a `guarantees`.** A `modifies` is not one: it says where, not what. `--strict` also lists one that states only `expects`, `Shop.sell changes a field, and no `guarantees` says how`, and exits with status 1. Changing a field is judged as for a handler, above. A handler, which cannot have one, is not listed, and nor does the type's `maintains` answer for a method: it says what is always true, not what the call did. The count of methods that state a contract is unchanged.
 - `build --prove` and certificates leave the line out.
 
 **Clauses that say nothing.** Before that line `prove` names each clause of the root package's types and methods that is empty, as z3 sees it. No verdict changes.

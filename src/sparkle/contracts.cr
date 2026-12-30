@@ -31,6 +31,12 @@ module Sparkle
       program.items.select(TypeDecl).map { |decl| new(File.basename(file), decl, all, drops, file).apply }.includes?(true)
     end
 
+    # Raises a `ParseError` for a clause in `program` that stands where none
+    # may, as `apply` does, and makes no checks.
+    def self.validate(program : Program, file : String) : Nil
+      program.items.select(TypeDecl).each { |decl| new(File.basename(file), decl, true, nil, file).validate }
+    end
+
     # Whether `m` yields to a block.
     def self.yields?(m : Method) : Bool
       m.body.try(&.any? { |stmt| Walk.find(stmt, &.is_a?(Yield)) }) || false
@@ -62,24 +68,29 @@ module Sparkle
     @result_used = false
     @view_used = false
 
-    def initialize(@file : String, @decl : TypeDecl, @all : Bool, @drops : Drops? = nil, @path : String = @file)
+    def initialize(@file : String, @decl : TypeDecl, @all : Bool, @drops : Drops?, @path : String)
     end
 
-    def apply : Bool
+    def validate : Nil
       if Rules.inline_only?(@decl)
         @decl.methods.each { |method| (method.expects.first? || method.guarantees.first? || loop_clauses(method).first?).try { |clause| unsupported(clause, "an inline-only method") } }
-        return false
+        return
       end
-      maintains = @decl.maintains
-      first = maintains.first?
+      first = @decl.maintains.first?
       if first && !WITH_STATE.includes?(@decl.kind)
         raise ParseError.new("`maintains` is not supported in a #{@decl.kind} yet", first.line, first.col)
       end
+      @decl.methods.each { |method| validate(method) }
+    end
+
+    def apply : Bool
+      validate
+      return false if Rules.inline_only?(@decl)
+      maintains = @decl.maintains
       used = false
       any_checked = false
       methods = [] of Method
       @decl.methods.each do |method|
-        validate(method)
         kept = @all || method.trusted
         used = true if (kept || @drops) && loop_checks(method)
         if method.body.nil?
@@ -116,8 +127,9 @@ module Sparkle
       return unless first
       unsupported(first, "a yielding method") if Contracts.yields?(m)
       unsupported(first, "a `tag` method") if m.cap == "tag"
+      validate_places(m)
       if (g = m.guarantees.first?) && m.kind == "be"
-        raise ParseError.new("a message handler cannot have `guarantees`: no caller sees its end", g.line, g.col)
+        raise ParseError.new("a message handler cannot have `#{g.kind}`: no caller sees its end", g.line, g.col)
       end
       return if m.body || Contracts.returns_value?(m)
       used = m.guarantees.find { |clause| Walk.find(clause.cond, &.is_a?(ResultRef)) } || return
@@ -131,6 +143,7 @@ module Sparkle
     private def reset : Nil
       @args = Hash(String, String).new
       @olds = [] of {String, Old, Expr}
+      @keeps = [] of Expr
       @result_used = false
       @view_used = false
     end
@@ -165,6 +178,7 @@ module Sparkle
       stmts = views(m, !(m.expects.empty? && guarantees.empty?))
       stmts.concat(expects)
       stmts.concat(old_values(m))
+      stmts.concat(@keeps)
       call : Expr = Call.new(m.line, m.col, nil, body_name, m.params.map { |param| argument(param) }, [] of NamedArg, nil, true, m.line, m.col)
       call = Begin.new(m.line, m.col, [call] of Expr, [maintains_call(m), Raise.new(m.line, m.col)] of Expr, nil) if partial && checked
       ret = m.ret
@@ -259,10 +273,12 @@ module Sparkle
     private def conditions(m : Method, clauses : Array(Clause)) : Array(Expr)
       params = m.params.map(&.name).to_set
       isolated = m.params.select { |param| param.type.as?(NamedType).try(&.cap) == "iso" }.map(&.name).to_set
-      clauses.map do |clause|
+      clauses.flat_map do |clause|
+        places = clause.cond
+        next place_checks(m, clause, places, params) if places.is_a?(Places)
         @isolated = clause.kind == "expects" ? isolated : Set(String).new
         message = StrLit.new(clause.line, clause.col, ["#{place(clause)}: contract failed in #{Rules.without_holders(label(m))}: #{clause.kind} #{escape(clause.text)}"] of String | Expr)
-        check(clause, view(clause.cond.clone, params, Set(String).new), message).as(Expr)
+        [check(clause, view(clause.cond.clone, params, Set(String).new), message).as(Expr)]
       end
     end
 
@@ -580,7 +596,17 @@ module Sparkle
       when HashLit
         e.keys = block.call(e.keys)
         e.values = block.call(e.values)
-      when TupleLit, TuplePattern then e.items = block.call(e.items)
+      when TupleLit, TuplePattern, Places then e.items = block.call(e.items)
+      end
+    end
+
+    # Visits each expression in `list`, and in those.
+    def self.each(list : Array(Expr), &visit : Expr -> Nil) : Nil
+      list.each do |stmt|
+        find(stmt) do |e|
+          visit.call(e)
+          false
+        end
       end
     end
 

@@ -77,15 +77,17 @@ The third. Its `@tail` is 2, so `(@tail + 1) % 3` is 0, where the 1 was waiting:
 
 `push` promised that the item is in its slot, and it is. It never promised to leave the other slots alone, so the prover has nothing to complain of. It is a removal firm that delivers your sofa to the right address, and drives over the neighbour's fence.
 
-What is missing is a *frame*: a clause that says what did not change. A field has one, `@head == old(@head)`. For the other slots of an array Sparkle has no such clause yet, so an example has to look:
+What is missing is a *frame*: a clause that says what did not change. `modifies` is one. It lists what `push` may change, and promises that the rest is as it was. Add `modifies @slots[old(@tail)], @tail, @count` after the `guarantees`, and both the prover and the running program find the fence:
 
-```console
-$ sparkle run .
-3 2 3
-```
+| | Says |
+|---|---|
+| `sparkle prove` | `modifies @slots[old(@tail)], @tail, @count: counterexample, @slots may change elsewhere` |
+| `sparkle run` | `contract failed in Ring.push: modifies @slots[old(@tail)], @tail, @count: @slots[1] changed` |
+
+It stops at the *first* `push`, which spoils an empty slot. No one would have noticed that until the ring was full.
 
 A proof answers the question the clauses ask. Whether they ask enough is for you to judge, and a spec that fills the ring and reads it back is how you find out.
 
 </details>
 
-**Read more:** [The prover](../../skills/sparkle/reference/prover.md), [What an element holds](../../docs/elements-design.md)
+**Read more:** [The prover](../../skills/sparkle/reference/prover.md), [What a method leaves alone](../../docs/modifies-design.md)

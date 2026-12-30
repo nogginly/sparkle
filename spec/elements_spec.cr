@@ -367,6 +367,34 @@ describe "what the prover knows of an array's elements" do
   end
 end
 
+describe "a call on the object itself" do
+  it "reads the old elements in what the method guarantees" do
+    judges <<-SPK
+      class C
+        @s : Array(Int32) = [1, 2, 3]
+
+        def ref take : Int32?
+          guarantees result == old(@s[0]?) # proved
+          @s[0]?
+        end
+
+        def ref go : Int32?
+          expects @s.size == 3
+          guarantees result == 9 # proved
+          @s[0]! = 9 rescue unreachable
+          take
+        end
+      end
+
+      class Holder
+        def f(c : ref C)
+          c.go
+        end
+      end
+      SPK
+  end
+end
+
 describe "assignment to an element, with an operator" do
   it "lists the overflow of an element's and a setter's" do
     judges <<-SPK
