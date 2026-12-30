@@ -187,5 +187,16 @@ describe "Hash" do
 
         SPK
     end
+
+    it "looks up in a hash that a getter gives" do
+      extra = "class Store\n  getter counts : Hash(String, Int32) = {\"a\" => 2} of String => Int32\nend\n"
+      run_main(<<-'SPK', extra).should eq({0, "2 nil 7\n"})
+        store = Store.new
+        found = store.counts["a"]?
+        other = store.counts["b"]! rescue 7
+        env.out <~ print("#{found} #{store.counts["b"]?} #{other}")
+
+        SPK
+    end
   end
 end

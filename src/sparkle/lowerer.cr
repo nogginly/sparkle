@@ -1367,7 +1367,7 @@ module Sparkle
     private def index(e : Index) : Node
       args = e.args.map { |arg| @tree.node(Tk::SEQ, at(arg), [expr(arg)]) }
       partial = @tree.node(e.bang || e.nilable ? Tk::QUESTION : Tk::NONE, at(e))
-      call = ordered(e.recv, e.args, receiver(e.recv)) do |recv|
+      call = ordered(e.recv, e.args, indexed(e.recv)) do |recv|
         @tree.node(Tk::CALL, at(e), [recv, args.empty? ? none : @tree.node(Tk::POSITIONALARGS, at(e), args), none, partial])
       end
       return call unless e.nilable
@@ -1376,6 +1376,13 @@ module Sparkle
 
     # `Map[K, V].create()`, then `.>update(k, v)` for each entry. Until its
     # types are known, during a type-check round, the entries alone.
+    # The receiver of an index. One that may be a field is a value of its own,
+    # as `x.name(i)` would pass `i` to a method `name`.
+    private def indexed(e : Expr) : Node
+      lowered = receiver(e)
+      e.is_a?(Call) && field_read?(e) ? @tree.node(Tk::SEQ, at(e), [lowered]) : lowered
+    end
+
     private def hash(e : HashLit) : Node
       key_type = e.key_type
       value_type = e.value_type
