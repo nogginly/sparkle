@@ -37,11 +37,12 @@ module Sparkle
       end
     end
 
-    # The operator a node applies when it wraps, else nil.
+    # The operator a node applies when it wraps, else nil. The step of a loop
+    # that checks a `modifies` clause is not the program's.
     private def self.wrap(e : Expr) : String?
       case e
       when Binary   then e.op if OPERATORS.includes?(e.op)
-      when OpAssign then "#{e.op}=" if OPERATORS.includes?(e.op)
+      when OpAssign then "#{e.op}=" if OPERATORS.includes?(e.op) && !e.target.as?(Ident).try(&.name.starts_with?(Lexer::RESERVED_PREFIX))
       when Call
         ".#{e.name}" if e.recv && e.args.empty? && e.named.empty? && !e.block && CONVERSIONS.includes?(e.name)
       end

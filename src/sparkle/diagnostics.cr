@@ -113,16 +113,36 @@ module Sparkle
 
     # ponyc's lines without the blank one it puts between some messages and
     # the line they quote, and without the errors that only follow from
-    # another: a local of unknown type whose assignment has an error itself.
+    # another: a local of unknown type whose assignment has an error itself,
+    # and a missing method said a second time.
     private def self.tidy(lines : Array(String)) : Array(String)
       lines = lines.each_with_index.reject { |line, i| line.empty? && i > 0 && UNTYPED.matches?(lines[i - 1]) }.map(&.[0]).to_a
       errors = lines.slice_before(&.starts_with?("Error:")).to_a
       quoted = errors.compact_map { |error| error[2]? unless error[1]?.try { |line| UNTYPED.matches?(line) } }
+      missing = errors.compact_map { |error| error[1]?.try { |line| line if MISSING.matches?(line) } }.to_set
       errors.reject! do |error|
+        next true if error[1]?.try { |line| MISSING_AGAIN.match(line) }.try { |again| missing.includes?("#{again[1]}'#{again[2]}' in '#{again[3]}'") }
         name = error[1]?.try { |line| UNTYPED.match(line) }.try(&.[1])
         name && quoted.any?(/\A\s*#{name}\s*(?::[^=]*)?=(?!=)/)
       end
       errors.flatten
+    end
+
+    MISSING       = /: couldn't find '\w+' in '\w+'\z/
+    MISSING_AGAIN = /\A(.*: couldn't find )(\w+) in (\w+) \w+\z/
+
+    NO_MEMBER = /\Acouldn't find '(\w+)' in 'None'\z/
+    OPERATORS = {
+      "add" => "+", "sub" => "-", "mul" => "*", "div" => "/", "rem" => "%", "neg" => "-",
+      "gt" => ">", "ge" => ">=", "lt" => "<", "le" => "<=",
+      "op_and" => "&&", "op_or" => "||", "op_not" => "!", "op_xor" => "^",
+    }
+
+    # For a method or an operator used on an optional: what to do about nil.
+    private def self.optional_note(message : String, source : String, col : Int32) : String?
+      name = NO_MEMBER.match(message).try(&.[1]) || return
+      operator = OPERATORS[name]? unless source[(col - 1)..]?.try(&.starts_with?(name))
+      "this may be `nil`, which has no `#{operator || name}`: check it first, as in `if v = xs[0]?`, or give a default, as in `(xs[0]? || 0)`"
     end
 
     MISMATCH = /: (\w+) val\^? is not a subtype of (\w+) val\^?\z/
@@ -161,6 +181,7 @@ module Sparkle
       end
       parts_note(m[5], lines[i + 1], names).try { |note| out << "#{indent}    #{note}" } if excerpt
       out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.to_usize.times`" if m[2].ends_with?("collections/range.pony")
+      optional_note(m[5], lines[i + 1], m[4].to_i).try { |note| out << "#{indent}    #{note}" } if excerpt
       filled_note(m[5], lines[i + 1]).try { |note| out << "#{indent}    #{note}" } if excerpt
       number_note(lines, i).try { |note| out << "#{indent}    #{note}" }
       receiver_note(lines, i, m[5]).try { |note| out << "#{indent}    #{note}" }

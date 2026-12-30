@@ -258,6 +258,14 @@ describe Narrowing do
       text.should contain "couldn't find 'add' in 'Nil'"
     end
 
+    it "says once that a value may be nil, and what to do" do
+      code, text = check_main("x = [1][0]?\nif x >= 48\n  env.out <~ print(\"\#{x.abs}\")\nend\n")
+      code.should eq 1
+      text.should contain "this may be `nil`, which has no `>=`: check it first, as in `if v = xs[0]?`, or give a default, as in `(xs[0]? || 0)`"
+      text.should contain "which has no `abs`"
+      text.scan("couldn't find").size.should eq 2
+    end
+
     it "shows a narrowed name as written in an error" do
       code, text = check_main("x : Int64? = 3\nif x\n  x.no_such_method\nend\n")
       code.should eq 1

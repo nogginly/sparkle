@@ -19,6 +19,21 @@ describe Sparkle::Audit do
       SPK
   end
 
+  it "leaves out the loop that checks a `modifies` clause" do
+    wraps(<<-SPK).should be_empty
+      class C
+        @names : Array(String) = [] of String
+        @counts : Array(U32) = [] of U32
+
+        def ref add(name : String)
+          modifies @names
+
+          @names << name
+        end
+      end
+      SPK
+  end
+
   it "leaves out checked arithmetic, Crystal's conversions and calls with arguments" do
     wraps(<<-SPK).should be_empty
       class C

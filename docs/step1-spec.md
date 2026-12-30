@@ -325,6 +325,8 @@ flowchart TD
     Q -- no --> B["Compile"]
 ```
 
+An index on one, `x.name[i]`, is lowered as `(x.name)(i)`, since `x.name(i)` would pass `i` to a method `name`.
+
 | Sparkle | Pony that is compiled | Rounds of type checking |
 |---|---|---|
 | `env.out <~ print("hi")` | `env.out.print("hi")` | 1 |
@@ -923,7 +925,7 @@ sparkle format [PATH...] [--check]  # lay out .spk files in one way; `-` reads s
 sparkle prove PATH [--strict]       # spike: prove that checks cannot fail (needs z3)
 ```
 
-`check --wrapping` lists the operations that wrap instead of stopping, for an audit of the unchecked code. After a check that passes, it prints one line per operation in the root package's source as written, sorted by position, then a count:
+`check --wrapping` lists the operations that wrap instead of stopping, for an audit of the unchecked code. After a check that passes, it prints one line per operation in the root package's source as written, so not those of the checks Sparkle adds, sorted by position, then a count:
 
 ```
 main.spk:4:11: wraps: &*
