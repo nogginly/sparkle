@@ -980,6 +980,32 @@ describe "sparkle prove" do
     ]
   end
 
+  it "keeps what each of several calls in a constructor promises" do
+    code, lines = prove(<<-SPK)
+      class Producer
+        maintains @next >= 1, @next <= 10
+
+        @next : USize = 1
+        @in_flight : USize = 0
+
+        def self.new
+          5.times { _send_next }
+          @in_flight -= 1
+          _send_next
+        end
+
+        def ref _send_next
+          expects @next < 10, @in_flight < 5
+          guarantees @next == old(@next) + 1, @in_flight == old(@in_flight) + 1
+          @next += 1
+          @in_flight += 1
+        end
+      end
+      SPK
+    code.should eq 0
+    lines.last.should contain " 0 unproved "
+  end
+
   it "proves the expects of a call on another object and of a constructor" do
     _, lines = prove(<<-SPK)
       class Box
