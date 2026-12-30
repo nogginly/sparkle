@@ -456,8 +456,8 @@ describe "translation rules" do
       rule in_main("val = 1\nval"), <<-PONY
         actor Main
           new create(env: Env) =>
-            var val_: I32 = 1
-            val_
+            var val': I32 = 1
+            val'
 
         PONY
     end

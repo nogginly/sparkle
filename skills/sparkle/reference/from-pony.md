@@ -75,7 +75,7 @@ Every Sparkle declaration and body closes with `end`, and there is no `=>`.
 | `x is None` | `x.nil?` |
 | `ColourGreen` (an `enum` member) | `Colour::Green` |
 
-A name that Pony reserves is renamed behind the scenes: a variable called `val` is `val_` in the generated code.
+A name that Pony reserves is renamed behind the scenes: a variable called `val` is `val'` in the generated code.
 
 ## Statements
 

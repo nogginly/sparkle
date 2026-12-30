@@ -230,7 +230,7 @@ describe Diagnostics do
   end
 
   it "prints a method name is_x as x?" do
-    Diagnostics.rewrite("Error:\nmain.spk:4:7: can't find declaration of 'this_'\n").should contain "main.spk:4:7: this object is `self`, as in Crystal, not `this`"
+    Diagnostics.rewrite("Error:\nmain.spk:4:7: can't find declaration of 'this''\n").should contain "main.spk:4:7: this object is `self`, as in Crystal, not `this`"
     Diagnostics.rewrite("Error:\nmain.spk:4:7: couldn't find 'is_empty' in 'Foo'\n").should contain "couldn't find 'empty?' in 'Foo'"
     Diagnostics.rewrite("Error:\nmain.spk:4:7: can't find 'island' or 'this_is_x'\n").should contain "'island' or 'this_is_x'"
   end
@@ -408,6 +408,12 @@ describe Diagnostics do
       code, text = check_source("actor Main\n  def self.new(env : Env)\n    [{1, 2}, {3, 4}].each do |p|\n      env.out <~ print(\"\#{p}\")\n    end\n  end\nend\n")
       code.should eq 1
       text.should contain "DIR/main.spk:3:5: this literal's type is not known when `each` is looked up: give it a type first, as in `xs = [1, 2] of Int64` or `n : Int64 = 1`, then call `xs.each`"
+    end
+
+    it "accepts parameters named as Pony's reserved words" do
+      code, text = check_source("class A\n  def f(box : USize, object : USize) : USize\n    match = box + object\n    match\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    A.new.f(1, object: 2)\n  end\nend\n")
+      text.should eq ""
+      code.should eq 0
     end
 
     it "suggests this-> for an accessor returning a ref field" do

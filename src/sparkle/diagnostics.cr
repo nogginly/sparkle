@@ -384,7 +384,7 @@ module Sparkle
 
     # Messages ponyc gives in Pony's terms, as Sparkle says them.
     MESSAGES = {
-      "can't find declaration of 'this_'"                                                                      => "this object is `self`, as in Crystal, not `this`: `other <~ hello(self)` passes it",
+      "can't find declaration of 'this''"                                                                      => "this object is `self`, as in Crystal, not `this`: `other <~ hello(self)` passes it",
       CAN_FAIL                                                                                                 => "this method can fail, so its name must end in `!`; or handle the failure with `rescue`, or, where a contract rules it out, with `rescue unreachable`",
       "try expression never results in an error"                                                               => "nothing before this `rescue` can fail: only a call or index marked `!`, or `raise`, can",
       "call is not partial but the method is - a question mark is required after this call"                    => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!`, `a[i]! = v` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
