@@ -436,6 +436,7 @@ module Sparkle
       fields = decl.fields
       @own = unshared(decl)
       if m.self_recv
+        type_fields(decl)
         own = unshared(decl)
         fields.each do |field|
           init = field.init
@@ -2743,7 +2744,7 @@ module Sparkle
       @own, @kept = unshared(decl), (m ? kept_locals(m) : Set(String).new)
       @silent, @foreign = true, false
       @homes[decl.object_id]?.try { |path| @path, @file = path, File.basename(path) }
-      decl.fields.each { |field| Smt.integer(field.type).try { |int| @types["@#{field.name}"] = int } }
+      type_fields(decl)
       return unless m
       m.params.each do |param|
         int = Smt.integer(param.type)
@@ -2762,6 +2763,11 @@ module Sparkle
       @own, @kept, @path, @file, @opaque = place.own, place.kept, place.path, place.file, place.opaque
       @returns, @silent, @self_object, @entry, @inputs = place.returns, place.silent, place.self_object, place.entry, place.inputs
       @foreign ||= place.foreign
+    end
+
+    # Records the type of each integer field of `decl`.
+    private def type_fields(decl : TypeDecl) : Nil
+      decl.fields.each { |field| Smt.integer(field.type).try { |int| @types["@#{field.name}"] = int } }
     end
 
     # The fields of a new object of `decl`, before its constructor's body.

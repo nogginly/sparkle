@@ -74,7 +74,7 @@ Command                          | Description
 `bin/sparkle spec [PATH]`        | Run a project's examples, `spec/**/*_spec.spk`; `-e TEXT`, `FILE:LINE`, `--timeout SECONDS`
 `bin/sparkle format [PATH]`      | Lay out `.spk` files in one way; `--check` only names those that would change
 `bin/sparkle lint [PATH]`        | Name what is probably a mistake in `.spk` files: unused names, the same thing twice, examples that test nothing
-`bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`; `--strict` also fails when a method states no contract or changes a field without a `guarantees`, or a clause says nothing
+`bin/sparkle prove PATH`         | Spike: prove that a program's checks cannot fail; needs `z3`; `--strict` also fails when a method states no contract or changes a field that no clause names, or a clause says nothing
 `bin/sparkle verify-cert FILE`   | Re-check a certificate that `build --certificate FILE` wrote
 `bin/sparkle sign-cert FILE KEY` | Add a signature to a certificate
 

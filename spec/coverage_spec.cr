@@ -239,6 +239,67 @@ describe Coverage do
     stored.without(stored.clauses).gap.should eq "Shop._store states no contract"
   end
 
+  it "names each changed field that no clause names" do
+    source = <<-SPK
+      class Ring
+        maintains @tail < 3
+
+        @slots : Array(Int32) = [0, 0, 0]
+        @tail : USize = 0
+        @count : USize = 0
+        @seen : Bool = false
+
+        def size : USize
+          @count
+        end
+
+        def ref push(item : Int32)
+          guarantees size == old(size) + 1
+          @slots[@tail]! = item rescue unreachable
+          _advance
+          @count += 1
+        end
+
+        def ref put(item : Int32)
+          guarantees @count == old(@count) + 1
+          modifies @slots[@tail], @count
+          @slots[@tail]! = item rescue unreachable
+          @tail = 0
+          @count += 1
+        end
+
+        def ref mark
+          guarantees @count == old(@count)
+          @seen, @tail, @slots = true, 0, [1, 2, 3]
+        end
+
+        def ref tidy
+          guarantees @slots.size == old(@slots.size)
+          @slots.sort_in_place
+        end
+
+        def biggest : Int32
+          expects @slots.size > 0
+          sorted = @slots.sort
+          sorted[0]? || 0
+        end
+
+        def ref _advance
+          guarantees @tail == (old(@tail) + 1) % 3
+          @tail = (@tail + 1) % 3
+        end
+      end
+      SPK
+    entries = coverage(source)
+    entries.compact_map(&.gap).should eq [
+      "Ring.push changes @slots and @tail, and no clause names them",
+      "Ring.put changes @tail, and no clause names it",
+      "Ring.mark changes @seen, @tail and @slots, and no clause names them",
+    ]
+    put = entries.find! { |entry| entry.label == "Ring.put" }
+    put.without(put.promises.keys).gap.should eq "Ring.put changes a field, and no `guarantees` says how"
+  end
+
   it "places each entry at the method's name" do
     entry = coverage(STACK)[1]
     {entry.file, entry.line, entry.col}.should eq({"p.spk", 9, 11})

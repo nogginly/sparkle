@@ -1008,6 +1008,7 @@ A proof says nothing of a promise nobody wrote, so after the report `prove` says
 - **A method states a contract** when it has an `expects`, a `guarantees` or a `modifies`. A handler, which cannot have `guarantees`, also does when its type has a `maintains`.
 - **A clause that says nothing** (below) does not count, if it is a `guarantees` or a `maintains`. One that says little does.
 - **A method that changes a field owes a `guarantees`.** A `modifies` is not one: it says where, not what. `--strict` also lists one that states only `expects`, `Shop.sell changes a field, and no `guarantees` says how`, and exits with status 1. Changing a field is judged as for a handler, above. A handler, which cannot have one, is not listed, and nor does the type's `maintains` answer for a method: it says what is always true, not what the call did. The count of methods that state a contract is unchanged.
+- **Each field that a method changes is named.** When such a method has a `guarantees`, `--strict` lists the fields that neither a `guarantees` nor `modifies` names, `Ring.push changes @tail, and no clause names it`, and exits with status 1. A `guarantees` names the fields that it reads, itself or through methods of the type; `modifies` names those it lists, whole or by a slot, but not one in an index. A clause that says nothing names none.
 - `build --prove` and certificates leave the line out.
 
 **Clauses that say nothing.** Before that line `prove` names each clause of the root package's types and methods that is empty, as z3 sees it. No verdict changes.
