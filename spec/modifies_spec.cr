@@ -383,11 +383,18 @@ describe "modifies" do
             words.each { |word| body << word }
             @defs["x"] = body.clone
           end
+
+          def ref copy(word : String)
+            modifies @defs
+            if body = @defs[word]?
+              @defs["y"] = body.clone
+            end
+          end
         end
         SPK
       proves(calls).map(&.gsub(/, when .*/, "")).should eq [
         "modifies @log: proved", "modifies @log: proved", "modifies @log: proved",
-        "modifies @stack: counterexample, @log may change", "modifies @defs: proved",
+        "modifies @stack: counterexample, @log may change", "modifies @defs: proved", "modifies @defs: proved",
       ]
     end
 

@@ -2903,13 +2903,16 @@ module Sparkle
       end
     end
 
-    # Whether `e` reads a tuple's part, or calls a method of a number, a
+    PLAIN_ARRAY = /\AArray\[(?:[IUF]\d+|[IU]Long|[IU]Size|Bool|String)(?: val)?\] \w+\z/
+
+    # Whether `e` copies an array of plain values, reads a tuple's part, or calls a method of a number, a
     # `Bool` or, given nothing but literals and plain values, a `String`:
     # none holds a reference to change anything through.
     private def on_value?(e : Call) : Bool
       return true if e.name.matches?(/\A_\d+\z/) && @named.each_value.none?(&.methods.any? { |method| method.name == e.name })
       printed = @receivers[{@path, e.name_line, e.name_col}]? || return false
       return true if printed.matches?(/\A(?:[IUF]\d+|[IU]Long|[IU]Size|Bool)(?: val)?\z/)
+      return true if e.name == "clone" && e.args.empty? && printed.matches?(PLAIN_ARRAY)
       printed == "String val" && e.block.nil? && arguments(e).all? { |arg| arg.is_a?(StrLit) || plain?(arg) }
     end
 
