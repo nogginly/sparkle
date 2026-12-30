@@ -200,6 +200,7 @@ Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]
 | `x = 0` / `x = 1.5` (first assignment, bare literal) | `var x: I32 = 0` / `var x: F64 = 1.5` | Crystal's literal defaults; Pony cannot infer them. See *Literal defaults* below |
 | `state = State::Idle` / `all = [State::Idle]` (first assignment, from an enum's member) | `var state: State = StateIdle` / `var all: Array[State] = [StateIdle]` | the enum, as in Crystal; Pony would infer the one member's type, and refuse any other member later. A ternary of one enum's members counts too |
 | `words = s.split(" ")` / `low = s.lower` (first assignment, from a call or `+`, whose value is `iso` or `trn`) | `var words: Array[String val] = …` / `var low: String = …` | the value is held with its type's own capability, as Crystal hands it over: Pony would infer `iso`, which cannot be read in place. The type comes from a type-check round, as narrowing's does. `x : iso T = …` keeps it `iso`; a value from `recover` or `consume` is not changed |
+| `line = "n = #{n}"` / `lines = ["n = #{n}"]` (first assignment of text made when it runs, on every branch of an `if` or `?:`) | `var line: String = …` / `var lines = [as String: …]` | as above, and known without a round. `x : iso String = "…#{n}"` keeps it `iso` |
 | a parameter or local named like a method of its type | given a prime: `payload'` | Pony forbids the clash; Crystal's `def self.new(payload)` beside `def payload` is idiomatic |
 | `@n` | `_n` | |
 | `self` | `this` | |

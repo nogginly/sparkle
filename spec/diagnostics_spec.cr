@@ -30,6 +30,30 @@ describe Diagnostics do
       text.should contain "main.spk:7:5: `n` is a parameter, which keeps its value: assign a local of another name, as in `next_n = n`"
     end
 
+    it "holds text with a value in it as `val`" do
+      check_source(<<-'SPK').should eq({0, ""})
+        class Name
+          def self.new(text : String)
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            n = 3
+            line = "a #{n}"
+            Name.new(line)
+            either = n > 2 ? "a #{n}" : "b"
+            Name.new(either)
+            lines = ["a #{n}"]
+            lines << line
+            unique : iso String = "a #{n}"
+            unique.append("b")
+            env.out <~ print(consume unique)
+          end
+        end
+        SPK
+    end
+
     it "says what to write for a lookup in a clause that can fail" do
       code, text = check_source("class C\n  @xs : Array(Int32) = [1]\n\n  def ref first : Int32\n    guarantees result == old(@xs[0]!)\n    1\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    C.new.first\n  end\nend\n")
       code.should eq 1

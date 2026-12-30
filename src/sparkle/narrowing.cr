@@ -278,7 +278,8 @@ module Sparkle
       end
     end
 
-    # A local declared without a type and set from a call or an operator
+    # A local declared without a type and set from a call, an operator or
+    # text with a value in it
     # holds the value with its type's own capability, `ref` for an `Array`
     # and `val` for a `String`, when the value is a fresh `iso` or `trn`:
     # the parcel opened, as Crystal hands it over. `consume` and `recover`
@@ -287,8 +288,10 @@ module Sparkle
       target = e.target
       type_literals(e)
       @waiting << target.name if target.is_a?(Ident) && Walk.find(e.value) { |x| x.is_a?(Ident) && @waiting.includes?(x.name) }
-      if !e.type && !e.multiple && target.is_a?(Ident) && @declared.add?(target.name) && fresh_value?(e.value)
-        if (printed = type_of(e.value)) && (type = PonyType.parse(printed)) && type.is_a?(NamedType) && {"iso", "trn"}.includes?(type.cap)
+      if !e.type && !e.multiple && target.is_a?(Ident) && @declared.add?(target.name)
+        if made_text(e)
+          @decided = true
+        elsif fresh_value?(e.value) && (printed = type_of(e.value)) && (type = PonyType.parse(printed)) && type.is_a?(NamedType) && {"iso", "trn"}.includes?(type.cap)
           e.type = NamedType.new(type.line, type.col, type.name, type.args)
           @decided = true
         end
