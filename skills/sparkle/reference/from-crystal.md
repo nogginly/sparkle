@@ -14,6 +14,7 @@ Sparkle reads like Crystal, but it has no type inference across methods and no m
 | `yield` and `&block` | `yield` works in your own methods, which are inlined at each call; `&block` does not exist. On Pony's types, `each`, `each_with_index` and `times` are loops, and other blocks are lambdas |
 | `puts x`, `foo 1, 2` | Parentheses are required when there are arguments. Print with `env.out <~ print(s)`: `print` is a message to the output actor |
 | `:sym` | Not supported: no symbols. Use strings or an `enum` |
+| `xs.sort!`, `xs.sort_by! { … }`, `xs.reverse!` | `xs.sort_in_place`, `xs.sort_by_in_place { … }`, `xs.reverse_in_place`: a `!` says that a call can fail |
 | `Hash` keeps insertion order | Hash is unordered: iteration follows Pony's `Map`, so sort first when output depends on order |
 | `h[k]` raises `KeyError` for a missing key | `h[k]!` fails, `h[k]?` gives `nil`, and a bare `h[k]` is an error; see [collections](collections.md) |
 | Reopening a class | Not supported |

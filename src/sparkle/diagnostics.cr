@@ -105,7 +105,8 @@ module Sparkle
       recv = source[0, col - 1]?.try { |before| before[/([a-z_]\w*)\.\z/, 1]? }
       cap = held[/\w+\z/]
       type = sparkle_type(held).lchop("#{cap} ").gsub(/\bval (?=U?Int|Float|Bool|String)/, "")
-      "`#{name}` reads #{recv ? "`#{recv}`" : "its receiver"} through a second reference, and `#{cap}` allows only one: freeze it first, as in `sealed : val #{type} = consume #{recv || "x"}`, then call `sealed.#{name}`"
+      here = ", or sort it where it is: `#{recv || "x"}.#{name}_in_place`" if name.in?("sort", "sort_by")
+      "`#{name}` reads #{recv ? "`#{recv}`" : "its receiver"} through a second reference, and `#{cap}` allows only one: freeze it first, as in `sealed : val #{type} = consume #{recv || "x"}`, then call `sealed.#{name}`#{here}"
     end
 
     UNTYPED = /: cannot infer type of (\w+)\z/

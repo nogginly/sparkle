@@ -30,6 +30,10 @@ describe Diagnostics do
       text.should contain "main.spk:7:5: `n` is a parameter, which keeps its value: assign a local of another name, as in `next_n = n`"
     end
 
+    it "gives the numbers of an array that `recover` ends in their default type" do
+      check_source("actor Main\n  def self.new(env : Env)\n    xs = recover iso do\n      [3, 1]\n    end\n    ys = recover val do\n      [[1, 2.5], [3]]\n    end\n    zs : iso Array(UInt8) = recover iso do\n      [1]\n    end\n    n : Int32 = ys.size.to_i32 + (xs[0]? || 0)\n    f(recover val do\n      [1, 2]\n    end)\n  end\n\n  def f(xs : val Array(Int64))\n  end\nend\n").should eq({0, ""})
+    end
+
     it "takes each set of capabilities as a constraint" do
       %w[send share read alias any].each do |set|
         check_source("class P(T : #{set})\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n").should eq({0, ""})
@@ -357,6 +361,7 @@ describe Diagnostics do
       code, text = check_source("actor S\n  on go(data : iso Array(UInt64), out : OutStream)\n    s = data.sort\n    out <~ print(\"\#{s[0]?}\")\n  end\n  on all(data : iso Array(UInt64), out : OutStream)\n    data.each { |x| out <~ print(\"\#{x}\") }\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
       code.should eq 1
       text.should contain "DIR/main.spk:3:14: `sort` reads `data` through a second reference, and `iso` allows only one: freeze it first, as in `sealed : val Array(UInt64) = consume data`, then call `sealed.sort`"
+      text.should contain ", or sort it where it is: `data.sort_in_place`"
       text.should contain "DIR/main.spk:7:10: `each` reads `data`"
       text.scan("Error:").size.should eq 2
     end

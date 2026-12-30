@@ -109,6 +109,7 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - Branch `frames-design`: [docs/modifies-design.md](docs/modifies-design.md), the design of `modifies`, a clause that lists what a method may change, so that the rest is known to be as it was. Its five decisions are accepted.
 - Branch `modifies-clause`, stacked on `frames-design`, builds it (spec *`modifies`*). The clause is one `Clause` among a method's `guarantees`, whose condition is a `Places`. `src/sparkle/frame_checks.cr` writes the running check as Sparkle source and lowers it with the wrapper; `src/sparkle/frames.cr` proves it, and restores what is not listed after a call the walk does not follow. A `Change` of kind `Framed` says where contents may differ, and `Prover#one_array` is the unknown that two arrays are one, so a write to one leaves the other's slots known but for that one. Found and fixed on the way, each in its own commit: `0.usize` in a clause was `not covered`; `prove` accepted clauses that `build` refuses; and after a call on `self`, `old(@s[i]?)` in the callee's `guarantees` had lost the old elements.
 - Branch `set2-ex3-6-fixes` fixes what set2's exercises 3 to 6 showed. **Prover:** `modifies` counts in a loop too (`Prover#havoc_listed`), and for an array of the caller's that is no field and was not passed, when the method changes arrays only through its own (`Prover#direct?`, `src/sparkle/confined.cr`); `h[k] = v` and a call on an array of plain values no longer forget the fields; `clone` keeps size and elements; a loop that calls `@xs.sum` keeps `@xs`; a counterexample shows the loop's variable that a `maintains` relates to the claim. **Compiler:** `T : alias` is accepted, and assigning a parameter says what to do.
+- Branch `sort-in-place`, stacked on `set2-ex3-6-fixes`: `sort_in_place` and `sort_by_in_place` in the prelude (`stdlib/prelude/array.spk`, `spec/sort_spec.cr`), for set2's exercise 5, which sorted an `iso` array by hand.
 
 ## What's next
 
@@ -116,7 +117,7 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 2. **`learn/`**: `learn/backlog.md` holds 29 questions, from the reviews since December 15th, by group. Add a question to `learn/backlog.md` when one comes up, and write it as a page with a fresh program.
 3. **The user's applications**: a second set of 13 exercises, set2, is under way; 1 to 6 are reviewed. The first run of 6 reports `unknown word` for a definition without `;`, which its own spec expects, and has no REPORT.md. The first run of 4, primes in order, was right: 21 specs, 86 proved. It had worked around `Array.init` and optional slots, which the prover now follows. Of the first set, all eight exercises are reviewed, 6 three times and 7 six times; the last three runs of 7 have specs, which caught a real bug. The user runs them and has the prompts.
 
-In a generic type, a `ref` method with a contract cannot return `this->T` (spec §8). There is no sort in place: the model of set2's exercise 5 wrote a selection sort, and Crystal's name, `sort!`, says in Sparkle that a call can fail.
+In a generic type, a `ref` method with a contract cannot return `this->T` (spec §8).
 
 `h[k]! += v` on a `Hash` does not compile, as its read can fail and its write cannot: `h[k] = (h[k]? || 0) + v` does.
 
