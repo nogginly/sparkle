@@ -287,7 +287,7 @@ main.spk:19:5: expects @items.size > 0 of Stack.pop: counterexample
 
 - It follows an object of a `class` while only your locals refer to it. Store it in a field or an array, or send it to an actor, and the report says `not covered`, with the line where it lost track.
 - In a loop, say what stays true of the object: `maintains stack.size == i`, where `size` is a getter.
-- To prove a call on an object you were given, state what you need in your own `expects`, through a getter, or test it first and handle the other case. The prover does not know that object's state, so the call itself stays `not covered`.
+- To prove a call on an object you were given, state what you need in your own `expects`, through a getter, or test it first and handle the other case. Read the getter once, into a local, and test and pass that: `left = item.count`, then `if n <= left`. The prover does not take two reads of `item.count` for the same number. The prover does not know that object's state, so the call itself stays `not covered`.
 
 ## Refusing what does not fit
 

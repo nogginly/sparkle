@@ -45,6 +45,7 @@ Add a question here, with its date, when one comes up that tests understanding. 
 - **`is`, and a ring of floats** (2026-12-29). `guarantees @s.last? is item` in a `Ring(T : val)` is proved. A caller then writes `Ring(Float64)`, and the same clause is `not covered`. What value makes the difference, and why does it matter to a proof of code that never mentions it?
 - **An index with an effect** (2026-12-29). `@c[next_index]! += 1` reads one slot and writes one slot. How many times must `next_index` run, and what goes wrong with one more?
 - **A value the loop never reaches** (2026-12-30). A loop `while n <= last` keeps `maintains total <= n - first`, and `prove` answers `counterexample, when first = 1, last = 1, n = 3, total = 2`. The loop stops at `n = 2`. Is the prover wrong, and what one clause settles it?
+- **Tested, and still refused** (2026-12-30, set 2 ex 8). `if count <= item.count` is followed by `_sell(item, count, item.count)`, whose clause is `expects count <= available`. The prover refuses the call. Why, and which one-line change makes it proved?
 
 ## Certificates
 
