@@ -24,7 +24,7 @@ module Sparkle
       while i < lines.size
         m = LOCATION.match(lines[i])
         unless m
-          out << text(lines[i], names)
+          out << (failing_clause(lines, i) || text(lines[i], names))
           i += 1
           next
         end
@@ -49,6 +49,15 @@ module Sparkle
       end
       text = out.join('\n')
       output.ends_with?('\n') ? text + "\n" : text
+    end
+
+    CAN_FAIL = "function signature is not marked as partial but the function body can raise an error"
+    CLAUSE   = /\A\s*(?:expects|guarantees|maintains)\b/
+
+    # For a method that can fail where the call that can is in a clause.
+    private def self.failing_clause(lines : Array(String), i : Int32) : String?
+      return unless lines[i] == CAN_FAIL && lines[i + 3]?.try { |source| CLAUSE.matches?(source) }
+      "a clause cannot use a call that can fail: in place of `xs[i]!` write `xs[i]?`, which is `nil` where there is no such element"
     end
 
     UNASSIGNABLE = "left side must be something that can be assigned to"
@@ -376,7 +385,7 @@ module Sparkle
     # Messages ponyc gives in Pony's terms, as Sparkle says them.
     MESSAGES = {
       "can't find declaration of 'this_'"                                                                      => "this object is `self`, as in Crystal, not `this`: `other <~ hello(self)` passes it",
-      "function signature is not marked as partial but the function body can raise an error"                   => "this method can fail, so its name must end in `!`; or handle the failure with `rescue`, or, where a contract rules it out, with `rescue unreachable`",
+      CAN_FAIL                                                                                                 => "this method can fail, so its name must end in `!`; or handle the failure with `rescue`, or, where a contract rules it out, with `rescue unreachable`",
       "try expression never results in an error"                                                               => "nothing before this `rescue` can fail: only a call or index marked `!`, or `raise`, can",
       "call is not partial but the method is - a question mark is required after this call"                    => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!`, `a[i]! = v` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
       "cannot write to a field in a box function. If you are trying to change state in a function use fun ref" => "this writes a field, so the method must be declared `def ref`",

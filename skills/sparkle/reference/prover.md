@@ -11,6 +11,15 @@
 | `not covered` | the prover cannot model it; the check still runs | keep the clause if it is true, and test it in a spec |
 | `unknown` | `z3` gave up | the check still runs: keep the clause if it is true, and test it in a spec |
 
+The exit code is 1 when a check has a `counterexample` or is `unknown`. `not covered` alone leaves it 0, so read the totals too.
+
+A method that takes or puts an item states three things: which item, how the indexes move, and what else changes. For a ring that reuses its slots:
+
+- `push`: `guarantees @slots[old(@tail)]? is item, @count == old(@count) + 1`, `modifies @slots[old(@tail)], @tail, @count`
+- `pop`: `guarantees result is old(@slots[@head]?), @count == old(@count) - 1`, `modifies @head, @count`
+
+Without the `modifies` lines, a `push` that also overwrites the oldest item is proved.
+
 ## Sizes of arrays
 
 A proof that reads an array's size drops its check only when no other reference can change that array: it is `iso`, `trn` or `val`, or a field the type keeps to itself.
