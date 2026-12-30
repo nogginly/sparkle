@@ -24,6 +24,18 @@ describe Diagnostics do
       text.should contain "the block names 2 parameters, which take a tuple apart, and is given an `Int32`: name one parameter, or yield a tuple"
     end
 
+    it "says that a parameter cannot be assigned" do
+      code, text = check_source("actor Main\n  def self.new(env : Env)\n    env.out <~ print(\"\#{f(1)}\")\n  end\n\n  def f(n : Int32) : Int32\n    n += 1\n    n\n  end\nend\n")
+      code.should eq 1
+      text.should contain "main.spk:7:5: `n` is a parameter, which keeps its value: assign a local of another name, as in `next_n = n`"
+    end
+
+    it "takes each set of capabilities as a constraint" do
+      %w[send share read alias any].each do |set|
+        check_source("class P(T : #{set})\nend\n\nactor Main\n  def self.new(env : Env)\n  end\nend\n").should eq({0, ""})
+      end
+    end
+
     it "says that a block's parameter needs no type" do
       code, text = check_source("actor Main\n  def self.new(env : Env)\n    [1].each { |x : Int32| env.out <~ print(\"\#{x}\") }\n  end\nend\n")
       code.should eq 1

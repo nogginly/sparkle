@@ -132,6 +132,43 @@ end
 
 A local array stays unshared while only this method can reach it: a new array, or one a primitive's method made from plain values, until it is stored, assigned to another name, or passed to a call that may keep it. Passing it to a primitive's method that returns nothing, an integer, a `Bool` or a `String`, with plain values or arrays of integers as its other arguments, does not share it, and a field passed to such a method stays kept to itself. If the method takes the array as `box` or `val`, what was known of it stays known. A `recover` block's array is unshared from then on.
 
+## After a loop
+
+After a loop the prover knows two things: its `maintains` lines, and that its condition is false. Everything else that the loop changes is unknown, a counter included:
+
+```crystal
+primitive Sevens
+  def count(first : USize, last : USize) : USize
+    expects first >= 1, last >= first, last <= 1000
+    guarantees result <= last - first + 1
+    total : USize = 0
+    n = first
+    while n <= last
+      maintains total <= n - first
+      total += 1 if n % 7 == 3
+      n += 1
+    end
+    total
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    env.out <~ print("#{Sevens.count(1, 20)}")
+  end
+end
+```
+
+```text
+3
+```
+
+```prove
+main.spk:4:16: guarantees result <= last - first + 1: counterexample, when first = 1, last = 1, n = 3, total = 2
+```
+
+`n = 3` cannot happen, as the loop stops at 2. But nothing written says so: `n > last` is all the prover has, and 3 is more than 1. When a counterexample shows a value that your loop never reaches, a `maintains` is missing, and that value names it. Say how far `n` gets, with `maintains total <= n - first, n <= last + 1`. Now all of it is proved. The same goes for `until` and `loop do`; changing the kind of loop adds nothing.
+
 ## Loops that call your methods
 
 The prover does not look inside a method that a loop calls. It relies on what the method `guarantees`, and takes any field the method may change to be unknown. So a loop's `maintains` about a field needs a `guarantees` about the same field on each method it calls, and on each method those call:
@@ -403,7 +440,7 @@ main.spk:17:16: guarantees @slots[old(@tail)]? == 1 || @slots.size == 1: proved,
 
 - **`@slots may change elsewhere (the index reads `@tail` at the end …)`** is most often a missing `old`.
 - **`@stock may change`** names a field that the method changes and does not list. List it if it should change; else it is a bug.
-- **In a loop** a slot-wise `modifies` is not proved. List the array whole, or keep the clause, which runs.
+- **In a loop** a slot-wise `modifies` is not proved. List the array whole, or keep the clause, which runs. A method that the loop calls helps by stating its own `modifies`: what it does not list stays known.
 - **It is not a `guarantees`**, and `--strict` still asks for one: `modifies` says where a method may write, not what.
 
 ## What it cannot model

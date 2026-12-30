@@ -11,6 +11,7 @@ What Sparkle does not do, and what to write instead.
 | Symbol literals | Use strings or an `enum` |
 | `puts "x"`: a call with arguments and no parentheses | `env.out <~ print("x")` |
 | FFI | none |
+| In a generic type, a `def ref` with a contract that returns `this->T` | `def ref pop : T` when `T : val` or `T : share`; `def ref pop : box->T`, which the caller can only read, when `T : read` |
 | Qualified names: `Geometry::Point`, `use g = "geometry"` | Keep type names distinct across your files and the libraries you require |
 | `let` and `embed` fields | `@name : Type` |
 | Generic methods | Make the type generic, or write one method per type |
@@ -49,6 +50,7 @@ Sparkle translates before it knows types. These follow, each with its way out.
 |---|---|
 | An index, setter or field write cannot be used as a value: `y = (a[0] = 1)` | Assign on one line, read on the next |
 | `x = (y = consume z)` fails for an `iso` `z`: reading the assignment aliases it | `y = consume z`, then `consume y` |
+| A parameter cannot be assigned: `n += 1` in `def f(n : Int32)` | A local of another name: `left = n` |
 | A variable first assigned inside an `if` or a loop exists only there | Assign it before the block |
 
 ## Nil and printing

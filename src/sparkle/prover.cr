@@ -28,7 +28,8 @@ module Sparkle
     # that takes the `maintains` proved here for granted, if it need not.
     # `checked` is false for what no check in the program would catch, and
     # `passes` true for a clause whose check goes through an array.
-    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil, before : String? = nil, checked : Bool = true, passes : Bool = false, beside : String = ""
+    # `passing` are the facts that the `maintains` of loops add.
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil, before : String? = nil, checked : Bool = true, passes : Bool = false, beside : String = "", passing : Set(String) = Set(String).new
 
     # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
     # or `:not_covered`, with the inputs' values for a counterexample; or
@@ -190,6 +191,8 @@ module Sparkle
     @names = {} of String => String
     @functions = Set(String).new
     @one_array = {} of {String, String} => String
+    @passing = Set(String).new
+    @direct = {} of UInt64 => Bool
     @literals = {} of String => Int32
 
     # The variables made for values whose type is not known.
@@ -353,7 +356,7 @@ module Sparkle
       @obligations.map do |obligation|
         answer = obligation.query ? answers.next : nil
         if answer.is_a?(Smt::Answer)
-          used = answer.verdict == :counterexample ? obligation.query.try { |query| mentioned(query) } || Set(String).new : Set(String).new
+          used = answer.verdict == :counterexample ? obligation.query.try { |query| mentioned(query, obligation.passing) } || Set(String).new : Set(String).new
           values = answer.values.compact_map { |sym, value| (name = obligation.names[sym]?) && used.includes?(sym) ? {name, value} : nil }
           if (through = obligation.through) && answer.verdict != :proved
             hidden = obligation.copy_with(what: "not covered", reason: "#{obligation.what}: #{through}")
@@ -541,6 +544,7 @@ module Sparkle
       @names = {} of String => String
       @functions = Set(String).new
       @one_array = {} of {String, String} => String
+      @passing = Set(String).new
       @untyped = Set(String).new
       @objects = {} of String => TypeDecl
       @lost = {} of String => {String, Int32}
@@ -798,7 +802,7 @@ module Sparkle
       return @facts << claim if @silent
       query = Smt::Query.new(@decls.dup, @definitions + @facts, claim, @inputs.keys)
       file, line, col, inlined = position(at)
-      @obligations << Obligation.new(file, line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id, op: op, path: @path, at: {at.line, at.col}, sizes: @stirred ? @sizes.dup : [] of String, checked: checked, passes: at.is_a?(Clause) && passes?(at))
+      @obligations << Obligation.new(file, line, col, what + inlined, query, @inputs.dup, method: @label, assumed: @assumed.dup, promise: @promising, counter: counter(at, what), run: @runs.join(", "), node: at.object_id, op: op, path: @path, at: {at.line, at.col}, sizes: @stirred ? @sizes.dup : [] of String, checked: checked, passes: at.is_a?(Clause) && passes?(at), passing: at.is_a?(Clause) ? @passing.dup : Set(String).new)
       @facts << claim
     end
 
@@ -2851,7 +2855,7 @@ module Sparkle
       return true if recv.nil? || recv.is_a?(SelfRef)
       return false if e.is_a?(Call) && (recv.is_a?(TypeRef) ? hands_values?(e) : on_value?(e))
       @foreign = true
-      reached ||= @reach.collection(field_type(recv)) unless e.is_a?(Call) && e.block
+      reached ||= reached_by(e, recv) unless e.is_a?(Call) && e.block
       apart = @decl.try(&.kind) == "actor" || alone? || (reached && !reached.includes?(@decl.try(&.name)))
       stray(reached) if apart
       !apart
@@ -2899,14 +2903,24 @@ module Sparkle
       end
     end
 
-    # Whether `e` reads a tuple's part, or calls a method of a number, a
+    PLAIN_ARRAY = /\AArray\[(?:[IUF]\d+|[IU]Long|[IU]Size|Bool|String)(?: val)?\] \w+\z/
+
+    # Whether `e` copies an array of plain values, reads a tuple's part, or calls a method of a number, a
     # `Bool` or, given nothing but literals and plain values, a `String`:
     # none holds a reference to change anything through.
     private def on_value?(e : Call) : Bool
       return true if e.name.matches?(/\A_\d+\z/) && @named.each_value.none?(&.methods.any? { |method| method.name == e.name })
       printed = @receivers[{@path, e.name_line, e.name_col}]? || return false
       return true if printed.matches?(/\A(?:[IUF]\d+|[IU]Long|[IU]Size|Bool)(?: val)?\z/)
+      return true if e.name == "clone" && e.args.empty? && printed.matches?(PLAIN_ARRAY)
       printed == "String val" && e.block.nil? && arguments(e).all? { |arg| arg.is_a?(StrLit) || plain?(arg) }
+    end
+
+    # What evaluating `e` on a `Hash` or `Set` field may change: nothing when
+    # it stores a value, `h[k] = v`; nil on any other receiver.
+    private def reached_by(e : Expr, recv : Expr) : Set(String)?
+      found = @reach.collection(field_type(recv))
+      found && e.is_a?(Index) ? Set(String).new : found
     end
 
     # Forgets the arrays another object may hold, once it has run code
@@ -3004,6 +3018,7 @@ module Sparkle
       when {"last?", 0}  then return possible(id, "(- #{size} 1)", "(> #{size} 0)")
       end
       raise Untranslatable.new if @clause
+      return copied(id) if e.name == "clone" && e.args.empty? && Reach.array(@elements[id]?)
       args = e.args.map { |arg| value(arg) }
       e.named.each { |arg| value(arg.value) }
       args.each { |arg| escaped(arg) }
@@ -3025,15 +3040,34 @@ module Sparkle
         return fresh("value")
       else
         raise Uncovered.new(e, "a block") if e.block
-        forget(arr)
-        havoc if changes_self?(e)
-        partial(e)
-        return fresh("value")
+        return array_unseen(e, arr)
       end
       removed = element(id, at, "true")
       changed(id, how, at: at)
       @vars[id] = Term.new("(- #{size} 1)", true)
       removed
+    end
+
+    # Any other call on the array `arr`: it may change that array, and what
+    # its arguments and elements lead to.
+    private def array_unseen(e : Call, arr : Term) : Term
+      forget(arr)
+      plain = Reach.array(arr.array.try { |id| @elements[id]? })
+      if plain && arguments(e).all? { |arg| plain?(arg) || arg.is_a?(StrLit) || array_value(arg) }
+        stray(Set{plain})
+      elsif changes_self?(e)
+        havoc
+      end
+      partial(e)
+      fresh("value")
+    end
+
+    # A new array with the size and contents of the array `id`.
+    private def copied(id : String) : Term
+      copy = new_array(@elements[id]?, @vars[id].text)
+      held = @vars["%#{id}"]?
+      copy.array.try { |made| @vars["%#{made}"] = held } if held
+      copy
     end
 
     # `s[i]?` for a string: present only where `i` is below its size, which
@@ -3171,7 +3205,7 @@ module Sparkle
       base = @facts.size
       stirring do
         forget_pass(body, frame)
-        clauses.each { |clause| assume(clause) }
+        rely(clauses)
         test = cond ? bool(value(cond)) : "true"
         test = "(not #{test})" if inverted
         base = @facts.size
@@ -3225,7 +3259,7 @@ module Sparkle
       stirring do
         forget_pass(body, frame)
         base = @facts.size
-        point.clauses.each { |clause| assume(clause) }
+        rely(point.clauses)
         @loops << frame
         begin
           arm("true") do
@@ -3443,7 +3477,7 @@ module Sparkle
       stirring do
         forget_pass(block.body, frame)
         base = @facts.size
-        block.maintains.each { |clause| assume(clause) }
+        rely(block.maintains)
         held = @facts[base..]
         names = params.map do |param|
           term = fresh(param.name, param.int)
@@ -3515,7 +3549,7 @@ module Sparkle
         forget_pass(block.body, frame)
         base = @facts.size
         bind(params, before, source, nil)
-        point.clauses.each { |clause| assume(clause) }
+        rely(point.clauses)
         @loops << frame
         begin
           arm("true") do
@@ -3742,6 +3776,7 @@ module Sparkle
     private def forget_changes(body : Array(Expr), skip : Set(UInt64)? = nil) : Nil
       forget_objects(body, skip)
       names = {} of String => String?
+      listing = [] of Method
       fields = false
       body.each do |stmt|
         Walk.find(stmt) do |e|
@@ -3754,22 +3789,50 @@ module Sparkle
             else
               fields ||= changes_self?(target) unless renew_index(target)
             end
-          when Call   then fields ||= call_changes(e)
+          when Call
+            changed = call_changes(e)
+            changed && (m = framed(e)) ? listing << m : (fields ||= changed)
           when Binary then (arr = array_value(e.left)) && e.op == "<<" && forget(arr)
-          when Ident  then fields ||= !@vars.has_key?(e.name) && !!@decl.try(&.methods.any? { |method| method.name == e.name && !method.self_recv && mutates?(method) })
+          when Ident  then (m = named_call(e)) && (listed?(m) ? listing << m : (fields = true))
           end
           false
         end
       end
-      names.each do |name, hint|
-        old = @vars[name]? || next
-        int = @types[name]? || hint
-        @types[name] = int if int
-        term = again(name, int, old)
-        show(name, term)
-        @vars[name] = term
-      end
-      havoc if fields
+      names.each { |name, hint| reassign(name, hint) }
+      return havoc if fields
+      havoc_listed(listing) unless listing.empty?
+    end
+
+    # Gives `name`, which a loop's body assigns, an unknown value, of the
+    # integer type `hint` when no other is known.
+    private def reassign(name : String, hint : String?) : Nil
+      old = @vars[name]? || return
+      int = @types[name]? || hint
+      @types[name] = int if int
+      term = again(name, int, old)
+      show(name, term)
+      @vars[name] = term
+    end
+
+    # The method on this object that `e` calls, when it says with a
+    # `modifies` what it may change.
+    private def framed(e : Call) : Method?
+      _, m, own = callee(e) || return
+      m if own && !e.post && listed?(m)
+    end
+
+    # The method on this object that the bare name `e` calls, when it may
+    # change the object.
+    private def named_call(e : Ident) : Method?
+      return if @vars.has_key?(e.name)
+      @decl.try(&.methods.find { |method| method.name == e.name && !method.self_recv && mutates?(method) })
+    end
+
+    # Whether every method that a call of this object's `m` may run states
+    # a `modifies`.
+    private def listed?(m : Method) : Bool
+      decl = @decl
+      !decl.nil? && !places_of(m).nil? && !@dispatch.overridden?(decl, m.name)
     end
 
     # Shows the value of `name`, changed in a loop, in a counterexample,
@@ -3885,16 +3948,28 @@ module Sparkle
       end
     end
 
+    # Forgets the arrays that the call `e` of `target` is given and may change.
+    private def forget_given(e : Call, target : {TypeDecl, Method, Bool}?) : Nil
+      terms = arguments(e).map { |arg| array_value(arg) || Term.new("", true) }
+      confined = target.try { |decl, method, _| confined?(e, decl, method, terms) }
+      return if confined && target && reads_only?(target[1])
+      e.args.each { |arg| (arr = array_value(arg)) && (confined ? forget(arr) : passed(arr)) }
+    end
+
+    # Assumes the `maintains` of a loop, and notes them for a counterexample.
+    private def rely(clauses : Array(Clause)) : Nil
+      base = @facts.size
+      clauses.each { |clause| assume(clause) }
+      @passing.concat(@facts[base..])
+    end
+
     # What a call in a loop's body may change: arrays it is given, the
     # array it is called on, and, returned, whether this object.
     private def call_changes(e : Call) : Bool
-      terms = arguments(e).map { |arg| array_value(arg) || Term.new("", true) }
-      target = callee(e)
-      confined = target.try { |decl, method, _| confined?(e, decl, method, terms) }
-      unless confined && target && reads_only?(target[1])
-        e.args.each { |arg| (arr = array_value(arg)) && (confined ? forget(arr) : passed(arr)) }
-      end
       recv = e.recv
+      return false if recv && (block = e.block) && sugar?(e, block)
+      target = callee(e)
+      forget_given(e, target)
       return false if recv && READS.includes?(e.name) && e.args.empty?
       if recv && (arr = array_value(recv))
         forget(arr)

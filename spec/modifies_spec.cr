@@ -346,6 +346,148 @@ describe "modifies" do
         SPK
     end
 
+    it "relies on what a method lists, in a loop too" do
+      calls = <<-'SPK'
+        class C
+          @stack : Array(Int64) = [] of Int64
+          @log : Array(String) = [] of String
+          @defs : Hash(String, Array(String)) = {} of String => Array(String)
+
+          def ref note(word : String)
+            modifies @log
+            @log << "error #{word}"
+          end
+
+          def ref once(words : Array(String))
+            modifies @log
+            note("x")
+          end
+
+          def ref often(words : Array(String))
+            modifies @log
+            i : USize = 0
+            while i < words.size
+              note(words[i]? || "")
+              i += 1
+            end
+          end
+
+          def ref wrong(words : Array(String))
+            modifies @stack
+            words.size.times { |i| note("x") }
+          end
+
+          def ref define(words : Array(String))
+            modifies @defs
+            body = [] of String
+            words.each { |word| body << word }
+            @defs["x"] = body.clone
+          end
+
+          def ref copy(word : String)
+            modifies @defs
+            if body = @defs[word]?
+              @defs["y"] = body.clone
+            end
+          end
+        end
+        SPK
+      proves(calls).map(&.gsub(/, when .*/, "")).should eq [
+        "modifies @log: proved", "modifies @log: proved", "modifies @log: proved",
+        "modifies @stack: counterexample, @log may change", "modifies @defs: proved", "modifies @defs: proved",
+      ]
+    end
+
+    it "does not trust a method that reaches an array through what it holds" do
+      hidden = <<-SPK
+        class C
+          @a : Int32 = 3
+          @held : Hash(Int32, Array(Int32)) = {} of Int32 => Array(Int32)
+
+          def ref hold(xs : Array(Int32))
+            @held[0] = xs
+          end
+
+          def ref poke
+            modifies @a
+            if b = @held[0]?
+              b[0]! = 9 rescue nil
+            end
+          end
+
+          def ref once(xs : Array(Int32))
+            guarantees xs[0]? == old(xs[0]?)
+            poke
+          end
+
+          def ref twice(xs : Array(Int32))
+            guarantees xs[0]? == old(xs[0]?)
+            2.times { |i| poke }
+          end
+        end
+        SPK
+      proves(hidden, "guarantees").map(&.gsub(/, when .*/, "")).uniq!.should eq ["guarantees xs[0]? == old(xs[0]?): counterexample"]
+      code, said = run(hidden, "xs = [1]\n    c = C.new\n    c.hold(xs)\n    c.once(xs)")
+      code.should_not eq 0
+      said.should contain "contract failed in C.once: guarantees xs[0]? == old(xs[0]?)"
+    end
+
+    it "knows that a copy holds the same" do
+      proves(<<-SPK, "guarantees").map(&.gsub(/, when .*/, "")).should eq ["guarantees result < 5: proved", "guarantees result < 5: counterexample"]
+        class C
+          def same(xs : Array(Int32)) : Int32
+            expects xs.size == 3, xs.all? { |x| x < 5 }
+            guarantees result < 5
+            ys = xs.clone
+            ys[2]! rescue unreachable
+          end
+
+          def other(xs : Array(Int32)) : Int32
+            expects xs.size == 3, xs.all? { |x| x < 5 }
+            guarantees result < 5
+            ys = xs.clone
+            ys[2]! = 9 rescue unreachable
+            ys[2]! rescue unreachable
+          end
+        end
+        SPK
+    end
+
+    it "keeps an array that a loop only sums, and shows what the loop changes" do
+      proves(<<-SPK, "maintains").should eq ["maintains @counts.size == 8 after C.new: proved", "maintains @counts.size == 8 after C.add: proved"]
+        class C
+          maintains @counts.size == 8
+          @counts : Array(USize) = [0, 0, 0, 0, 0, 0, 0, 0]
+
+          def ref add
+            n : USize = 0
+            while n < 8
+              n += 1
+              total = @counts.sum
+            end
+          end
+        end
+        SPK
+      count = <<-SPK
+        primitive P
+          def count(first : USize, last : USize) : USize
+            expects first >= 1, last >= first, last <= 1000
+            guarantees result <= last - first + 1
+            total : USize = 0
+            n = first
+            while n <= last
+              maintains total <= n - firstEXTRA
+              total += 1 if n % 7 == 3
+              n += 1
+            end
+            total
+          end
+        end
+        SPK
+      proves(count.sub("EXTRA", ""), "guarantees").should eq ["guarantees result <= last - first + 1: counterexample, when first = 1, last = 1, n = 3, total = 2"]
+      proves(count.sub("EXTRA", ", n <= last + 1"), "guarantees").should eq ["guarantees result <= last - first + 1: proved"]
+    end
+
     it "does not take the same object for the same contents" do
       proves(<<-SPK, "guarantees").map(&.gsub(/, (when|assuming) .*/, "")).uniq!.should eq ["guarantees result == 1: counterexample"]
         class C

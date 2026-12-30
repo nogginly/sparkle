@@ -219,15 +219,16 @@ module Sparkle
     end
 
     # The symbols in the claim of `query`, and in what the aliases among
-    # them stand for.
-    private def mentioned(query : Smt::Query) : Set(String)
+    # them stand for, with those that a fact among `passing` relates to one.
+    private def mentioned(query : Smt::Query, passing : Set(String)) : Set(String)
       texts = query.facts.compact_map { |fact| (found = fact.match(ALIAS)) ? {found[1], found[2]} : nil }.to_h
       seen = Set(String).new
-      queue = [query.claim]
+      queue, related = [query.claim], [] of String
       while text = queue.pop?
         text.scan(/[A-Za-z_]\w*/) { |found| queue << texts.fetch(found[0], "") if seen.add?(found[0]) }
       end
-      seen
+      passing.map { |fact| fact.scan(/[A-Za-z_]\w*/).map(&.[0]) }.each { |symbols| related.concat(symbols) if symbols.any? { |symbol| seen.includes?(symbol) } }
+      seen.concat(related)
     end
 
     # The block's result; the facts it adds, which are about new symbols

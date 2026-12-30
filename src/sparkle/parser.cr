@@ -350,7 +350,7 @@ module Sparkle
         n = expect_kind(Kind::Const, "a type parameter name")
         constraint = nil
         if accept_op(":")
-          constraint = parse_type
+          constraint = tok.kw?("alias") ? parse_cap_type : parse_type
         end
         list << TypeParam.new(n.line, n.col, n.text, constraint)
         skip_nl
