@@ -980,6 +980,49 @@ describe "sparkle prove" do
     ]
   end
 
+  it "keeps a local array unshared that a block method is called on, unless the method gives it out" do
+    _, lines = prove(<<-SPK)
+      class Array(A)
+        def seen(&block : A -> Bool) : Array(A)
+          each { |x| yield x }
+          self
+        end
+      end
+
+      class Shelf
+        @n : USize = 0
+
+        def ref look
+          @n &+= 1
+        end
+      end
+
+      primitive P
+        def first(xs : box Array(USize)) : USize
+          expects xs.size > 0
+          xs[0]! rescue 0
+        end
+
+        def kept(shelf : ref Shelf) : USize
+          a = [2, 9] of USize
+          shelf.look
+          n = first(a)
+          big = a.select { |x| x > 3 }
+          n
+        end
+
+        def given(shelf : ref Shelf) : USize
+          a = [2, 9] of USize
+          b = a.seen { |x| x > 3 }
+          b.clear
+          first(a)
+        end
+      end
+      SPK
+    lines.should contain "p.spk:25:9: expects xs.size > 0 of P.first: proved"
+    lines.any?(&.starts_with?("p.spk:34:5: expects xs.size > 0 of P.first: counterexample")).should be_true
+  end
+
   it "keeps what each of several calls in a constructor promises" do
     code, lines = prove(<<-SPK)
       class Producer
