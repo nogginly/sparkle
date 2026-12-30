@@ -1184,19 +1184,23 @@ module Sparkle
         if e.op == "<<" && (arr = array_value(e.left)) && (id = arr.array)
           added = value(e.right)
           raise Untranslatable.new if @clause
-          changed(id, :added, [added], @vars[id].text)
-          @vars[id] = Term.new("(+ #{@vars[id].text} 1)", true)
+          size = @vars[id]?.try(&.text) || return fresh("value")
+          changed(id, :added, [added], size)
+          @vars[id] = Term.new("(+ #{size} 1)", true)
           return arr
         end
         return identity(e) if e.op.in?("is", "isnt")
         l, r = value(e.left), value(e.right)
-        bits(e, l, r) || unknown(e)
+        found = bits(e, l, r)
+        operated(e, e.left, [r]) unless found
+        found || unknown(e)
       end
     end
 
     private def comparison(e : Binary) : Term
       @stirred ||= !plain?(e.left) || !plain?(e.right)
       l, r = value(e.left), value(e.right)
+      operated(e, e.left, [r])
       equal = e.op.in?("==", "!=")
       opaque = equal && (l.optional? || r.optional? || (contents?(l) && contents?(r)))
       same_type(e, l, r) if l.int && r.int && !@clause && !opaque
@@ -1337,7 +1341,9 @@ module Sparkle
         fits(e, result)
         return Term.new(result, true, present: "true")
       end
-      type = Smt.integer(e.checked) || return fresh("value")
+      type = Smt.integer(e.checked)
+      operated(e, e.operand) unless type
+      return fresh("value") unless type
       obligation(e, "overflow", Smt.in_range(result, type), Drops.op(e, "neg"))
       Term.new(result, true, present: "true")
     end
@@ -2460,11 +2466,13 @@ module Sparkle
       @vars.reject! { |name, _| name.starts_with?("#{id}@") }
     end
 
-    # Forgets the sizes and contents of the arrays that `fields` hold.
-    private def drop_arrays(vars : Hash(String, Term), fields : Hash(String, Term)) : Nil
+    # Forgets the sizes and contents of the arrays that `fields` hold, but
+    # for those in `known`, which others hold too.
+    private def drop_arrays(vars : Hash(String, Term), fields : Hash(String, Term), known : Hash(String, Term)? = nil) : Nil
       fields.each_value do |term|
         array = term.array || next
         @trusted.delete(array)
+        next if known.try(&.has_key?(array))
         vars.delete(array)
         vars.delete("%#{array}")
       end
@@ -2858,7 +2866,7 @@ module Sparkle
       elsif id && after.has_key?(id)
         fields.each { |name, term| kept["#{id}#{name}"] = term }
       else
-        drop_arrays(kept, fields)
+        drop_arrays(kept, fields, before)
       end
       kept
     end
@@ -2904,8 +2912,15 @@ module Sparkle
              end
       return true if recv.nil? || recv.is_a?(SelfRef)
       return false if e.is_a?(Call) && (recv.is_a?(TypeRef) ? hands_values?(e) : on_value?(e))
-      @foreign = true
       reached ||= reached_by(e, recv) unless e.is_a?(Call) && e.block
+      changed_through?(reached)
+    end
+
+    # Whether code run on another object, which reaches the types `reached`,
+    # or any when nil, may change a field of this one; forgets the arrays
+    # that it may change.
+    private def changed_through?(reached : Set(String)?) : Bool
+      @foreign = true
       apart = @decl.try(&.kind) == "actor" || alone? || (reached && !reached.includes?(@decl.try(&.name)))
       stray(reached) if apart
       !apart
@@ -2974,13 +2989,14 @@ module Sparkle
     end
 
     # Forgets the arrays another object may hold, once it has run code
-    # that reaches the types `reached`, or any type when nil.
+    # that reaches the types `reached`, or any type when nil. An array of
+    # objects may be any array that was reached.
     private def stray(reached : Set(String)?) : Nil
       return if reached.try(&.empty?)
       @vars.keys.select(&.starts_with?('#')).each do |id|
         next if @trusted.includes?(id) || @params.includes?(id)
         type = Reach.array(@elements[id]?)
-        resize(id) if reached.nil? || type.nil? || reached.includes?(type)
+        resize(id) if reached.nil? || (type ? reached.includes?(type) : reached.any?(&.starts_with?("Array")))
       end
     end
 
@@ -3073,6 +3089,7 @@ module Sparkle
       e.named.each { |arg| value(arg.value) }
       args.each { |arg| escaped(arg) }
       @stirred = true
+      size = @vars[id]?.try(&.text) || return fresh("value")
       case {e.name, args.size}
       when {"push", 1}, {"<<", 1}, {"unshift", 1}
         changed(id, e.name == "unshift" ? Change::Kind::Fronted : Change::Kind::Added, [args[0]], size)
@@ -3842,8 +3859,13 @@ module Sparkle
           when Call
             changed = call_changes(e)
             changed && (m = framed(e)) ? listing << m : (fields ||= changed)
-          when Binary then (arr = array_value(e.left)) && e.op == "<<" && forget(arr)
-          when Ident  then (m = named_call(e)) && (listed?(m) ? listing << m : (fields = true))
+          when Binary, Unary, Index
+            if e.is_a?(Binary) && e.op == "<<" && (arr = array_value(e.left))
+              forget(arr)
+            else
+              fields ||= operator_in_loop(e)
+            end
+          when Ident then (m = named_call(e)) && (listed?(m) ? listing << m : (fields = true))
           end
           false
         end

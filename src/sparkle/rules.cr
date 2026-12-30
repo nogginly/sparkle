@@ -128,15 +128,15 @@ module Sparkle
       raise ParseError.new("`.#{p.name}` names a member of several enums (#{hits.join(", ", &.[1])}); write the member instead", p.line, p.col)
     end
 
-    # A name Pony reserves gets a trailing underscore.
     # The error for `def name = expr`, quoting the method's `header` when known.
     def self.one_line_def(header : String?) : String
       shown = header || "def name : Type"
       "a method's body goes on its own lines, as in Crystal: `#{shown}`, then the body, then `end`"
     end
 
+    # `name` as Pony takes it: one that Pony reserves gets a prime.
     def self.pony_ident(name : String) : String
-      PONY_RESERVED.includes?(name) ? "#{name}_" : name
+      PONY_RESERVED.includes?(name) ? "#{name}'" : name
     end
 
     # The Pony name of a method: operators spelled out, `?` as `is_`, `!`

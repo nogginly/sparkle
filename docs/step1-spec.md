@@ -20,7 +20,7 @@ flowchart LR
 - Instance variables: `@name`.
 - Numbers: decimal, `0x`, `0b`, `_` separators, floats. A Crystal suffix (`1_u64`, `2.5_f32`, `7u8`) becomes a Pony conversion (`U64(1)`, `F32(2.5)`).
 - Strings: `"…"` with Pony-compatible escapes and `#{expr}` interpolation (nested braces and strings allowed inside). Chars: `'a'`.
-- Capability words (`iso trn ref val box tag`, and the generic capability sets `read send share alias any`) are **contextual**: keywords only in type position, right after `def`, right after a type-declaration keyword, and right after `recover`. Everywhere else they are ordinary identifiers. Pony still reserves them, so a variable named `val` becomes `val_`.
+- Capability words (`iso trn ref val box tag`, and the generic capability sets `read send share alias any`) are **contextual**: keywords only in type position, right after `def`, right after a type-declaration keyword, and right after `recover`. Everywhere else they are ordinary identifiers. Pony still reserves them, so a variable or parameter named `val` becomes `val'`.
 - Every other keyword is reserved: `on = 1` or a parameter named `actor` is an error, "`on` is a keyword and cannot be a name".
 
 ## 2. Declarations
@@ -893,7 +893,7 @@ new create(count: USize) =>
 2. **Diagnostics.** Pony type expressions inside messages are re-printed in Sparkle syntax, including in notes that point into the Pony stdlib (`Array[String val] ref` → `ref Array(val String)`, `(String val | None val)` → `val String?`). A primed name loses its prime, and an enum member's Pony name is printed as Sparkle's: `ColourRed` → `Colour::Red`.
    - A method name `is_x` prints as `x?`.
    - A method that changes its object without `def ref` is named: "this method changes the object, so it must be declared `def ref add_one`", at its `def` line; writing a field in one says "this writes a field, so the method must be declared `def ref`".
-   - An accessor that returns a field holding a `ref` object, `def following : Node?` returning `@following`, gets a note with the result type to write, `def following : this->Node?`: a `def` without `ref` sees its fields as `box`.
+   - An accessor that returns a field holding a `ref` object, `def following : Node?` returning `@following`, gets a note with the result type to write, `def following : this->Node?`: a `def` without `ref` sees its fields as `box`. For a copy, `def items : Array(Item)` returning `@items.clone`, the elements are what is seen as `box`, and the type is `Array(this->Item)`.
    - A call that changes a receiver held as `box` or `val`, outside a method that must be `def ref`, gets a note. For `box`: it is read-only, as is anything read through it, such as a getter's result, so hold the object as `ref`. For `val`: it never changes, so change a copy, `copy = xs.clone`.
    - A keyword cannot name a method (`on next`, `def end`): "`next` is a keyword, so it cannot name a method: choose another name". Crystal allows it; Sparkle may later.
    - "a behaviour must handle any potential error" says "a message handler", and how: `begin … rescue`, or a form that gives nil, such as `x[i]?`. "an actor constructor must handle any potential error" is reworded the same way.
@@ -1033,7 +1033,9 @@ A proof says nothing of a promise nobody wrote, so after the report `prove` says
 - `val` values, numbers, `Bool`, `String`, enums, primitives and actors lead nowhere: nothing can be changed through them.
 - `h[k] = v` on a `Hash` stores a value and changes nothing else. A call on an array of plain values, given plain values or arrays, changes at most arrays of that type; its `clone` is a new array with the same size and elements.
 - An interface, a function, a type parameter, or a library's type other than `Hash` and `Set` may lead anywhere.
-- When this object's type is not among those reached, its fields keep their values, and so does each array whose element type is plain and whose own type is not reached. Otherwise the fields and arrays are forgotten.
+- An operator or an index on anything but a number, a `Bool` or an array, `list << x`, `a == b`, `grid[i]`, counts as a call of every method of that name in the program that can change its object or a parameter, since the receiver's type may not be known. Those of a library are taken to change only their own object.
+- When this object's type is not among those reached, its fields keep their values, and so does each array that is not reached: for an array of plain values, no array of its type is, and for an array of objects, no array at all. Otherwise the fields and arrays are forgotten.
+- A call's receiver is worked out first, then its arguments, then the call: `@items.push(f)` adds to the size that `f` left.
 - An actor's fields change only through its own code, but an array it shares may be changed by a call on any object that can reach an array of that type.
 - A call on a type's name, `Util.poke(x)` or `Poker.new(x)`, counts as one on another object when it is given an object. A method of a number, a tuple's part, and a method of a `String` given plain values reach nothing.
 

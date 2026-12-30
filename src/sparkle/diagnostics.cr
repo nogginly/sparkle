@@ -183,7 +183,7 @@ module Sparkle
         out << "#{indent}    the block's value is a local holding an `iso` value: end the block with `consume` and its name, as in `consume copy`"
       end
       if excerpt && m[5].starts_with?("function return type: ") && box_field?(lines, i + 3)
-        viewpoint_hint(lines[i + 1]).try { |hint| out << "#{indent}    #{hint}" }
+        viewpoint_hint(lines[i + 1], ahead?(lines, i + 3, COPIED)).try { |hint| out << "#{indent}    #{hint}" }
       end
       if excerpt && (missing = NO_BODY.match(m[5]))
         signature(lines[i + 1], missing[1], pony_dirs).try { |sig| out << "#{indent}    the type it includes requires it: write `#{sig}`" }
@@ -375,16 +375,24 @@ module Sparkle
       false
     end
 
-    # For an accessor whose result is a field seen as `box`: how to write
-    # its result type, from the quoted `source` line of the method.
-    private def self.viewpoint_hint(source : String) : String?
+    COPIED = /function body type: Array\[this->.*\^/
+
+    # For an accessor whose result is a field seen as `box`, or a copy of
+    # an array field, `copied`: how to write its result type, from the
+    # quoted `source` line of the method.
+    private def self.viewpoint_hint(source : String, copied : Bool) : String?
       m = ACCESSOR.match(source.strip) || return
-      "a `def` without `ref` sees its fields as `box`, read-only: to return one, give the caller the same access as it has to the object, `def #{m[1]} : this->#{m[2]}`"
+      type = m[2].lchop("this->")
+      if copied && (element = type.match(/\AArray\((.+)\)\z/))
+        return "a `def` without `ref` sees its fields as `box`, and the elements of a copy as it sees those of the field: `def #{m[1]} : Array(this->#{element[1].lchop("this->")})`"
+      end
+      return if m[2] != type
+      "a `def` without `ref` sees its fields as `box`, read-only: to return one, give the caller the same access as it has to the object, `def #{m[1]} : this->#{type}`"
     end
 
     # Messages ponyc gives in Pony's terms, as Sparkle says them.
     MESSAGES = {
-      "can't find declaration of 'this_'"                                                                      => "this object is `self`, as in Crystal, not `this`: `other <~ hello(self)` passes it",
+      "can't find declaration of 'this''"                                                                      => "this object is `self`, as in Crystal, not `this`: `other <~ hello(self)` passes it",
       CAN_FAIL                                                                                                 => "this method can fail, so its name must end in `!`; or handle the failure with `rescue`, or, where a contract rules it out, with `rescue unreachable`",
       "try expression never results in an error"                                                               => "nothing before this `rescue` can fail: only a call or index marked `!`, or `raise`, can",
       "call is not partial but the method is - a question mark is required after this call"                    => "this call can fail: mark it with `!` to handle the failure, as in `h[k]!`, `a[i]! = v` or `x.first!`; for a lookup, `h[k]?` gives nil instead",
