@@ -38,7 +38,7 @@ module Sparkle
           end
           out << "#{indent}    #{origin.taken ? "in the clause that is taken over by the method at" : "in the copy inlined at"} #{origin.call_file}:#{origin.call_line}:#{origin.call_col}"
         else
-          message = m[5] == BOX_CHANGE && excerpt ? box_change(lines[i + 1]) : text(m[5], names)
+          message = excerpt ? quoted(m, lines[i + 1], names) : text(m[5], names)
           out << "#{indent}#{m[2]}:#{m[3]}:#{m[4]}: #{message}"
           out << lines[i + 1] << lines[i + 2] if excerpt
           out.concat(notes(lines, i, m, excerpt, names, pony_dirs))
@@ -49,6 +49,16 @@ module Sparkle
       end
       text = out.join('\n')
       output.ends_with?('\n') ? text + "\n" : text
+    end
+
+    UNASSIGNABLE = "left side must be something that can be assigned to"
+
+    # The message `m`, whose code is on the line `source`.
+    private def self.quoted(m : Regex::MatchData, source : String, names : Hash(String, String)) : String
+      return box_change(source) if m[5] == BOX_CHANGE
+      name = source.lchop(m[1])[(m[4].to_i - 1)..]?.try { |rest| rest[/\A[a-z_]\w*(?=\s*(?:[-+*\/%&|]*=|,))/]? } if m[5] == UNASSIGNABLE
+      return text(m[5], names) unless name
+      "`#{name}` is a parameter, which keeps its value: assign a local of another name, as in `next_#{name} = #{name}`"
     end
 
     # Where the code at the location `m` was written, with the call as the
