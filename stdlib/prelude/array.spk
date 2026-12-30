@@ -93,4 +93,113 @@ class Array(A)
   def sort : Array(A)
     sort_by { |x| x }
   end
+
+  # Puts the elements in order in this array, smallest first; equal ones
+  # keep their order. It needs room for half of them.
+  def ref sort_in_place
+    spare = [] of A
+    width : USize = 1
+    while width > 0 && width < size
+      low : USize = 0
+      while low < size && width < size - low
+        middle = low + width
+        high = middle + width.min(size - middle)
+        begin
+          later : A = self[middle]!
+          earlier : A = self[middle - 1]!
+          if later < earlier
+            spare.clear
+            i = low
+            while i < middle
+              spare << self[i]!
+              i += 1
+            end
+            left : USize = 0
+            right = middle
+            at = low
+            while left < spare.size && at < high
+              held : A = spare[left]!
+              if right < high
+                other : A = self[right]!
+                if other < held
+                  self[at]! = other
+                  right += 1
+                else
+                  self[at]! = held
+                  left += 1
+                end
+              else
+                self[at]! = held
+                left += 1
+              end
+              at += 1
+            end
+          end
+        rescue
+        end
+        low = high
+      end
+      width = width > size - width ? size : width * 2
+    end
+  end
+
+  # Puts the elements in the order of their keys in this array, smallest
+  # first; elements with equal keys keep their order.
+  def ref sort_by_in_place(&block : A -> B) forall B
+    keys = [] of B
+    n : USize = 0
+    while n < size
+      x = self[n]! rescue unreachable
+      keys << yield x
+      n += 1
+    end
+    spare = [] of A
+    spare_keys = [] of B
+    width : USize = 1
+    while width > 0 && width < size
+      low : USize = 0
+      while low < size && width < size - low
+        middle = low + width
+        high = middle + width.min(size - middle)
+        begin
+          later : B = keys[middle]!
+          earlier : B = keys[middle - 1]!
+          if later < earlier
+            spare.clear
+            spare_keys.clear
+            i = low
+            while i < middle
+              spare << self[i]!
+              spare_keys << keys[i]!
+              i += 1
+            end
+            left : USize = 0
+            right = middle
+            at = low
+            while left < spare.size && at < high
+              held : B = spare_keys[left]!
+              taken = false
+              if right < high
+                other : B = keys[right]!
+                taken = other < held
+              end
+              if taken
+                self[at]! = self[right]!
+                keys[at]! = keys[right]!
+                right += 1
+              else
+                self[at]! = spare[left]!
+                keys[at]! = held
+                left += 1
+              end
+              at += 1
+            end
+          end
+        rescue
+        end
+        low = high
+      end
+      width = width > size - width ? size : width * 2
+    end
+  end
 end

@@ -61,11 +61,25 @@ module Sparkle
     # and a first assignment of a literal that holds another gets one.
     private def type_literals(e : Assign) : Nil
       target = e.target
-      if !e.type && !e.multiple && target.is_a?(Ident) && !@declared.includes?(target.name) && nests?(e.value)
-        e.type = nested_literal(e.value)
-        @decided = true if e.type
+      if !e.type && !e.multiple && target.is_a?(Ident) && !@declared.includes?(target.name)
+        if nests?(e.value)
+          e.type = nested_literal(e.value)
+          @decided = true if e.type
+        else
+          type_recovered(e.value)
+        end
       end
       e.type.try { |type| fill(e.value, type) }
+    end
+
+    # Types the array of literals that `e`, a `recover` block, ends in.
+    private def type_recovered(e : Expr) : Nil
+      last = e.body.last? if e.is_a?(Recover)
+      return unless last.is_a?(ArrayLit) && last.of_type.nil?
+      type = nested_literal(last).as?(NamedType) || return
+      last.of_type = type.args[0]
+      fill(last, type)
+      @decided = true
     end
 
     # Whether `e` is a collection literal that holds another.

@@ -19,12 +19,13 @@
 | `empty?` | whether the array has no elements |
 | `sort` | the elements in order, smallest first, as a new array |
 | `sort_by { \|x\| key }` | the elements ordered by the block's key; elements with equal keys keep their order |
+| `sort_in_place`, `sort_by_in_place { \|x\| key }` | the same, in this array, giving no new one |
 | `shift?`, `pop?` | removes and returns the first or last element, or `nil` when empty |
 | `delete_at!(i)` | removes and returns the element at `i`; partial, fails past the end |
 
 `Array(Int64).init(0, 5)` is an array of five zeros: the value first, then the size. Every element is the same object, so give it a number or a `val`. `Array(T).new(5)` is an **empty** array with room for five.
 
-`sort`, `map`, `each` and the others need an array that can be read freely. On an `iso` array, freeze it first: `sealed : val Array(Int64) = consume data`, then `sealed.sort`.
+`sort`, `map`, `each` and the others need an array that can be read freely. On an `iso` array, freeze it first: `sealed : val Array(Int64) = consume data`, then `sealed.sort`. To keep it `iso`, as when an actor sends it on, use what works [in place](#in-place).
 
 `shift!` and `pop!` are the partial forms: they fail when the array is empty. `a[i] = v` can fail too, so write `a[i]! = v`.
 
@@ -71,6 +72,35 @@ env.out <~ print("#{xs.sort_by { |x| x % 3 }}")
 [1, 2, 3, 4, 5, 6] false true
 [3, 6, 1, 4, 5, 2]
 ```
+
+### In place
+
+These change the array itself. They work on an `iso` array too, so an actor can sort one it was sent and send it on:
+
+| Call | Does |
+|---|---|
+| `sort_in_place`, `sort_by_in_place { \|x\| key }` | puts the elements in order; equal ones keep their order |
+| `reverse_in_place` | turns the order round |
+| `swap_elements!(i, j)` | exchanges two elements; partial, fails past the end |
+| `truncate(n)` | drops what comes after the first `n` elements |
+| `clear` | drops every element |
+
+```crystal
+numbers = recover iso do
+  [30, 10, 20] of Int64
+end
+numbers.sort_in_place
+smallest = numbers[0]? || 0
+numbers.reverse_in_place
+sealed : val Array(Int64) = consume numbers
+env.out <~ print("#{smallest} #{sealed}")
+```
+
+```text
+10 [30, 20, 10]
+```
+
+Crystal writes `sort!` and `reverse!`. In Sparkle a `!` says that a call can fail, and these cannot.
 
 In `map`'s block, `next v` gives the element's value, as in Crystal:
 

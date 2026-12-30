@@ -213,6 +213,7 @@ Type arguments are in parentheses, as in Crystal. Pony's brackets, `Array[Int32]
 | `a[i]` / `a[i]!` | `a(i)` / `a(i)?` | |
 | `a[i] = v` / `a[i]! = v` | `a(i) = v` / `a(i)? = v` | `Array`'s update can fail, so it needs `a[i]! = v`; the error points at the line |
 | `a.empty?`, `a.sort`, `a.sort_by { \|x\| key }` | from the prelude: `size == 0`; the elements in order, a stable merge sort comparing with `<`; a key that is a tuple is compared by the first item in which two differ, `{-count, word}` |
+| `a.sort_in_place`, `a.sort_by_in_place { \|x\| key }` | from the prelude: the same order, written into `a`, with room for half the elements beside it, and for the keys. Both read `a` only by index, so `a` may be `iso`. Named as Pony's `reverse_in_place`, since `!` says that a call can fail |
 | `Math.sqrt(x)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log2`, `log10`, `cbrt`, `hypot`; `Math::PI`, `Math::E` | from the prelude, on `Float64`: Pony's methods, `x.sqrt()` and so on; the constants as above |
 | `a.shift?`, `a.pop?` | `try a.shift()? else None end` | from the prelude: the first or last element, removed, or `nil` when empty; `shift!` and `pop!` are Pony's partial `shift` and `pop` |
 | `a.last?` | the prelude's `last?` | the last element, or `nil` when empty |
@@ -439,6 +440,7 @@ A **literal expression** is an unsuffixed number, or one built from such numbers
 | first untyped assignment of a tuple of literal expressions, strings and booleans | `t = {1, "a", true}` | `var t: (I32, String, Bool) = (1, "a", true)` |
 | first untyped assignment of a tuple with some literal expressions | `t = {x, 1}` | `var t = (x, I32(1))` |
 | first untyped assignment of an array, tuple or hash of literals that holds another | `m = [[1, 2.5], [3, 4]]` / `t = {[1], "a"}` | `var m: Array[Array[F64]] = …` / `var t: (Array[I32], String) = …` |
+| first untyped assignment of a `recover` block that ends in an array of literals | `xs = recover iso do` / `[1, 2]` / `end` | `var xs = recover iso [as I32: 1; 2] end` |
 | a hash literal's value that is a collection of literals | `{"a" => [1]}` | a `Map[String, Array[I32]]` |
 | receiver of a call, field read or index | `7.string` / `-1.abs` / `[1, 2].size` | `I32(7).string()` / `I32(-1).abs()` / `[as I32: 1; 2].size()` |
 | interpolated | `"#{1 + 2}"` | `(I32(1) + I32(2)).string()` |
