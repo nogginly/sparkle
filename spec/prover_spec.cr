@@ -1658,7 +1658,7 @@ describe "sparkle prove" do
       class Holder
         maintains @n < 100
         @n : Int64 = 0
-        @items : Array(Int64) = [] of Int64
+        @items : Array(Holder) = [] of Holder
 
         def ref bump
           expects @n < 99
@@ -1670,7 +1670,7 @@ describe "sparkle prove" do
       actor Keeper
         maintains @n < 100
         @n : Int64 = 0
-        @items : Array(Int64) = [] of Int64
+        @items : Array(Holder) = [] of Holder
 
         on bump
           expects @n < 99
@@ -1689,6 +1689,23 @@ describe "sparkle prove" do
       "4 proved, 0 proved assuming, 2 unproved (2 counterexample, 0 unknown, 0 not covered), 0 wrapping",
     ]
     code.should eq 1
+  end
+
+  it "keeps a field across a call on an array of plain values" do
+    _, lines = prove(<<-SPK)
+      class Holder
+        maintains @n < 100
+        @n : Int64 = 0
+        @items : Array(Int64) = [] of Int64
+
+        def ref bump
+          expects @n < 99
+          @items.truncate(1)
+          @n += 1
+        end
+      end
+      SPK
+    lines.last.should eq "3 proved, 0 proved assuming, 0 unproved (0 counterexample, 0 unknown, 0 not covered), 0 wrapping"
   end
 
   it "keeps the value of an integer through a Pony conversion that fits, and wraps one that may not" do

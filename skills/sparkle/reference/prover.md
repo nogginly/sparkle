@@ -160,16 +160,14 @@ end
 ```
 
 ```text
+3
+```
+
+```prove
 main.spk:4:16: guarantees result <= last - first + 1: counterexample, when first = 1, last = 1, n = 3, total = 2
 ```
 
-`n = 3` cannot happen, as the loop stops at 2. But nothing written says so: `n > last` is all the prover has, and 3 is more than 1. When a counterexample shows a value that your loop never reaches, a `maintains` is missing, and that value names it. Say how far `n` gets:
-
-```crystal
-maintains total <= n - first, n <= last + 1
-```
-
-Now all of it is proved. The same goes for `until` and `loop do`; changing the kind of loop adds nothing.
+`n = 3` cannot happen, as the loop stops at 2. But nothing written says so: `n > last` is all the prover has, and 3 is more than 1. When a counterexample shows a value that your loop never reaches, a `maintains` is missing, and that value names it. Say how far `n` gets, with `maintains total <= n - first, n <= last + 1`. Now all of it is proved. The same goes for `until` and `loop do`; changing the kind of loop adds nothing.
 
 ## Loops that call your methods
 
