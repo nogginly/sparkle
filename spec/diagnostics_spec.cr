@@ -30,6 +30,14 @@ describe Diagnostics do
       text.should contain "main.spk:7:5: `n` is a parameter, which keeps its value: assign a local of another name, as in `next_n = n`"
     end
 
+    it "says what to write for a lookup in a clause that can fail" do
+      code, text = check_source("class C\n  @xs : Array(Int32) = [1]\n\n  def ref first : Int32\n    guarantees result == old(@xs[0]!)\n    1\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    C.new.first\n  end\nend\n")
+      code.should eq 1
+      text.should contain "a clause cannot use a call that can fail: in place of `xs[i]!` write `xs[i]?`, which is `nil` where there is no such element"
+      text.should contain "main.spk:5:30"
+      text.should_not contain "its name must end in"
+    end
+
     it "gives the numbers of an array that `recover` ends in their default type" do
       check_source("actor Main\n  def self.new(env : Env)\n    xs = recover iso do\n      [3, 1]\n    end\n    ys = recover val do\n      [[1, 2.5], [3]]\n    end\n    zs : iso Array(UInt8) = recover iso do\n      [1]\n    end\n    n : Int32 = ys.size.to_i32 + (xs[0]? || 0)\n    f(recover val do\n      [1, 2]\n    end)\n  end\n\n  def f(xs : val Array(Int64))\n  end\nend\n").should eq({0, ""})
     end
