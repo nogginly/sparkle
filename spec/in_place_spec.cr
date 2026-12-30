@@ -3,12 +3,12 @@ require "./spec_helper"
 
 include Sparkle
 
-private SORT_PONYC = Driver.find_ponyc(exe_path: File.join(ROOT, "bin", "sparkle"), cwd: ROOT)
+private IN_PLACE_PONYC = Driver.find_ponyc(exe_path: File.join(ROOT, "bin", "sparkle"), cwd: ROOT)
 
 # Yields the path of a package whose one file, `main.spk`, holds `source`.
 private def package(source : String, &)
-  SORT_PONYC || pending!("ponyc not found")
-  dir = File.tempname("sort")
+  IN_PLACE_PONYC || pending!("ponyc not found")
+  dir = File.tempname("in_place")
   Dir.mkdir_p(dir)
   begin
     File.write(File.join(dir, "main.spk"), source)
@@ -140,6 +140,119 @@ describe "sorting in place" do
       said = IO::Memory.new
       Driver.prove(dir, said, IO::Memory.new)
       said.to_s.should contain "main.spk:6:26: unreachable: proved"
+      said.to_s.should contain " 0 unproved"
+    end
+  end
+end
+
+describe "filtering and mapping in place" do
+  it "agrees with `select`, `reject` and `map` on arrays of every size to 100" do
+    output(<<-'SPK').should eq "0 wrong\n"
+      require "random"
+
+      actor Main
+        def self.new(env : Env)
+          r = Rand.new(7)
+          wrong = 0
+          100.usize.times do |n|
+            xs = [] of Int32
+            n.times { |i| xs << (r.next % 9).i32 }
+            limit = (r.next % 10).i32
+            kept = xs.clone
+            kept.select_in_place { |x| x < limit }
+            wrong += 1 if kept != xs.select { |x| x < limit }
+            left = xs.clone
+            left.reject_in_place { |x| x < limit }
+            wrong += 1 if left != xs.reject { |x| x < limit }
+            changed = xs.clone
+            changed.map_in_place { |x| x * limit }
+            wrong += 1 if changed != xs.map { |x| x * limit }
+          end
+          env.out <~ print("#{wrong} wrong")
+        end
+      end
+      SPK
+  end
+
+  it "changes a field of objects and an `iso` array" do
+    output(<<-'SPK').should eq "10 [4, 9]\n"
+      class Card
+        getter rank : Int32
+
+        def self.new(rank : Int32)
+          @rank = rank
+        end
+      end
+
+      class Deck
+        @cards : Array(Card) = [Card.new(1), Card.new(2), Card.new(3)]
+
+        def ref ranks : String
+          @cards.select_in_place { |card| card.rank != 2 }
+          @cards.map_in_place { |card| Card.new(card.rank * 10) }
+          @cards.reject_in_place { |card| card.rank > 10 }
+          @cards.map { |card| card.rank }.join(",")
+        end
+      end
+
+      actor Main
+        def self.new(env : Env)
+          xs = recover iso do
+            [3, 1, 7, 8]
+          end
+          xs.select_in_place { |x| x > 1 }
+          xs.reject_in_place { |x| x == 7 }
+          xs.map_in_place { |x| x + 1 }
+          sealed : val Array(Int32) = consume xs
+          env.out <~ print("#{Deck.new.ranks} #{sealed}")
+        end
+      end
+      SPK
+  end
+
+  it "passes on a failure of the block" do
+    output(<<-'SPK').should eq "[2, 0, 1, 5] [2, 0, 1, 5] [1, 7, 2, 5]\n"
+      actor Main
+        def self.new(env : Env)
+          keys = [7, 2, 1] of USize
+          xs = [2, 0, 1, 5] of USize
+          ys = xs.clone
+          zs = xs.clone
+          begin
+            xs.select_in_place { |x| keys[x]! > 1 }
+          rescue
+            begin
+              ys.reject_in_place { |y| keys[y]! > 1 }
+            rescue
+              begin
+                zs.map_in_place { |z| keys[z]! }
+              rescue
+                env.out <~ print("#{xs} #{ys} #{zs}")
+              end
+            end
+          end
+        end
+      end
+      SPK
+  end
+
+  it "leaves the prover nothing unproved, and `map_in_place` the size known" do
+    Process.find_executable("z3") || pending!("z3 not found")
+    source = <<-SPK
+      actor Main
+        def self.new(env : Env)
+          xs = [3, 1, 2]
+          xs.map_in_place { |x| x % 3 }
+          last = xs[2]! rescue unreachable
+          xs.select_in_place { |x| x > 0 }
+          xs.reject_in_place { |x| x > 1 }
+        end
+      end
+      SPK
+    package(source) do |dir|
+      said = IO::Memory.new
+      Driver.prove(dir, said, IO::Memory.new)
+      said.to_s.should contain "main.spk:5:26: unreachable: proved"
       said.to_s.should contain " 0 unproved"
     end
   end

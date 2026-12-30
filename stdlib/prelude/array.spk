@@ -202,4 +202,49 @@ class Array(A)
       width = width > size - width ? size : width * 2
     end
   end
+
+  # Keeps the elements the block accepts, in their order, and drops the
+  # rest. The block sees every element before the array changes.
+  def ref select_in_place(&block : A -> Bool)
+    verdicts = [] of Bool
+    n : USize = 0
+    while n < size
+      x = self[n]! rescue unreachable
+      verdicts << yield x
+      n += 1
+    end
+    kept : USize = 0
+    n = 0
+    while n < size
+      begin
+        if verdicts[n]! && kept < size
+          self[kept]! = self[n]! if kept < n
+          kept += 1
+        end
+      rescue
+      end
+      n += 1
+    end
+    truncate(kept)
+  end
+
+  # Drops the elements the block accepts, and keeps the rest in their order.
+  # The block sees every element before the array changes.
+  def ref reject_in_place(&block : A -> Bool)
+    select_in_place { |x| !(yield x) }
+  end
+
+  # Puts what the block gives for each element in its place.
+  def ref map_in_place(&block : A -> A)
+    n : USize = 0
+    while n < size
+      x = self[n]! rescue unreachable
+      y : A = yield x
+      begin
+        self[n]! = y
+      rescue
+      end
+      n += 1
+    end
+  end
 end
