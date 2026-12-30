@@ -537,6 +537,7 @@ With `--strict` the exit code is 1 while any is listed. To satisfy it:
 
 - A method needs an `expects`, a `guarantees` or a `modifies`.
 - A method that changes a field needs a `guarantees`, which says how: `guarantees @items.empty?`. An `expects` alone gives `Shop.sell changes a field, and no `guarantees` says how`, as what it did could be anything that `maintains` allows.
+- Its clauses name each field that it changes: else `Ring.push changes @tail, and no clause names it`. Say what became of it, `guarantees @tail == (old(@tail) + 1) % 3`, or at least that it may change, `modifies @tail`. The first is better, as a caller learns more.
 - A message handler that changes a field needs an `expects`, or a `maintains` on its actor.
 - A `_` helper is a method like any other: its callers know of it only what its clauses say. Its type's `maintains` is not checked after it, so state what it leaves true.
 - Constructors, plain getters and setters, and methods that only print or return text are not counted.
