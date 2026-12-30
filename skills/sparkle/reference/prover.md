@@ -544,4 +544,8 @@ tank.spk:13:29: expects n < 200 already follows from the types, maintains and th
 - **A `guarantees` or `maintains` that says nothing**, such as `result >= 0` for a `USize`: it does not count as a contract, and with `--strict` the exit code is 1. Say what the method did, `guarantees result == @level`, or delete it.
 - **An `expects` that already holds** is harmless. Delete it, or leave it.
 
-A clause that says little, but something, is not named.
+A clause that says little, but something, is not named. The usual case is a method that changes two fields and states one: `_binary` pushes to `@output` on an error and otherwise puts one number on `@stack` for two, and `guarantees @output.size >= old(@output.size)` is proved even if it forgets to pop. So:
+
+1. List the fields the method changes.
+2. Name each in a `guarantees`: `guarantees result ? @stack.size == old(@stack.size) : @stack.size + 1 == old(@stack.size)`, where `result` is the error or `nil`.
+3. What is stored, and which operand comes first, a size does not say. Give that a spec with numbers for which a wrong order shows: `5 3 -`, not `4 4 -`.

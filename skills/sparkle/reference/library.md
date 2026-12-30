@@ -60,7 +60,7 @@ env.out <~ print("[#{t}] #{r} #{n}")
 
 ## Numbers and text
 
-`"#{n}"` and `n.string` turn a number into text. Parsing can fail, so `i64!`, `i32!`, `u8!`, `usize!`, `f64!` and the rest are partial:
+`"#{n}"` and `n.string` turn a number into text. Parsing can fail, so `i64!`, `i32!`, `u8!`, `usize!`, `f64!` and the rest are partial. They read a leading `-`, but not a `+`:
 
 ```crystal
 begin
