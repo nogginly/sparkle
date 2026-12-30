@@ -41,13 +41,44 @@ Where integer arithmetic and conversions can fail, and which checks catch it.
 
 ## Contracts
 
-What a contract can state, and who answers for it when it fails.
+What a contract can state, what it leaves out, and who answers for it when it fails.
+
+**Rules and promises.** What each kind of clause is for.
 
 1. [One rule across three fields](contracts/three-fields-one-rule.md): a type's rule against a field's.
-2. [A `property` under `maintains`](contracts/property-and-maintains.md): a setter is a public method.
-3. [A range on a type](contracts/range-on-a-type.md): constrained types and the prover.
-4. [`rescue unreachable`, or a default](contracts/unreachable-or-a-default.md): a claim against a decision.
-5. [A label that is wrong](contracts/a-wrong-label.md): what `trusted` rests on.
+2. [A rule broken for a line](contracts/a-rule-broken-for-a-line.md): when `maintains` has to hold.
+3. [Rules at the door, or for life](contracts/rules-at-the-door.md): `expects` in a constructor against `maintains`.
+4. [A `property` under `maintains`](contracts/property-and-maintains.md): a setter is a public method.
+5. [A range on a type](contracts/range-on-a-type.md): constrained types and the prover.
+6. [`expects`, or `nil`](contracts/expects-or-nil.md): a mistake against an answer.
+7. [`rescue unreachable`, or a default](contracts/unreachable-or-a-default.md): a claim against a decision.
+8. [Which half comes first](contracts/which-half-comes-first.md): a clause is code, and runs left to right.
+
+**What the clauses leave out.** Programs that are proved, and wrong.
+
+9. [A deposit that forgets](contracts/a-deposit-that-forgets.md): what is always true, against what this call did.
+10. [Nothing unproved, and wrong](contracts/nothing-unproved-and-wrong.md): what “0 unproved” counts.
+11. [True, and worth saying](contracts/true-and-worth-saying.md): could a wrong body break it?
+12. [One clause, two methods](contracts/one-clause-two-methods.md): what a `_` method owes its caller.
+13. [A clause with room in it](contracts/a-clause-with-room-in-it.md): an inequality that lets a bug through.
+14. [No rule says that it finishes](contracts/no-rule-says-finish.md): never wrong, against done in the end.
+
+**What was left alone.** `modifies`, and the fields nobody mentions.
+
+15. [What a `drop` promises](contracts/what-a-drop-promises.md): how many is not which.
+16. [The third item down](contracts/the-third-item-down.md): “and nothing else”.
+17. [What `modifies` alone tells a caller](contracts/what-modifies-alone-says.md): “I touched it, and won't say how”.
+18. [`old` in an index](contracts/old-in-an-index.md): which slot, read when.
+19. [A field you forgot to mention](contracts/a-field-you-forgot.md): what silence means in each style.
+20. [Caught at home](contracts/caught-at-home.md): a complaint about a caller that did nothing wrong.
+
+**Between two parties.** Messages, interfaces, and code that is taken on trust.
+
+21. [Two totals](contracts/two-totals.md): an `expects` on a message that reads the actor's state.
+22. [Asking more, asking less](contracts/asking-more-asking-less.md): an interface's terms and an actor's own.
+23. [A clause that changes hands](contracts/a-clause-that-changes-hands.md): which abstract method a clause belongs to.
+24. [A label that is wrong](contracts/a-wrong-label.md): what `trusted` rests on.
+25. [Two promises that cannot both hold](contracts/two-promises-that-cannot-both-hold.md): from a contradiction, anything.
 
 ## Capabilities and classes
 

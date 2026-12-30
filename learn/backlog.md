@@ -21,30 +21,6 @@ Add a question here, with its date, when one comes up that tests understanding. 
 
 - **A conversion that passes both tests** (2026-12-17). A checked conversion tests the round trip and the sign. Is there one that passes both and is still wrong?
 
-## Contracts
-
-- **A rule broken for one line** (2026-12-19). In a method that does `@items << x`, then `@promised -= 1`, swap the lines. Would a rule checked at every change of a field still fail partway through?
-- **`expects`, or a `nil`** (2026-12-24, ex 6). `average(xs)` divides by `xs.size`. Is "not empty" an `expects`, or a test that returns `nil`? What must you know of its callers to decide?
-- **A deposit that forgets** (2026-12-25). With `maintains @balance >= 0` and `expects amount >= 0`, the body of `deposit` says `@balance = amount`. Does `prove --strict` complain? Which clause would catch it?
-- **No unproved checks, and a wrong sum** (2026-12-24, ex 7). A program reports "0 unproved". Why does that say nothing about whether its sums are right?
-- **What a `swap` promises** (2026-12-26, ex 7). `swap` guarantees `result == (old(@items.size) >= 2)`, and was proved while it left the two values in their old order. What could a `guarantees` say that this version breaks?
-- **A clause with room in it** (2026-12-26, ex 7). `_binary` guarantees `stack.size <= old(stack.size)`. A version that leaves an operand behind is still proved. Why, and how would you tighten the clause?
-- **A rule that says nothing of the end** (2026-12-26, ex 8). A producer maintains `@next == @acknowledged + @in_flight + 1`, which is proved. One that stops at 99 of 100 passes every proof too. Why, and what catches it?
-- **Two totals** (2026-12-26, ex 8). `Printer.finish(total)` prints the total it is given, though the printer keeps `@total`. Which one-line `expects` ties them together, and is it proved at the send?
-- **What `modifies` alone tells a caller** (2026-12-30, set2 ex 7). A method has `modifies @tail`, and no `guarantees` about it. What does a caller know of `@tail` after the call, and what of the fields the line leaves out?
-- **What a `drop` promises** (2026-12-30, set2 ex 6). `_drop` removes the top of `@stack`. Which one clause makes the prover catch a version that removes nothing? Which wrong version still satisfies it, and what second line catches that one?
-- **The third item down** (2026-12-30, set2 ex 6). `_swap` guarantees that the top two items have traded places and that the size is the same. A version that also zeroes the bottom item of a stack of three is still proved. Why, and what is missing?
-- **Rules at the door, or for life** (2026-12-21, ex 1). A constructor `expects` each of three scores to be within 0 and 100. What does `prove` say of the sum `@a + @b + @c` in another method, and why does the type need a `maintains` as well?
-- **Asking more, asking less** (2026-12-26). A handler of the interface `Sink` expects `n <= 10`. Why may an actor that includes `Sink` expect `n <= 20`, but not `n <= 3`?
-- **A clause that changes hands** (2026-12-26). An interface has `abstract def height : USize`, then a `guarantees` line. Someone inserts `abstract def depth : USize` between the two. What changes, and does `prove` tell you?
-- **True, and worth saying** (2026-12-27). `half(n : USize)` returns `n / 2`. Does `guarantees result <= n` say anything? Does `guarantees result >= 0`? What test tells them apart?
-- **One clause, two methods** (2026-12-27). A type has `maintains @n <= 5`. Why does `guarantees @n <= 5` say nothing on `add`, yet something on `_add`?
-- **Two promises that cannot both hold** (2026-12-27). A `trusted def` guarantees `result == 1` and `result == 2`. What could `prove` conclude about its callers, and what happens when the program runs?
-- **Which half comes first** (2026-12-28). `guarantees b == 0 || a / b <= a` is proved. What does `prove` say with its halves swapped, and why?
-- **Caught at home** (2026-12-28, set2 ex 2). A vending machine's `coin` drops the tea it holds. All of its own promises are proved, and `prove` complains only in `main.spk`. Which clause would catch the fault in `coin` itself?
-- **Three clauses, or one line** (2026-12-29, set2 ex 2). `cancel` spends three `guarantees` to say that three fields did not change. `coin` says nothing of `@stock`. If `coin` also refilled the machine, would `prove --strict` notice? Would `modifies` have done the work of the three, and why is it safer to forget a field there?
-- **`old` in an index** (2026-12-30). A stack's `push` says `modifies @items[old(@items.size)]`, and its `pop!` says `modifies @items[@items.size]`. Why does only one need `old`? In a ring whose `push` moves `@tail`, what does `modifies @slots[@tail]` promise by mistake?
-
 ## Capabilities and classes
 
 - **`box` made `ref`** (2026-12-20). In [Children read through a `box`](capabilities/children-through-box.md), `count` takes a `box Node`. If it took a `ref Node`, which of the two calls would stop compiling, and why?
