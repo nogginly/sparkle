@@ -149,11 +149,8 @@ class Array(A)
     keys = [] of B
     n : USize = 0
     while n < size
-      begin
-        x = self[n]!
-        keys << yield x
-      rescue
-      end
+      x = self[n]! rescue unreachable
+      keys << yield x
       n += 1
     end
     spare = [] of A

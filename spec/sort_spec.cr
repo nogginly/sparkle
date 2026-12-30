@@ -107,6 +107,23 @@ describe "sorting in place" do
       SPK
   end
 
+  it "passes on a failure of the block, with the array as it was" do
+    output(<<-'SPK').should eq "failed [2, 0, 1, 5]\n"
+      actor Main
+        def self.new(env : Env)
+          keys = [7, 2, 1]
+          xs = [2, 0, 1, 5] of USize
+          begin
+            xs.sort_by_in_place { |x| keys[x]! }
+            env.out <~ print("sorted #{xs}")
+          rescue
+            env.out <~ print("failed #{xs}")
+          end
+        end
+      end
+      SPK
+  end
+
   it "leaves the prover nothing unproved, and the size known" do
     Process.find_executable("z3") || pending!("z3 not found")
     source = <<-SPK
