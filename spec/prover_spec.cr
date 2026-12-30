@@ -980,6 +980,48 @@ describe "sparkle prove" do
     ]
   end
 
+  it "keeps the size of an array of objects over a call that can reach no such array" do
+    _, lines = prove(<<-SPK)
+      class Item
+        getter count : USize = 0
+        @all : Array(Item)? = nil
+
+        def ref add
+          @count &+= 1
+        end
+      end
+
+      class Part
+        getter count : USize = 0
+
+        def ref add
+          @count &+= 1
+        end
+      end
+
+      class Shop
+        getter items : Array(Item) = [] of Item
+        getter parts : Array(Part) = [] of Part
+
+        def ref items_add
+          guarantees @items.size == old(@items.size)
+          if item = @items[0]?
+            item.add
+          end
+        end
+
+        def ref parts_add
+          guarantees @parts.size == old(@parts.size)
+          if part = @parts[0]?
+            part.add
+          end
+        end
+      end
+      SPK
+    lines.any?(&.starts_with?("p.spk:23:16: guarantees @items.size == old(@items.size): counterexample")).should be_true
+    lines.should contain "p.spk:30:16: guarantees @parts.size == old(@parts.size): proved"
+  end
+
   it "reads an array's size after the argument it is given, which may change it" do
     _, lines = prove(<<-SPK)
       class Shop

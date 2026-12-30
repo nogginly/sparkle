@@ -235,7 +235,7 @@ main.spk:25:16: guarantees @lines.size <= old(@lines.size) + 1: proved
 
 Without the `guarantees` on `step`, the clause at line 17 has a counterexample, though it is true: write what is missing, and do not drop the clause.
 
-A call on another object, `@tally.add(1)`, leaves your fields known when nothing that object's fields or the method's parameters can hold leads back to them. The prover reads that from their types. A `Tally` holds an array of `Int64`, so it cannot change `@lines`, an array of `String`; it could change another array of `Int64`. An interface, a function or a type parameter may hold anything, so a call on an object with one makes your fields unknown.
+A call on another object, `@tally.add(1)`, leaves your fields known when nothing that object's fields or the method's parameters can hold leads back to them. The prover reads that from their types. A `Tally` holds an array of `Int64`, so it cannot change `@lines`, an array of `String`; it could change another array of `Int64`. An interface, a function or a type parameter may hold anything, so a call on an object with one makes your fields unknown. An array of objects, `@items : Array(Item)`, keeps its size over `item.add(1)` unless an `Item` can lead to some array of objects.
 
 A field that only constructors assign keeps its value through calls, so a bound stated once holds everywhere:
 

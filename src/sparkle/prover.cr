@@ -2989,13 +2989,14 @@ module Sparkle
     end
 
     # Forgets the arrays another object may hold, once it has run code
-    # that reaches the types `reached`, or any type when nil.
+    # that reaches the types `reached`, or any type when nil. An array of
+    # objects may be any array that was reached.
     private def stray(reached : Set(String)?) : Nil
       return if reached.try(&.empty?)
       @vars.keys.select(&.starts_with?('#')).each do |id|
         next if @trusted.includes?(id) || @params.includes?(id)
         type = Reach.array(@elements[id]?)
-        resize(id) if reached.nil? || type.nil? || reached.includes?(type)
+        resize(id) if reached.nil? || (type ? reached.includes?(type) : reached.any?(&.starts_with?("Array")))
       end
     end
 
