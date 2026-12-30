@@ -80,6 +80,8 @@ These change the array itself. They work on an `iso` array too, so an actor can 
 | Call | Does |
 |---|---|
 | `sort_in_place`, `sort_by_in_place { \|x\| key }` | puts the elements in order; equal ones keep their order |
+| `select_in_place { }`, `reject_in_place { }` | keeps, or drops, the elements the block accepts |
+| `map_in_place { }` | puts what the block gives, of the element's own type, in the element's place |
 | `reverse_in_place` | turns the order round |
 | `swap_elements!(i, j)` | exchanges two elements; partial, fails past the end |
 | `truncate(n)` | drops what comes after the first `n` elements |
@@ -99,6 +101,21 @@ env.out <~ print("#{smallest} #{sealed}")
 ```text
 10 [30, 20, 10]
 ```
+
+Use `select_in_place` to drop elements, not a loop that deletes them, in which every later index moves:
+
+```crystal
+jobs = [4, 0, 7, 0]
+jobs.reject_in_place { |job| job == 0 }
+jobs.map_in_place { |job| job - 1 }
+env.out <~ print("#{jobs}")
+```
+
+```text
+[3, 6]
+```
+
+When the block fails, so does the call. The array is then as it was, except after `map_in_place`, which has replaced the elements before that one.
 
 Crystal writes `sort!` and `reverse!`. In Sparkle a `!` says that a call can fail, and these cannot.
 
