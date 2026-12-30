@@ -29,6 +29,9 @@ Add a question here, with its date, when one comes up that tests understanding. 
 - **A clause with room in it** (2026-12-26, ex 7). `_binary` guarantees `stack.size <= old(stack.size)`. A version that leaves an operand behind is still proved. Why, and how would you tighten the clause?
 - **A rule that says nothing of the end** (2026-12-26, ex 8). A producer maintains `@next == @acknowledged + @in_flight + 1`, which is proved. One that stops at 99 of 100 passes every proof too. Why, and what catches it?
 - **Two totals** (2026-12-26, ex 8). `Printer.finish(total)` prints the total it is given, though the printer keeps `@total`. Which one-line `expects` ties them together, and is it proved at the send?
+- **What `modifies` alone tells a caller** (2026-12-30, set2 ex 7). A method has `modifies @tail`, and no `guarantees` about it. What does a caller know of `@tail` after the call, and what of the fields the line leaves out?
+- **What a `drop` promises** (2026-12-30, set2 ex 6). `_drop` removes the top of `@stack`. Which one clause makes the prover catch a version that removes nothing? Which wrong version still satisfies it, and what second line catches that one?
+- **The third item down** (2026-12-30, set2 ex 6). `_swap` guarantees that the top two items have traded places and that the size is the same. A version that also zeroes the bottom item of a stack of three is still proved. Why, and what is missing?
 
 ## Capabilities and classes
 
