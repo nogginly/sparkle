@@ -152,6 +152,34 @@ module Sparkle
       end
       found = {} of String => Array(Spot)
       in_scope(after_call(scope, result, own, id), entry, decl) { listed.each { |array, slots| found[array] = known_places(slots) } }
+      untouched(decl, m, own ? "" : id.to_s, before).each { |array| found[array] ||= [] of Spot } if own || id
+      found.each_key { |array| keep_slots(array, before.vars, places_in(array, found)) }
+    end
+
+    # The arrays the caller knew that a call of `m`, on the object whose
+    # fields are named with `prefix`, changes only where they are one of that
+    # object's own or were passed to it.
+    private def untouched(decl : TypeDecl, m : Method, prefix : String, before : Before) : Array(String)
+      held = decl.fields.all? { |field| !array?(field.type) || before.vars["#{prefix}@#{field.name}"]?.try(&.array) }
+      return [] of String unless held && direct?(decl, m)
+      before.vars.keys.select { |name| name.starts_with?('#') && !@params.includes?(name) && @vars.has_key?(name) }
+    end
+
+    # After a pass of a loop whose only changes to this object are calls of
+    # `methods`, each of which states a `modifies`: what none of them lists
+    # is as it was. An array that one of them lists a slot of may have
+    # changed anywhere, as the slot may differ in each pass.
+    private def havoc_listed(methods : Array(Method)) : Nil
+      decl = @decl || return
+      before = Before.new(@vars.dup, @trusted.dup)
+      havoc
+      items = methods.compact_map { |method| places_of(method) }.flat_map(&.items).map { |item| item.is_a?(Index) ? item.recv : item }
+      items.select!(IVarRef)
+      listed = Hash(String, Array(Expr)?).new
+      keep_fields(Places.new(0, 0, items), decl, "", before, listed)
+      found = listed.transform_values { |slots| slots ? [] of Spot : [Spot.new(nil)] }
+      others = methods.map { |method| untouched(decl, method, "", before) }
+      others.reduce { |all, each| all & each }.each { |array| found[array] ||= [] of Spot }
       found.each_key { |array| keep_slots(array, before.vars, places_in(array, found)) }
     end
 
