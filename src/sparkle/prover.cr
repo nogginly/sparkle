@@ -1874,6 +1874,9 @@ module Sparkle
       holds_no_array?(type) || (type.is_a?(NamedType) && type.name.in?("Float32", "Float64")) || (array?(type) && !Smt.integer(element_type(type)).nil?)
     end
 
+    # The name of the local an inlined copy binds its receiver to.
+    COPY_SELF = /\Ay\d+_self\z/
+
     # The uses of one field met in a walk, and which of them are safe.
     private class FieldUses
       @safe = Set(UInt64).new
@@ -1914,48 +1917,89 @@ module Sparkle
 
       private def assigned(target : Expr, value : Expr) : Nil
         @safe << target.object_id if target.is_a?(IVarRef) && Prover.new_array?(value)
-        return unless target.is_a?(Ident) && value.is_a?(IVarRef) && value.name == @name && target.name.matches?(/\Ay\d+_self\z/)
+        return unless target.is_a?(Ident) && value.is_a?(IVarRef) && value.name == @name && target.name.matches?(COPY_SELF)
         @aliases << target.name
         @safe << value.object_id << target.object_id
+      end
+    end
+
+    # The locals met in a walk of a method's body, and which uses of them
+    # let no other reference to their arrays out.
+    private class LocalUses
+      @safe = Set(UInt64).new
+      @assigned = {} of String => Bool
+      @aliases = {} of String => String
+      @uses = [] of Ident
+
+      def initialize(body : Array(Expr))
+        body.last?.try { |last| safe(last) }
+        body.each { |stmt| Walk.find(stmt) { |e| see(e) } }
+      end
+
+      # The locals that are assigned only new arrays or calls' results and
+      # have no other use, and the names an inlined copy has for them.
+      def kept : Set(String)
+        unsafe = @uses.reject { |use| @safe.includes?(use.object_id) }.map(&.name).to_set
+        named = @aliases.keys.group_by { |name| source(name) }
+        found = Set(String).new
+        @assigned.each do |name, fresh|
+          names = [name] + named.fetch(name, [] of String)
+          found.concat(names) if fresh && names.none? { |each| unsafe.includes?(each) }
+        end
+        found
+      end
+
+      # Notes `e`; false, so that a walk goes on.
+      private def see(e : Expr) : Bool
+        case e
+        when Call
+          e.recv.try { |recv| safe(recv) }
+          (e.args + e.named.map(&.value)).each { |arg| safe(arg) }
+        when Index   then safe(e.recv)
+        when Binary  then safe(e.left) if e.op == "<<"
+        when Return  then e.value.try { |value| safe(value) }
+        when Consume then safe(e.expr)
+        when Recover then e.body.last?.try { |last| safe(last) if (e.cap || "iso").in?(UNSHARED_CAPS) }
+        when Assign  then assigned(e.target, e.value)
+        when Ident   then @uses << e
+        end
+        false
+      end
+
+      private def safe(e : Expr) : Nil
+        @safe << e.object_id
+      end
+
+      private def assigned(target : Expr, value : Expr) : Nil
+        return unless target.is_a?(Ident)
+        safe(target)
+        if value.is_a?(Ident) && target.name.matches?(COPY_SELF)
+          safe(value)
+          @aliases[target.name] = value.name
+        else
+          @assigned[target.name] = @assigned.fetch(target.name, true) && (Prover.new_array?(value) || value.is_a?(Call))
+        end
+      end
+
+      # The local that `name` stands for.
+      private def source(name : String) : String
+        while given = @aliases[name]?
+          name = given
+        end
+        name
       end
     end
 
     # The locals of `m` whose arrays the walk can follow: each is assigned
     # only new arrays or calls' results, and every use is as the receiver
     # or an argument of a call, an index, the left of `<<`, the method's
-    # value, a returned value, a `recover`'s value, or consumed. A call's
-    # argument escapes when
-    # the walk says so (`passed`).
+    # value, a returned value, a `recover`'s value, or consumed. The local
+    # an inlined copy binds its receiver to, `yN_self`, stands for the
+    # receiver, and its uses must be the same. A call's argument escapes
+    # when the walk says so (`passed`).
     private def kept_locals(m : Method) : Set(String)
       body = m.body || return Set(String).new
-      safe = Set(UInt64).new
-      body.last?.try { |last| safe << last.object_id }
-      assigned = {} of String => Bool
-      uses = [] of Ident
-      body.each do |stmt|
-        Walk.find(stmt) do |e|
-          case e
-          when Call
-            e.recv.try { |recv| safe << recv.object_id }
-            arguments(e).each { |arg| safe << arg.object_id }
-          when Index   then safe << e.recv.object_id
-          when Binary  then safe << e.left.object_id if e.op == "<<"
-          when Return  then e.value.try { |value| safe << value.object_id }
-          when Consume then safe << e.expr.object_id
-          when Recover then e.body.last?.try { |last| safe << last.object_id if (e.cap || "iso").in?(UNSHARED_CAPS) }
-          when Assign
-            target = e.target
-            if target.is_a?(Ident)
-              safe << target.object_id
-              assigned[target.name] = assigned.fetch(target.name, true) && (Prover.new_array?(e.value) || e.value.is_a?(Call))
-            end
-          when Ident then uses << e
-          end
-          false
-        end
-      end
-      unsafe = uses.reject { |use| safe.includes?(use.object_id) }.map(&.name).to_set
-      assigned.select { |name, fresh| fresh && !unsafe.includes?(name) }.keys.to_set
+      LocalUses.new(body).kept
     end
 
     # Every declaration of `decl`'s type, the first and each reopening.
@@ -2885,7 +2929,7 @@ module Sparkle
         declarations(decl).flat_map(&.methods).each do |method|
           (method.body || next).each do |stmt|
             Walk.find(stmt) do |e|
-              if e.is_a?(Assign) && (target = e.target).is_a?(Ident) && target.name.matches?(/\Ay\d+_self\z/)
+              if e.is_a?(Assign) && (target = e.target).is_a?(Ident) && target.name.matches?(COPY_SELF)
                 field = (value = e.value).is_a?(IVarRef) ? value.name : nil
                 copies[target.name] = copies.fetch(target.name, field) == field ? field : nil
               end
