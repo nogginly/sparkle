@@ -980,6 +980,127 @@ describe "sparkle prove" do
     ]
   end
 
+  it "reads an array's size after the argument it is given, which may change it" do
+    _, lines = prove(<<-SPK)
+      class Shop
+        getter items : Array(USize) = [] of USize
+
+        def ref empty : USize
+          guarantees @items.size == 0
+          @items.clear
+          0
+        end
+
+        def ref push
+          guarantees @items.size == old(@items.size) + 1
+          @items.push(empty)
+        end
+
+        def ref unshift
+          guarantees @items.size == 1
+          @items.unshift(empty)
+        end
+      end
+      SPK
+    lines.any?(&.starts_with?("p.spk:11:16: guarantees @items.size == old(@items.size) + 1: counterexample")).should be_true
+    lines.should contain "p.spk:16:16: guarantees @items.size == 1: proved"
+  end
+
+  it "forgets what an operator or an index that runs a method may change" do
+    code, lines = prove(<<-SPK)
+      class Keeper
+        @xs : Array(USize)
+
+        def self.new(xs : Array(USize))
+          @xs = xs
+        end
+
+        def ref <<(n : USize) : USize
+          @xs.clear
+          n
+        end
+
+        def ref ^(n : USize) : USize
+          @xs.clear
+          n
+        end
+
+        def ref [](n : USize) : USize
+          @xs.clear
+          n
+        end
+
+        def ref ==(k : box Keeper) : Bool
+          @xs.clear
+          true
+        end
+      end
+
+      primitive P
+        def push(k : Keeper, xs : Array(USize)) : USize
+          guarantees result == old(xs.size)
+          k << 1
+          xs.size
+        end
+
+        def bits(k : Keeper, xs : Array(USize)) : USize
+          guarantees result == old(xs.size)
+          k ^ 1
+          xs.size
+        end
+
+        def index(k : Keeper, xs : Array(USize)) : USize
+          guarantees result == old(xs.size)
+          k[1]
+          xs.size
+        end
+
+        def equal(k : Keeper, xs : Array(USize)) : USize
+          guarantees result == old(xs.size)
+          k == k
+          xs.size
+        end
+
+        def loop(k : Keeper, xs : Array(USize)) : USize
+          guarantees result == old(xs.size)
+          3.times { k << 1 }
+          xs.size
+        end
+
+        def other(k : Keeper, names : Array(String), n : USize) : USize
+          guarantees result == old(names.size)
+          k << (n & 3)
+          names.size
+        end
+      end
+      SPK
+    lines.count(&.includes?("guarantees result == old(xs.size): counterexample")).should eq 5
+    lines.any?(&.ends_with?("guarantees result == old(names.size): proved")).should be_true
+    code.should eq 1
+  end
+
+  it "no longer knows an array once an object given it is stored" do
+    _, lines = prove(<<-SPK)
+      class Item
+        @all : Array(Item)
+
+        def self.new(all : Array(Item))
+          @all = all
+        end
+      end
+
+      class Shop
+        @items : Array(Item) = [] of Item
+
+        def ref fill
+          guarantees @items.size == old(@items.size) + 1
+          @items << Item.new(@items)
+        end
+      end
+      SPK
+    lines.any?(&.starts_with?("p.spk:13:16: not covered: guarantees @items.size == old(@items.size) + 1")).should be_true
+  end
+
   it "keeps a local array unshared that a block method is called on, unless the method gives it out" do
     _, lines = prove(<<-SPK)
       class Array(A)

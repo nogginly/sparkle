@@ -1033,7 +1033,9 @@ A proof says nothing of a promise nobody wrote, so after the report `prove` says
 - `val` values, numbers, `Bool`, `String`, enums, primitives and actors lead nowhere: nothing can be changed through them.
 - `h[k] = v` on a `Hash` stores a value and changes nothing else. A call on an array of plain values, given plain values or arrays, changes at most arrays of that type; its `clone` is a new array with the same size and elements.
 - An interface, a function, a type parameter, or a library's type other than `Hash` and `Set` may lead anywhere.
+- An operator or an index on anything but a number, a `Bool` or an array, `list << x`, `a == b`, `grid[i]`, counts as a call of every method of that name in the program that can change its object or a parameter, since the receiver's type may not be known. Those of a library are taken to change only their own object.
 - When this object's type is not among those reached, its fields keep their values, and so does each array whose element type is plain and whose own type is not reached. Otherwise the fields and arrays are forgotten.
+- A call's receiver is worked out first, then its arguments, then the call: `@items.push(f)` adds to the size that `f` left.
 - An actor's fields change only through its own code, but an array it shares may be changed by a call on any object that can reach an array of that type.
 - A call on a type's name, `Util.poke(x)` or `Poker.new(x)`, counts as one on another object when it is given an object. A method of a number, a tuple's part, and a method of a `String` given plain values reach nothing.
 

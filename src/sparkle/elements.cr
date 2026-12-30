@@ -33,12 +33,14 @@ module Sparkle
         found = value(e.recv).parts.try(&.[place]?)
         raise Untranslatable.new if @clause && found.nil?
         @stirred ||= found.nil?
+        operated(e, e.recv) unless found
         return found || fresh("value")
       end
       raise Untranslatable.new if @clause && (arr.nil? || e.args.size != 1 || !(e.nilable || e.bang))
       @stirred ||= arr.nil?
       value(e.recv) unless arr
       args = e.args.map { |arg| value(arg) }
+      operated(e, e.recv, args) unless arr
       return possible_index(e, arr.try(&.array), args) if e.nilable
       return fresh("value") unless e.bang
       read(arr.try(&.array), args)
