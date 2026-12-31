@@ -1,5 +1,5 @@
 require "./spec_helper"
-require "./spec_helper"
+
 describe "the sparkle command" do
   it "ends quietly when whatever reads its output stops" do
     command = File.join(ROOT, "bin", "sparkle")
