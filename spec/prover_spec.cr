@@ -1938,6 +1938,52 @@ describe "sparkle prove" do
     code.should eq 0
   end
 
+  it "assumes nothing from a clause it cannot model" do
+    code, lines = prove(<<-SPK)
+      class Box
+        @lines : Array(String) = ["a", "b"]
+
+        def odd(n : Int64, s : String) : Int64
+          expects n == 0 || s.contains("x")
+          guarantees result != 0
+          n
+        end
+
+        def quotient(n : Int64, s : String) : Int64
+          expects n != 0 && s.contains("x")
+          100 / n
+        end
+
+        def ref drop(word : String) : String?
+          guarantees result.nil? || word.contains("x")
+          modifies @lines
+          @lines.clear
+          nil
+        end
+
+        def ref go : String?
+          all(@lines)
+        end
+
+        def ref all(words : box Array(String)) : String?
+          modifies @lines
+          i : USize = 0
+          while i < words.size
+            maintains i <= words.size
+            message = drop("x")
+            return message if message
+            i += 1
+          end
+          nil
+        end
+      end
+      SPK
+    lines.should contain "p.spk:6:16: guarantees result != 0: counterexample, when n = 0"
+    lines.should contain "p.spk:12:5: division by zero: counterexample, when n = 0"
+    lines.should contain "p.spk:30:17: maintains i <= words.size after a pass of the loop at 29:5: counterexample, when i = 0"
+    code.should eq 1
+  end
+
   it "keeps an actor's field across a call on another object, but not a class's" do
     code, lines = prove(<<-SPK)
       class Holder
