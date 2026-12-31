@@ -59,6 +59,8 @@ Add a question here, with its date, when one comes up that tests understanding. 
 
 - **The set that forgets** (2026-12-31). A sorted set's `add` empties the array, then adds `x`. The set is still sorted, `includes?(x)` holds, and all 30 claims are proved. Which one clause makes the proof fail? What wrong `add` would still pass it?
 
+- **All proved, wrong tree** (2026-12-31). A calculator proves all its claims and passes 26 specs, yet reads `-7 / 2 * 2` with unary `-` binding looser than `/`. For which inputs does the value show it, and for which only the printed tree? What clause on a node could ever say it?
+
 ## Certificates
 
 - **A statement written afresh** (2026-12-15). Suppose `verify-cert` re-encoded the parsed statement in one fixed form before it checked the signature. Which attack would that let through?
