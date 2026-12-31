@@ -543,6 +543,7 @@ module Sparkle
       @stirred = false
       @made = {} of UInt64 => Hash(String, Term)
       @templates = [] of Template
+      clear_sweeps
       @holding = {} of String => String
       @contents = {} of String => Change
       @definitions = [] of String
@@ -1107,6 +1108,7 @@ module Sparkle
         next unless name.starts_with?("%#")
         states = live.map { |guard, a| {guard, a.vars[name].text} }
         next if states.all? { |_, state| state == states[0][1] }
+        live.each { |_, a| a.vars[name.lchop('%')]?.try { |size| @spans[a.vars[name].text] ||= size.text } }
         renew(name.lchop('%'), Change.new(nil, :joined, joins: states))
       end
       values = live.map { |guard, a| {guard, a.value} }
@@ -1187,7 +1189,15 @@ module Sparkle
       return run_(e) unless e.maintains.empty?
       return unknown(e) if e.body.empty?
       e.body[0...-1].each { |stmt| statement(stmt) }
-      term(e.body.last)
+      found = term(e.body.last)
+      e.asks.try { |call| asked(call) } || found
+    end
+
+    # The answer to `a.includes?(x)`, whose copy has been walked, when the
+    # prover follows it.
+    private def asked(e : Call) : Term?
+      id = e.recv.try { |recv| array_value(recv) }.try(&.array) || return
+      includes(id, value(e.args[0])) if searched?(@elements[id]?)
     end
 
     private def old(e : Old) : Term
@@ -1492,11 +1502,9 @@ module Sparkle
     # A call on an array, or to a getter, read in place.
     private def read_call(e : Call) : Term?
       recv = e.recv
-      if (block = e.block) && @clause && e.name == "all?" && e.args.empty?
-        id = recv.try { |arr| array_value(arr) }.try(&.array)
-        return id ? all_term(id, block) : nil
+      if block = e.block
+        return @clause ? sweep(e, block) : nil
       end
-      return if e.block
       if @clause && recv && (read = object_read(e, recv))
         return read
       end
@@ -1716,6 +1724,7 @@ module Sparkle
     # Starts a new state of the contents of array `id`, made by `change`
     # from the state before, or of which nothing is known.
     private def renew(id : String, change : Change? = nil) : Nil
+      change.from.try { |from| @spans[from] ||= @vars[id].text } if change
       state = symbol("contents")
       @contents[state] = change if change
       @vars["%#{id}"] = Term.new(state, false)
@@ -3080,7 +3089,13 @@ module Sparkle
     private def array_literal(e : ArrayLit) : Term
       raise Untranslatable.new if @clause
       elems = e.elems.map { |elem| value(elem) }
-      new_array(e.of_type, e.elems.size.to_s, Change.new(nil, :made, elems))
+      new_array(e.of_type || element_type(e), e.elems.size.to_s, Change.new(nil, :made, elems))
+    end
+
+    # The integer type that every element of an array literal is known to have.
+    private def element_type(e : ArrayLit) : TypeNode?
+      types = e.elems.map { |elem| value_type(elem) }.uniq!
+      types.size == 1 ? types[0].try { |name| NamedType.new(e.line, e.col, name) } : nil
     end
 
     # `Array(T).new`, or `Array(T).new(n)`, which only reserves space.
@@ -3122,12 +3137,8 @@ module Sparkle
     # and a partial one may raise. Any other call may change it.
     private def array_call(e : Call, arr : Term) : Term
       id = arr.array || return fresh("value")
-      size = @vars[id].text
-      case {e.name, e.args.size}
-      when {"size", 0}   then return Term.new(size, true)
-      when {"empty?", 0} then return Term.new("(= #{size} 0)", false)
-      when {"first?", 0} then return possible(id, "0")
-      when {"last?", 0}  then return possible(id, "(- #{size} 1)", "(> #{size} 0)")
+      if found = array_read(e, id)
+        return found
       end
       raise Untranslatable.new if @clause
       return copied(id) if e.name == "clone" && e.args.empty? && Reach.array(@elements[id]?)
@@ -3165,6 +3176,18 @@ module Sparkle
       changed(id, how, at: at)
       @vars[id] = Term.new("(- #{size} 1)", true)
       removed
+    end
+
+    # A call that only reads the array `id`, followed as such.
+    private def array_read(e : Call, id : String) : Term?
+      size = @vars[id].text
+      case {e.name, e.args.size}
+      when {"size", 0}      then Term.new(size, true)
+      when {"empty?", 0}    then Term.new("(= #{size} 0)", false)
+      when {"first?", 0}    then possible(id, "0")
+      when {"last?", 0}     then possible(id, "(- #{size} 1)", "(> #{size} 0)")
+      when {"includes?", 1} then includes(id, value(e.args[0])) if searched?(@elements[id]?)
+      end
     end
 
     # Any other call on the array `arr`: it may change that array, and what

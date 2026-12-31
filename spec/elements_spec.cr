@@ -417,6 +417,180 @@ describe "assignment to an element, with an operator" do
   end
 end
 
+private SORTED_SET = <<-SPK
+  class SortedSet
+    maintains @items.sorted? { |a, b| a < b }
+
+    @items : Array(Int64) = [] of Int64
+
+    def place(x : Int64) : USize
+      guarantees result <= @items.size
+      guarantees result == @items.size || (@items[result]? || Int64.min_value) >= x
+      guarantees result == 0 || (@items[result - 1]? || Int64.max_value) < x
+      low : USize = 0
+      high : USize = @items.size
+      while low < high
+        maintains low <= high, high <= @items.size
+        maintains low == 0 || (@items[low - 1]? || Int64.max_value) < x
+        maintains high == @items.size || (@items[high]? || Int64.min_value) >= x
+        mid = low + (high - low) / 2
+        value = @items[mid]! rescue unreachable
+        if value < x
+          low = mid + 1
+        else
+          high = mid
+        end
+      end
+      low
+    end
+
+    def has?(x : Int64) : Bool
+      guarantees result == @items.includes?(x)
+      @items[place(x)]? == x
+    end
+
+    def ref add(x : Int64) : Bool
+      guarantees @items.includes?(x), result == !old(@items.includes?(x))
+      i = place(x)
+      return false if @items[i]? == x
+      @items.insert!(i, x) rescue unreachable
+      true
+    end
+  end
+  SPK
+
+# The lines of `prove`'s report on `source` that say what is not proved.
+private def unproved(source : String) : Array(String)
+  RULE_HOME || pending!("ponyc not found")
+  Process.find_executable("z3") || pending!("z3 not found")
+  dir = File.tempname("ordering")
+  Dir.mkdir_p(dir)
+  begin
+    path = File.join(dir, "p.spk")
+    File.write(path, "#{source}\nactor Main\n  def self.new(env : Env)\n  end\nend\n")
+    output = IO::Memory.new
+    Driver.prove(path, output, IO::Memory.new)
+    output.to_s.lines.select(&.matches?(/: (counterexample|unknown)|not covered: /)).map(&.sub(/, when .*/, ""))
+  ensure
+    FileUtils.rm_rf(dir)
+  end
+end
+
+describe "the order of an array, and what is in it" do
+  it "proves a search and an insertion" do
+    unproved(SORTED_SET).should be_empty
+  end
+
+  order = "p.spk:2:13: maintains @items.sorted? { |a, b| a < b } after SortedSet.add: counterexample"
+  kept = "p.spk:33:16: guarantees @items.includes?(x): counterexample"
+  {
+    "adds at the end"           => {"@items.insert!(i, x) rescue unreachable", "@items << x", order},
+    "adds one place too far"    => {"insert!(i, x)", "insert!(i + 1, x)", order},
+    "adds another item"         => {"insert!(i, x)", "insert!(i, x &+ 1)", kept},
+    "empties the set"           => {"@items.insert!(i, x) rescue unreachable", "@items.clear", kept},
+    "always says it added"      => {"return false if", "return true if", "p.spk:33:37: guarantees result == !old(@items.includes?(x)) (return at 35:5): counterexample"},
+    "does not look at its find" => {"@items[place(x)]? == x", "place(x) < @items.size", "p.spk:28:16: guarantees result == @items.includes?(x): counterexample"},
+    "has no order"              => {"maintains @items.sorted? { |a, b| a < b }", "", "p.spk:28:16: guarantees result == @items.includes?(x): counterexample"},
+  }.each do |name, (right, wrong, line)|
+    it "refuses a set that #{name}" do
+      unproved(SORTED_SET.sub(right, wrong)).should contain line
+    end
+  end
+
+  it "follows every order of integers, and the changes that keep it" do
+    judges <<-SPK
+      class Row
+        @xs : Array(Int64) = [] of Int64
+
+        def ref down(x : Int64)
+          expects @xs.sorted? { |a, b| a >= b }
+          expects (@xs.last? || x) >= x
+          guarantees @xs.sorted? { |a, b| b <= a } # proved
+          @xs << x
+        end
+
+        def ref cut
+          expects @xs.sorted? { |a, b| a < b }
+          guarantees @xs.sorted? { |a, b| a <= b } # proved
+          @xs.pop?
+          @xs.shift?
+          @xs.delete_at!(1) rescue nil
+        end
+
+        def ref set(i : USize)
+          expects @xs.sorted? { |a, b| a < b }
+          guarantees @xs.sorted? { |a, b| a < b } # counterexample
+          @xs[i]! = 4 rescue nil
+        end
+
+        def ref equal
+          guarantees @xs.sorted? { |a, b| a < b } # counterexample
+          @xs = [4_i64, 4_i64]
+        end
+
+        def ref grow(n : USize)
+          guarantees @xs.sorted? { |a, b| a <= b } # proved
+          @xs.clear
+          n.times do |i|
+            maintains @xs.sorted? { |a, b| a <= b }
+            x = @xs.last? || 0
+            @xs << x
+          end
+        end
+
+        def gap : Bool
+          expects @xs.sorted? { |a, b| a + 1 < b }
+          guarantees @xs.sorted? { |a, b| a + 1 < b } # not covered
+          true
+        end
+      end
+      SPK
+  end
+
+  it "follows includes? in code, and by type" do
+    judges <<-SPK
+      class Bag
+        @xs : Array(Int64) = [] of Int64
+        @words : Array(String) = [] of String
+        @flags : Array(Bool) = [] of Bool
+        @sizes : Array(Float64) = [] of Float64
+
+        def ref once(x : Int64) : Bool
+          guarantees result == !old(@xs.includes?(x)) # proved
+          return false if @xs.includes?(x)
+          @xs << x
+          true
+        end
+
+        def ref name
+          guarantees @words.includes?("a") # proved
+          @words << "a"
+        end
+
+        def ref other(name : String)
+          guarantees @words.includes?("a") # counterexample
+          @words << name
+        end
+
+        def ref flag(x : Bool)
+          guarantees @flags.includes?(x) # proved
+          @flags << x
+        end
+
+        def ref float(x : Float64)
+          guarantees @sizes.includes?(x) # not covered
+          @sizes << x
+        end
+
+        def nested(ys : Array(Int64)) : Bool
+          guarantees ys.all? { |y| @xs.includes?(y) } # not covered
+          true
+        end
+      end
+      SPK
+  end
+end
+
 describe "the answer of an inlined method" do
   it "is not taken to be true" do
     judges <<-SPK

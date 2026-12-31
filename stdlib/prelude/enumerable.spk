@@ -55,6 +55,18 @@ module Enumerable(A)
     true
   end
 
+  def sorted?(&block : A, A -> Bool) : Bool
+    last : A? = nil
+    each do |x|
+      before = last
+      last = x
+      if before
+        return false unless yield before, x
+      end
+    end
+    true
+  end
+
   def none?(&block : A -> Bool) : Bool
     each do |x|
       return false if yield x
