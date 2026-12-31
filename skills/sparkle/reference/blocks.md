@@ -16,7 +16,7 @@ hello, ada
 hello, grace
 ```
 
-`each` runs the block once per element. It works on anything with a `values()` method: `Array`, `String`, `Range`, and the collections in Pony's `collections` package.
+`each` runs the block once per element. It works on anything with a `values()` method: `Array`, `String`, and the collections in Pony's `collections` package, and on a range written in place, as `(1..n).each`.
 
 ## `each_with_index`
 
@@ -54,7 +54,7 @@ env.out <~ print("#{total}")
 ```
 
 - `n.times` counts from 0 to `n - 1`. `n` must be a `USize`, so write `count : USize = 4`, or call `n.to_usize`.
-- `(a..b).each` includes `b`; `(a...b).each` stops before it. The elements are `USize`.
+- `(a..b).each` includes `b`; `(a...b).each` stops before it. The elements are `USize`. When `b` is below `a`, neither runs.
 
 ## Loop bodies
 

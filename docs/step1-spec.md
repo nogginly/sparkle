@@ -384,7 +384,7 @@ Pony has no operator precedence, so every nested binary expression is grouped, a
 | `a += b` (also `-= *= /= %=`) | `a = a + b`, checked on integers (see *Checked arithmetic*) |
 | `a[k]! += b`, `x.n += b`, `k` or `x` with an effect | `(var spk_r1 = k(); a(spk_r1)? = a(spk_r1)? + b)`: each part of the place is computed once, before `b`. When `b` may have an effect, an index that reads a field is bound too |
 | `c ? a : b` | `if c then a else b end` |
-| `a...b` / `a..b` | `Range[USize].till(a, b)` / `Range[USize].through(a, b)`, adding `use "collections"` if missing *(typeless: the element type is fixed at `USize`)* |
+| `a...b` / `a..b` | `Range[USize].till(a, b)` / `Range[USize].through(a, b)`, adding `use "collections"` if missing *(typeless: the element type is fixed at `USize`)*. As in Crystal, a range whose end is below its start is empty, where Pony's counts down: unless `a` is 0, or both are literals in order, it is `(let spk_r1: USize = a; let spk_r2: USize = b; Range[USize].till(spk_r1, spk_r2, if spk_r2 < spk_r1 then 0 else 1 end))`, as a step of 0 is an empty range |
 
 ### Checked arithmetic
 
@@ -511,7 +511,7 @@ Step 1 has no `yield`. A block is either loop sugar or a lambda.
 | `xs.each do \|x\| … end` | `for x in xs.values() do … end` | *(typeless, by method name)* |
 | `xs.each_with_index do \|x, i\| … end` | `for (i, x) in xs.pairs() do … end` | |
 | `n.times do \|i\| … end` | `for i in Range[USize].till(0, n) do … end` | `n` must be a `USize` |
-| `(a...b).each do \|i\| … end` | `for i in Range[USize].till(a, b) do … end` | |
+| `(a...b).each do \|i\| … end` | `for i in Range[USize].till(a, b) do … end` | no runs where `b` is below `a` |
 | any other `recv.m(args) do \|x\| … end` or `{ \|x\| … }` | `recv.m(args, {(x) => …})` | lambda as last argument |
 | `&.name` as an argument | `{(x) => x.name()}` | |
 

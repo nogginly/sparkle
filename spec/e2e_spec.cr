@@ -880,5 +880,51 @@ describe "end to end" do
       code.should eq(0), err
       stdout.should eq "11 -1\n2.5 0.5 0.5\n3 5\n"
     end
+
+    it "runs a range that ends below its start no times" do
+      source = <<-'SPK'
+        class Steps
+          @n : USize = 0
+
+          def ref up(by : USize) : USize
+            @n += by
+            @n
+          end
+        end
+
+        primitive P
+          def raw(n : USize) : String
+            text = ""
+            (2...n).each { |i| text += "#{i}," }
+            text += "|"
+            (2..n).each { |i| text += "#{i}," }
+            text += "|"
+            (n...3).each { |i| text += "#{i}," }
+            text
+          end
+
+          def left(n : USize) : USize
+            sum : USize = 0
+            (3...n).each { |i| sum = n - i }
+            sum
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            5.times { |n| env.out <~ print(P.raw(n)) }
+            env.out <~ print("#{P.left(1)}")
+            (7..3).each { |i| env.out <~ print("no #{i}") }
+            steps = Steps.new
+            (steps.up(1)..steps.up(1)).each { |i| env.out <~ print("once #{i}") }
+            top = USize.max_value
+            (top - 1..top).each { |i| env.out <~ print("top #{top - i}") }
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "||0,1,2,\n||1,2,\n|2,|2,\n2,|2,3,|\n2,3,|2,3,4,|\n0\nonce 1\nonce 2\ntop 1\ntop 0\n"
+    end
   end
 end

@@ -85,7 +85,7 @@ n = 2
 n = 3
 ```
 
-`a..b` includes `b` and `a...b` stops before it. Both count in `USize`, as does `times`, so the variable is a `USize`. Looping over a collection is in [blocks](blocks.md).
+`a..b` includes `b` and `a...b` stops before it. Both count in `USize`, as does `times`, so the variable is a `USize`. A range whose end is below its start is empty: `(1...n).each` runs no times when `n` is 0. To count down, use `while`. Looping over a collection is in [blocks](blocks.md).
 
 ## `case`
 
