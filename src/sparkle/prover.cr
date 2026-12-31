@@ -191,6 +191,9 @@ module Sparkle
     @read = {} of String => Term
     @names = {} of String => String
     @functions = Set(String).new
+
+    # The names of the lengths and bytes of strings.
+    @lengths = {} of String => String
     @one_array = {} of {String, String} => String
     @passing = Set(String).new
     @direct = {} of UInt64 => Bool
@@ -550,6 +553,7 @@ module Sparkle
       @read = {} of String => Term
       @names = {} of String => String
       @functions = Set(String).new
+      @lengths = {} of String => String
       @one_array = {} of {String, String} => String
       @passing = Set(String).new
       @untyped = Set(String).new
@@ -799,7 +803,7 @@ module Sparkle
       when Call
         recv = e.recv
         return getter_type(e.name) if recv.nil? || recv.is_a?(SelfRef)
-        "USize" if e.name == "size" && array_value(recv)
+        "USize" if e.name == "size" && (array_value(recv) || string_value(recv))
       end
     end
 
@@ -947,10 +951,12 @@ module Sparkle
       e.is_a?(StrLit | FloatLit | CharLit | HashLit) ? found.copy_with(present: "true") : found
     end
 
-    # A constant, a member of an enum, or a string without interpolation;
+    # A constant, a member of an enum, a character, or a string without
+    # interpolation;
     # nil for anything else.
     private def named_value(e : Expr) : Term?
       return string(e) if e.is_a?(StrLit)
+      return Escapes.char_value(e.text).try { |code| Term.new(code.to_s, true, present: "true") } if e.is_a?(CharLit)
       return unless e.is_a?(TypeRef) || e.is_a?(EnumRef)
       constant_ref(e).try { |v| return Term.new(Smt.number(v), true, present: "true") }
       place = @enums[e.enum_name]?.try(&.index(e.member)) if e.is_a?(EnumRef)
@@ -1510,6 +1516,8 @@ module Sparkle
       end
       if recv && (arr = array_value(recv))
         array_call(e, arr)
+      elsif recv && (size = string_size(e, recv))
+        size
       elsif (recv.nil? || recv.is_a?(SelfRef)) && e.args.empty? && e.named.empty? && (body = getter(e.name))
         inline(body)
       elsif recv.is_a?(TypeRef) && e.args.empty? && e.named.empty?
@@ -3212,24 +3220,6 @@ module Sparkle
       copy
     end
 
-    # `s[i]?` for a string: present only where `i` is below its size, which
-    # is bounded as an array's is.
-    private def byte(i : Term) : Term
-      present = flag
-      @facts << "(=> #{present} (< #{int(i)} #{Smt::RANGES["ISize"][1]}))"
-      fresh("byte", "U8").copy_with(present: present)
-    end
-
-    # Whether `e` is a parameter or a field declared as a `String`, which
-    # the walk has not given another value.
-    private def string?(e : Expr) : Bool
-      type = case e
-             when Ident   then return @vars[e.name]?.try(&.kind) == "String"
-             when IVarRef then @decl.try(&.fields.find { |field| field.name == e.name }).try(&.type)
-             end
-      type.is_a?(NamedType) && type.name == "String"
-    end
-
     # Walks the parts of a place that is written, other than a variable;
     # `arr` is the array it is an element of, when known. `a[i]! = v`
     # raises when `i` is out of range, as reading it does. Returns the
@@ -4052,7 +4042,7 @@ module Sparkle
         decl = callee(e).try(&.[0])
         return !decl.nil? && decl.kind == "primitive" && plain_getter?(e.name, decl)
       end
-      return !!array_value(recv) && e.name.in?("size", "empty?") if recv && !recv.is_a?(SelfRef)
+      return !!(array_value(recv) || string_value(recv)) && e.name.in?("size", "empty?") if recv && !recv.is_a?(SelfRef)
       plain_getter?(e.name)
     end
 

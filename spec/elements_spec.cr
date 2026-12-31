@@ -615,3 +615,106 @@ describe "the answer of an inlined method" do
       SPK
   end
 end
+
+describe "a string's size and bytes" do
+  it "are known, and the same for equal strings" do
+    judges <<-SPK
+      class Text
+        @text : String = ""
+        @at : USize = 0
+
+        def self.new(text : String)
+          guarantees @at == text.size # proved
+          @text = text
+          while @at < text.size
+            maintains @at <= text.size
+            @at += 1
+          end
+        end
+
+        def ref skip(text : String)
+          guarantees @at == text.size # counterexample
+          @at = 0
+          while @at < text.size
+            maintains @at <= text.size
+            break if @at == 3
+            @at += 1
+          end
+        end
+
+        def last(s : String) : UInt8
+          expects !s.empty?
+          guarantees s[s.size - 1]? == result # proved
+          s[s.size - 1]! rescue unreachable # proved
+        end
+
+        def past(s : String) : UInt8
+          s[s.size]! rescue unreachable # counterexample
+        end
+
+        def same(a : String, b : String) : Bool
+          guarantees !result || (a.size == b.size && a[1]? == b[1]?) # proved
+          a == b
+        end
+
+        def reads(s : String) : USize
+          guarantees result == s.size # proved
+          s.size.times { |i| s[i]! rescue unreachable }
+          s.size
+        end
+
+        def longest(a : String, b : String) : USize
+          guarantees result >= a.size && result >= b.size # proved
+          picked = a.size > b.size ? a : b
+          picked.size
+        end
+      end
+      SPK
+  end
+
+  it "are not taken to stay for a string that may change" do
+    judges <<-SPK
+      class Text
+        def grow(s : ref String) : Bool
+          guarantees result # counterexample
+          size = s.size
+          s.push('a')
+          size == s.size
+        end
+
+        def kept(s : ref String)
+          guarantees s.size == old(s.size) # not covered
+          s.push('a')
+        end
+      end
+      SPK
+  end
+end
+
+describe "a literal's text" do
+  it "is what its escapes stand for" do
+    judges <<-'SPK'
+      class Text
+        def same(s : String) : Bool
+          guarantees !result || s != "\x41" # counterexample
+          s == "A"
+        end
+
+        def size : USize
+          guarantees result == 11 # proved
+          "a\n\t\"\\é\U01F600".size
+        end
+
+        def newline(b : UInt8) : Bool
+          guarantees result == (b == 10) # proved
+          b == '\n'
+        end
+
+        def digit(b : UInt8) : UInt32?
+          guarantees result.nil? || result < 10 # proved
+          b >= '0' && b <= '9' ? (b - '0').to_u32 : nil
+        end
+      end
+      SPK
+  end
+end

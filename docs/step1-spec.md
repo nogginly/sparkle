@@ -244,6 +244,7 @@ An optional, `T?`, is `(T | None)`. Pony narrows only in a `match`, so each narr
 | `return unless x`, then more statements | `match x \| let x1: T => <the rest> else return end` | `x` in the rest of the block; also for `next`, `break` and `raise`, and for `if x.nil?` with a body that ends in one |
 | `x && c`, as a value | `match x \| let x1: T => c else None end`, or `else false` when `c` is a `Bool` | `x` in `c` |
 | `x.nil? \|\| c`, as a value | `match x \| let x1: T => c else true end` | `x` in `c` |
+| `!x.nil? \|\| c`, as a value | `(x isnt None) or c`, a `Bool` and never the value of `x` | |
 | `x \|\| d`, `x` optional | `match x \| let x1: T => x1 else d end` | the value is `T` when `d` is a `T`, or when `d` is `return`, `next`, `break` or `raise`, as in `job = queue.shift? \|\| return`. `x` may be any optional: a local, a call (an inlined one included), a field or `h[k]?`; it is evaluated once |
 | `x.try { \|v\| e }`, `x.try(&.name)` | `match x \| let v: T => e else None end` | `v` in the block |
 | `"#{x}"`, `x.string`, `x` optional | `match x \| let s: T => s else "nil" end` | `nil` prints `nil` |
@@ -926,6 +927,8 @@ sparkle format [PATH...] [--check]  # lay out .spk files in one way; `-` reads s
 sparkle prove PATH [--strict]       # spike: prove that checks cannot fail (needs z3)
 ```
 
+`build` puts its binary in `.sparkle/bin/`, or `-o DIR`. `run` and `spec` build in a directory of their own, under `.sparkle/run/` or `.sparkle/spec/`, and remove it when the program ends, so several can run at once from one directory. One left by a command that was stopped is removed by the next, after a day.
+
 `check --wrapping` lists the operations that wrap instead of stopping, for an audit of the unchecked code. After a check that passes, it prints one line per operation in the root package's source as written, so not those of the checks Sparkle adds, sorted by position, then a count:
 
 ```
@@ -959,8 +962,9 @@ main.spk:12:20: wraps: .u8
 | a tuple | each of its parts, as its type or the literal gives it: `result[0] == n`, `result == {n, true}`. An array or an object in one is unknown, and so is a tuple that a loop assigns |
 | `a.addc(b)`, `subc`, `mulc`, `divc` on integers, in code | whether the result does not fit, exactly, and the result when it does; the wrapped result of one that does not is unknown |
 | a narrowed value, `if x = …`, or one that a check converts or adds | that it lies within the type the round gives it |
-| `s[i]?` on a parameter or field that is a `String` | present only where `i` is below 2^63 - 1; a `UInt8` |
-| a `String` | whether it has the letters of another, which is `==`; whether it is the same object, which is `is`; and the letters of a literal without interpolation |
+| `s[i]?` and `s[i]!` on a `String` | present, or without an error, exactly where `i` is below `s.size`; a `UInt8`, the same one each time and for each string with the same letters |
+| a `String` | its `size` and `empty?`, the same for two strings with the same letters; whether it has the letters of another, which is `==`; whether it is the same object, which is `is`; and the letters of a literal without interpolation, its escapes read. A `ref`, `iso` or `trn` one can change, so only `is` is known of it |
+| a character, `'a'` | its number |
 | any other value, such as a float | nothing. Comparing two of them is an unknown `Bool` in code, and `not covered` in a clause. So is testing for `nil` a value whose type the prover does not know, as an alias's |
 
 A clause that uses what the prover cannot model is `not covered`. One about a value it can model but does not know, such as the result of a method with no `guarantees`, has a counterexample.

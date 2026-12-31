@@ -650,12 +650,17 @@ module Sparkle
         return chain(e, local, type)
       elsif e.op == "||" && term.kind == :absent && local && type
         return narrowed_value(e, local, type, e.right, BoolLit.new(e.line, e.col, true))
-      elsif e.op == "||" && term.kind == :present && (subject = term.subject) && type
+      elsif (subject = given(e, term)) && type
         return defaulted(e, subject, local, type, element)
       end
       e.left = truth(e.left)
       e.right = truth(e.right)
       e
+    end
+
+    # `x`, when `e` is `x || d`; nil for `!x.nil? || d`, which is a `Bool`.
+    private def given(e : Binary, left : Term) : Expr?
+      left.subject if e.op == "||" && left.kind == :present && !unwrapped(e.left).is_a?(Unary)
     end
 
     # `a && (v = b) && c` as `a && (v = b; v && c)`, so that `c` reads `v`

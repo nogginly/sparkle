@@ -504,13 +504,43 @@ end
 - **Insert where the item belongs.** What `sort_in_place` leaves is not known to be in order.
 - **A counterexample may be one that cannot happen** if the proof needs an element that neither the method nor its clauses read. Name that element in a clause.
 
+## Strings and characters
+
+A `String` never changes, so the prover knows that its `size` and its bytes stay the same. A clause may name them, and a character is its number:
+
+```crystal
+class Reader
+  @at : USize = 0
+
+  def ref skip_digits(s : String)
+    guarantees @at <= s.size
+    @at = 0
+    while @at < s.size
+      maintains @at <= s.size
+      byte = s[@at]! rescue unreachable
+      break if digit(byte).nil?
+      @at += 1
+    end
+  end
+
+  def digit(byte : UInt8) : UInt32?
+    guarantees result.nil? || result < 10
+    byte >= '0' && byte <= '9' ? (byte - '0').to_u32 : nil
+  end
+end
+```
+
+Say how far a loop over a string got. A checksum that promises `@count == text.size` is known to have read every byte; without that, a loop that never runs keeps its other promises. What the bytes add up to is for the specs to check.
+
+What `s + t`, `lower` or an interpolation gives is a string the prover knows nothing about.
+
 ## What it cannot model
 
 A clause with one of these is `not covered`:
 
 | A clause that | Such as |
 |---|---|
-| reads a string's size | `result == t.size` |
+| is about a string that can change, a `ref String` | `t.size == old(t.size)` |
 | compares two objects with `==`, which is code of their own | `@items.last? == item`; use `is` |
 | is about floats | `result >= 0.0` |
 | reads a hash | `result == @h.size` |

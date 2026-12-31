@@ -8,6 +8,7 @@ require "./literals"
 require "./contracts"
 require "./frame_checks"
 require "./packages"
+require "./scratch"
 require "./spec_runner"
 require "./diagnostics"
 require "./ponyc/compiler"
@@ -307,6 +308,14 @@ module Sparkle
       end
     end
 
+    # Writes what `prove` says beside `binary`, or in `reports`, and returns
+    # the path.
+    private def self.write_report(proof : Proof, binary : String, reports : String?) : String
+      reports ||= File.dirname(binary)
+      Dir.mkdir_p(reports)
+      File.join(reports, "#{File.basename(binary)}.prove.txt").tap { |path| File.write(path, proof.text) }
+    end
+
     private def self.build_tree(project : Project, out_dir : String?, err : IO, release : Bool, drops : Drops? = nil) : {Int32, String?}
       current = 0
       begin
@@ -314,7 +323,7 @@ module Sparkle
         calls, inliner = rounds.calls, rounds.inliner
         return {1, nil} unless posts_match?(project, rounds, err) && signs_match?(project, rounds, err)
         drops.try(&.origins = inliner.origins)
-        out_dir ||= File.join(".sparkle", "bin")
+        out_dir ||= BIN_DIR
         Dir.mkdir_p(out_dir)
         ok, errors = Ponyc.compile_tree(out_dir, project.package, project.home, release) do |packages|
           lower_units(packages, project.units, project.files, project.sources, project.programs, calls, project.primed, project.predicates, drops: drops) { |i| current = i }
@@ -513,6 +522,9 @@ module Sparkle
 
     SPEC_DIR = "spec"
 
+    # Where a build lands unless told otherwise.
+    BIN_DIR = File.join(".sparkle", "bin")
+
     # Compiles the spec files that `paths` name, and runs their examples: a
     # directory's `*_spec.spk` files, a file, or the example at `FILE:LINE`;
     # `spec` when there are none. With `name`, only the examples whose names
@@ -541,9 +553,10 @@ module Sparkle
         err.puts "sparkle: no example #{specs.examples.empty? ? "in #{files.join(", ")}" : "matches"}"
         return 1
       end
-      code, binary = build_tree(project, File.join(".sparkle", "spec"), err, false)
-      return code unless code == 0 && binary
-      SpecRunner.new(binary, timeout).run(wanted, output)
+      Scratch.open("spec") do |dir|
+        code, binary = build_tree(project, dir, err, false)
+        code == 0 && binary ? SpecRunner.new(binary, timeout).run(wanted, output) : code
+      end
     end
 
     # The file a program at `path` starts in: `path`, or the `main.spk` of
@@ -566,7 +579,8 @@ module Sparkle
     # relied on (see `Certificate`); `sign` names an SSH private key to
     # sign it with.
     # Returns the exit code and the binary's path, which lands in `out_dir`.
-    def self.build(path : String, out_dir : String?, err : IO = STDERR, release : Bool = false, all_contracts : Bool = false, prove : Bool = false, certificate : String? = nil, sign : String? = nil) : {Int32, String?}
+    # The report of `prove` goes to `reports` instead, when given.
+    def self.build(path : String, out_dir : String?, err : IO = STDERR, release : Bool = false, all_contracts : Bool = false, prove : Bool = false, certificate : String? = nil, sign : String? = nil, reports : String? = nil) : {Int32, String?}
       drops = nil
       if certificate && File.directory?(certificate)
         err.puts "sparkle: --certificate takes a file; #{certificate} is a directory"
@@ -584,8 +598,7 @@ module Sparkle
       project = load_project(path, err, contracts: all_contracts || !release, drops: drops) || return {1, nil}
       code, binary = build_tree(project, out_dir, err, release, drops)
       if proof && drops && code == 0 && binary
-        report = "#{binary}.prove.txt"
-        File.write(report, proof.text)
+        report = write_report(proof, binary, reports)
         err.puts "sparkle: dropped #{drops.dropped} of #{drops.checks} arithmetic checks and #{drops.clauses_dropped} of #{drops.clause_checks} contract checks (see #{report})"
         if certificate
           flags = ["--prove"]

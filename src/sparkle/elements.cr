@@ -16,18 +16,20 @@ module Sparkle
     ALIAS = /\A\(= (u_element_\w+) (.*)\)\z/m
 
     # The name of the type of `type`'s values, when each of them `is` itself
-    # and is not nil; nil for a float, or a type that may hold one.
+    # and is not nil; nil for a float, or a type that may hold one. "String"
+    # is one that cannot change.
     private def kind(type : TypeNode?) : String?
       return unless type.is_a?(NamedType)
       return "Bool" if type.name == "Bool"
       return unless @instances.settled?(type, @decl)
-      return "String" if type.name == "String" && type.cap.in?(nil, "val")
+      return type.cap.in?(nil, "val") ? "String" : "#{type.cap} String" if type.name == "String"
       Smt.integer(type) || members(type) || PonyType.to_sparkle(NamedType.new(0, 0, type.name, type.args))
     end
 
     # `a[i]`, `a[i]!` and `a[i]?`: the second raises when `i` is out of
     # range. In a clause that is a duty of the clause.
     private def index(e : Index) : Term
+      byte(e).try { |found| return found }
       arr = array_value(e.recv)
       if (place = ClauseTypes.part(e)) && arr.nil?
         found = value(e.recv).parts.try(&.[place]?)
@@ -49,7 +51,7 @@ module Sparkle
     private def possible_index(e : Index, id : String?, args : Array(Term)) : Term
       return fresh("value") unless args.size == 1
       return possible(id, int(args[0])) if id
-      string?(e.recv) ? byte(args[0]) : fresh("value")
+      fresh("value")
     end
 
     # `a[i]!`, where `a` is the array `id`, if known.
@@ -279,11 +281,67 @@ module Sparkle
       applied("spk_letters", t.text, "Int")
     end
 
+    # The string that `e` gives, when it is a local, a parameter, a field,
+    # `result` or a literal known to be one.
+    private def string_value(e : Expr) : Term?
+      found = case e
+              when Paren     then return string_value(e.expr)
+              when Ident     then @vars[e.name]?
+              when IVarRef   then @vars["@#{e.name}"]?
+              when ResultRef then @vars["result"]?
+              when StrLit    then string(e)
+              end
+      found if found && found.kind == "String" && !found.optional? && found.text != ELEMENT
+    end
+
+    # `s.size` or `s.empty?`, for a string that `string_value` knows.
+    private def string_size(e : Call, recv : Expr) : Term?
+      return unless e.args.empty? && e.name.in?("size", "empty?")
+      size = length(string_value(recv) || return)
+      e.name == "size" ? Term.new(size, true) : Term.new("(= #{size} 0)", false)
+    end
+
+    # The number of bytes of the string `t`, the same for equal strings: a
+    # `String` does not change.
+    private def length(t : Term) : String
+      measured(applied("spk_length", letters(t), "Int")) { |size| Smt.size(size) }
+    end
+
+    # A name for the number `text`, the same one each time, with its range.
+    private def measured(text : String, & : String -> String) : String
+      @lengths[text] ||= begin
+        name = symbol("u_length")
+        @decls << "(declare-const #{name} Int)"
+        @definitions << "(= #{name} #{text})" << yield name
+        name
+      end
+    end
+
+    # `s[i]?`, or `s[i]!`, which raises when `i` is out of range: the byte at
+    # `i`, the same one each time.
+    private def byte(e : Index) : Term?
+      return unless e.args.size == 1 && (e.nilable || e.bang)
+      t = string_value(e.recv) || return
+      index = int(value(e.args[0]))
+      raise Untranslatable.new if @clause && index.includes?(ELEMENT)
+      inside = "(< #{index} #{length(t)})"
+      if e.nilable
+        present = inside
+      elsif @clause
+        @sides.try(&.<<(inside))
+      else
+        may_raise(inside)
+      end
+      @decls << "(declare-fun spk_byte (Int Int) Int)" if @functions.add?("spk_byte")
+      found = measured("(spk_byte #{letters(t)} #{index})") { |name| Smt.in_range(name, "U8") }
+      Term.new(found, true, present: present || "true", kind: "U8")
+    end
+
     # The string that a literal without interpolation is.
     private def string(e : StrLit) : Term?
-      text = e.parts.map { |part| part.is_a?(String) ? part : return }.join
+      text = e.parts.map { |part| part.is_a?(String) ? Escapes.string(part) || return : return }.join
       found = fresh("string", type: NamedType.new(e.line, e.col, "String"))
-      @definitions << "(= #{letters(found)} #{@literals[text] ||= @literals.size})"
+      @definitions << "(= #{letters(found)} #{@literals[text] ||= @literals.size})" << "(= #{length(found)} #{text.bytesize})"
       found
     end
   end
