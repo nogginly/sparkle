@@ -102,6 +102,36 @@ end
 not a number
 ```
 
+The integer ones read all that a Sparkle literal may be, not only decimal digits: `"0x10"` is 16, `"0b11"` is 3 and `"1_000"` is 1000. When your input allows decimal digits only, look at the bytes first:
+
+```crystal
+class Digits
+  def self.only?(s : String) : Bool
+    first : USize = s[0]? == '-' ? 1 : 0
+    (first...s.size).each do |i|
+      byte = s[i]? || 0
+      return false if byte < '0' || byte > '9'
+    end
+    first < s.size
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    ["-12", "0x10", "1_000", "-"].each do |s|
+      env.out <~ print("#{s} #{Digits.only?(s)}")
+    end
+  end
+end
+```
+
+```text
+-12 true
+0x10 false
+1_000 false
+- false
+```
+
 Between number types, convert with `to_i32`, `to_usize` and the rest. They stop the program when the value does not fit, and a float is truncated: `3.7.to_i32` is `3`.
 
 `+ - * /` stop the program when the result does not fit. To carry on instead, `addc`, `subc`, `mulc` and `divc` give the result and whether it overflowed:
