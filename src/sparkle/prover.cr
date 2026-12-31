@@ -134,6 +134,7 @@ module Sparkle
         Filled
         Added
         Fronted
+        Inserted
         Replaced
         Popped
         Shifted
@@ -1740,7 +1741,7 @@ module Sparkle
       @holding[key] = case change.kind
                       in .made?                         then conjunction(change.values.map { |v| satisfies(t, v) })
                       in .filled?                       then "(or (= #{change.at} 0) #{satisfies(t, change.values[0])})"
-                      in .added?, .fronted?             then "(and #{before(change, t, id)} #{satisfies(t, change.values[0])})"
+                      in .added?, .fronted?, .inserted? then "(and #{before(change, t, id)} #{satisfies(t, change.values[0])})"
                       in .replaced?                     then weakened("(and #{before(change, t, id)} #{satisfies(t, change.values[0])})")
                       in .popped?, .shifted?, .deleted? then weakened(before(change, t, id))
                       in .cleared?                      then "true"
@@ -3072,7 +3073,7 @@ module Sparkle
     end
 
     # A call on an array of known size: `size` and `empty?` read it, `push`,
-    # `<<`, `unshift`, `pop!`, `shift!`, `delete_at!` and `clear` change it,
+    # `<<`, `unshift`, `insert!`, `pop!`, `shift!`, `delete_at!` and `clear` change it,
     # and a partial one may raise. Any other call may change it.
     private def array_call(e : Call, arr : Term) : Term
       id = arr.array || return fresh("value")
@@ -3095,6 +3096,12 @@ module Sparkle
         changed(id, e.name == "unshift" ? Change::Kind::Fronted : Change::Kind::Added, [args[0]], size)
         @vars[id] = Term.new("(+ #{size} 1)", true)
         return arr
+      when {"insert!", 2}
+        at = int(args[0])
+        may_raise("(<= #{at} #{size})")
+        changed(id, :inserted, [args[1]], at)
+        @vars[id] = Term.new("(+ #{size} 1)", true)
+        return fresh("value")
       when {"pop!", 0}, {"shift!", 0}
         may_raise("(> #{size} 0)")
         how, at = e.name == "pop!" ? {Change::Kind::Popped, "(- #{size} 1)"} : {Change::Kind::Shifted, "0"}

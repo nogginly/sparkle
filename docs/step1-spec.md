@@ -973,6 +973,7 @@ A clause that uses what the prover cannot model is `not covered`. One about a va
 | `a[k]! = v`, `a[k]! += v` | `v`, or the sum, where `i == k`; else what it held |
 | `a << v`, `a.push(v)` | `v` at the old size; else what it held |
 | `a.unshift(v)` | `v` at 0; else what `i - 1` held |
+| `a.insert!(k, v)`, which fails when `k > a.size` | `v` at `k`; before it, what it held; after it, what `i - 1` held |
 | `a.pop!`, `pop?` | what it held |
 | `a.shift!`, `shift?`; `a.delete_at!(k)` | what `i + 1` held, from the place removed on |
 | the two branches of an `if` | what the branch taken left |

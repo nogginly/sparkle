@@ -89,7 +89,7 @@ primitive Board
 end
 ```
 
-A change keeps it when the prover can follow it: `push`, `<<` or `a[i] = v` of a value that satisfies `P`, a removal, or `clear`. A loop that writes elements needs the clause in its own `maintains`. A write to one shared array may change another that is the same array, so the prover forgets what it knew of every other shared array's elements; give an array that is only read the type `val` to keep them.
+A change keeps it when the prover can follow it: `push`, `<<`, `insert!` or `a[i] = v` of a value that satisfies `P`, a removal, or `clear`. A loop that writes elements needs the clause in its own `maintains`. A write to one shared array may change another that is the same array, so the prover forgets what it knew of every other shared array's elements; give an array that is only read the type `val` to keep them.
 
 A method that returns an array can promise what is in it, and its callers rely on that:
 
