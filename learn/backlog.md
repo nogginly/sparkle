@@ -47,6 +47,7 @@ Add a question here, with its date, when one comes up that tests understanding. 
 - **A value the loop never reaches** (2026-12-30). A loop `while n <= last` keeps `maintains total <= n - first`, and `prove` answers `counterexample, when first = 1, last = 1, n = 3, total = 2`. The loop stops at `n = 2`. Is the prover wrong, and what one clause settles it?
 - **Tested, and still refused** (2026-12-30, set 2 ex 8). `if count <= item.count` is followed by `_sell(item, count, item.count)`, whose clause is `expects count <= available`. The prover refuses the call. Why, and which one-line change makes it proved?
 - **A search in a jumble** (2026-12-31, set 2 ex 9). `place(x)` guarantees that the item before `result` is less than `x`, and that the item at `result` is not. Both are proved, and the type says nowhere that its array is sorted. How can the search be proved without that? On `[5, 1, 9]`, what may `place(1)` return, and is the promise kept?
+- **The model and the machine** (2026-12-31). `prove` said that `n - i` in `(3...n).each { |i| … }` could not overflow, and with `n = 1` the program stopped there. The proof had no mistake in it: the prover took a range to run only while `i < n`, and Pony's counted down. What is a proof about, the program or a description of it? What would catch the next such gap?
 
 ## Certificates
 
