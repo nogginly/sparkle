@@ -2225,12 +2225,18 @@ describe "sparkle prove" do
         end
 
         def last(s : String, i : USize) : USize
+          words = s.split(" ")
+          i <= words.size ? i + 1 : 0
+        end
+
+        def end_of(s : String, i : USize) : USize
           i <= s.size ? i + 1 : 0
         end
       end
       SPK
     lines[0].should eq "p.spk:6:7: overflow: proved"
-    lines[1].should contain "p.spk:12:19: overflow: counterexample"
+    lines[1].should contain "p.spk:13:23: overflow: counterexample"
+    lines[2].should eq "p.spk:17:19: overflow: proved"
   end
 
   it "bounds a mask and a shift, and types a local as the value it copies" do
