@@ -416,3 +416,28 @@ describe "assignment to an element, with an operator" do
       SPK
   end
 end
+
+describe "the answer of an inlined method" do
+  it "is not taken to be true" do
+    judges <<-SPK
+      class Row
+        @xs : Array(Float64) = [] of Float64
+
+        def ref some(x : Float64)
+          guarantees @xs.size == 0 # counterexample
+          @xs.clear if @xs.any? { |y| y > x }
+        end
+
+        def ref every(x : Float64)
+          guarantees @xs.size == 0 # counterexample
+          @xs.clear if @xs.all? { |y| y > x }
+        end
+
+        def ref held(x : Float64)
+          guarantees @xs.size == 0 # counterexample
+          @xs.clear if @xs.includes?(x)
+        end
+      end
+      SPK
+  end
+end
