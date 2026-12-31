@@ -927,6 +927,8 @@ sparkle format [PATH...] [--check]  # lay out .spk files in one way; `-` reads s
 sparkle prove PATH [--strict]       # spike: prove that checks cannot fail (needs z3)
 ```
 
+`build` puts its binary in `.sparkle/bin/`, or `-o DIR`. `run` and `spec` build in a directory of their own, under `.sparkle/run/` or `.sparkle/spec/`, and remove it when the program ends, so several can run at once from one directory. One left by a command that was stopped is removed by the next, after a day.
+
 `check --wrapping` lists the operations that wrap instead of stopping, for an audit of the unchecked code. After a check that passes, it prints one line per operation in the root package's source as written, so not those of the checks Sparkle adds, sorted by position, then a count:
 
 ```

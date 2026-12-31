@@ -152,9 +152,11 @@ module Sparkle
       all = !own.delete("--contracts=all").nil?
       prove = !own.delete("--prove").nil?
       return usage unless own.size == 1
-      code, binary = Driver.build(own[0], nil, release: release, all_contracts: all, prove: prove)
-      return code unless code == 0 && binary
-      Process.run(File.expand_path(binary), program_args, input: Process::Redirect::Inherit, output: Process::Redirect::Inherit, error: Process::Redirect::Inherit).exit_code
+      Scratch.open("run") do |dir|
+        code, binary = Driver.build(own[0], dir, release: release, all_contracts: all, prove: prove, reports: Driver::BIN_DIR)
+        next code unless code == 0 && binary
+        Process.run(File.expand_path(binary), program_args, input: Process::Redirect::Inherit, output: Process::Redirect::Inherit, error: Process::Redirect::Inherit).exit_code
+      end
     end
 
     private def self.verify_cert(args : Array(String)) : Int32
