@@ -409,4 +409,18 @@ describe Narrowing do
       run_main("env.out <~ print(\"\#{C.new.f}\")\n", extra).should eq({0, "2\n"})
     end
   end
+
+  it "gives a Bool for a test for nil that leads an ||" do
+    run_main(<<-'SPK').should eq({0, "true false true false d x\n"})
+      s = "ab"
+      none : String? = nil
+      some : String? = "x"
+      off = false
+      held = !s[1]?.nil? || off
+      past = !(s[9]?.nil?) || off
+      either = !none.nil? || !some.nil?
+      twice = !!some.nil? || off
+      env.out <~ print("#{held} #{past} #{either} #{twice} #{none || "d"} #{(some) || "d"}")
+      SPK
+  end
 end
