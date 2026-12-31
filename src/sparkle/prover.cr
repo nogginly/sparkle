@@ -558,6 +558,7 @@ module Sparkle
       @passing = Set(String).new
       @untyped = Set(String).new
       @objects = {} of String => TypeDecl
+      @newborns = {} of String => Newborn
       @lost = {} of String => {String, Int32}
       @self_object = nil
       @returns = nil
@@ -2208,8 +2209,13 @@ module Sparkle
       terms = args + named.values
       entry = own ? scope.merge(fields(@vars)) : scope
       entry = shared_vars(@vars).merge(scope).merge(state(object)) if object
+      if object && @newborns.has_key?(object)
+        met(e, target, object, scope)
+        return unseen(e, target, terms, scope, scope, nil)
+      end
       expects(e, decl, m, own, entry)
-      (followed(e, target, terms, scope, entry, object) unless @dispatch.overridden?(decl, m.name)) || unseen(e, target, terms, scope, entry, object)
+      made = (followed(e, target, terms, scope, entry, object) unless @dispatch.overridden?(decl, m.name)) || unseen(e, target, terms, scope, entry, object)
+      m.self_recv ? newborn(made, decl, m, scope) : made
     end
 
     # A call whose body the walk does not follow: what it may change is
@@ -2604,7 +2610,9 @@ module Sparkle
     private def default_object(e : Call) : Term?
       type = e.recv.as?(TypeRef).try(&.type)
       decl = type.is_a?(NamedType) ? @named[type.name]? : nil
-      return if decl.nil? || e.name != "new" || e.post || !class_type?(decl) || !Rules.implicit_constructor?(decl)
+      return if decl.nil? || e.name != "new" || e.post
+      return newborn(fresh("value"), decl, nil, {} of String => Term) if decl.kind == "actor" && decl.methods.none?(&.self_recv)
+      return if !class_type?(decl) || !Rules.implicit_constructor?(decl)
       id = new_object(decl)
       in_place_of(decl, nil, id, false, {} of String => Term, true) || return
       object_term(id)
@@ -2726,9 +2734,9 @@ module Sparkle
 
     private def after_passes(id : String, methods : Array(Method?), at : Expr) : Nil
       known = methods.compact
-      return if known.size == methods.size && known.all? { |each| quiet?(each) }
       decl = @objects[id]
-      return lose(id, at) if known.size < methods.size || leaks?(decl)
+      return if known.size == methods.size && decl.kind != "actor" && known.all? { |each| quiet?(each) }
+      return lose(id, at) if known.size < methods.size || decl.kind == "actor" || leaks?(decl)
       held = known.all? { |each| quiet?(each) || maintained?(each) } ? invariant(id, decl) : nil
       forget_fields(id)
       return unless held && (holds = invariant(id, decl))

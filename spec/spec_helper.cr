@@ -132,3 +132,40 @@ def inside(dir : String, & : -> T) : T forall T
 ensure
   saved.try &.each { |name, value| ENV[name] = value }
 end
+
+# Asserts that `sparkle prove` gives each line of `source` that ends in
+# `# proved`, `# counterexample` or `# not covered` that one verdict for
+# the clause or check there. `run` is `Main`'s body.
+def judges(source : String, run : String = "None") : Nil
+  RULE_HOME || pending!("ponyc not found")
+  Process.find_executable("z3") || pending!("z3 not found")
+  dir = File.tempname("elements")
+  Dir.mkdir_p(dir)
+  begin
+    path = File.join(dir, "p.spk")
+    File.write(path, "#{source}\nactor Main\n  def self.new(env : Env)\n    #{run}\n  end\nend\n")
+    output = IO::Memory.new
+    err = IO::Memory.new
+    Driver.prove(path, output, err)
+    err.to_s.should eq ""
+    found = verdicts(output.to_s)
+    expected = source.lines.each_with_index.to_a.compact_map do |line, i|
+      line[/# (proved|counterexample|not covered)\z/, 1]?.try { |verdict| {i + 1, [verdict]} }
+    end
+    expected.should_not be_empty
+    expected.map { |line, _| {line, found[line]? || [] of String} }.should eq expected
+  ensure
+    FileUtils.rm_rf(dir)
+  end
+end
+
+private def verdicts(report : String) : Hash(Int32, Array(String))
+  found = Hash(Int32, Array(String)).new { |hash, key| hash[key] = [] of String }
+  report.each_line do |line|
+    place = line[/\Ap\.spk:(\d+):/, 1]? || next
+    next if line.includes?(" says nothing") || line.includes?(" already follows")
+    verdict = line.includes?(": not covered: ") ? "not covered" : line[/: (proved|counterexample|unknown)(?:,.*)?\z/, 1]?
+    found[place.to_i] |= [verdict] if verdict
+  end
+  found
+end
