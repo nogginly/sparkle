@@ -40,6 +40,21 @@ module Sparkle
     def each_node(&visit : Node -> Nil) : Nil
     end
 
+    # Replaces each type written inside this one by what `change` gives.
+    # Lists are changed in place.
+    def change_types(change : TypeNode -> TypeNode) : Nil
+    end
+
+    protected def self.types(value : T, change : TypeNode -> TypeNode) : T forall T
+      case value
+      when TypeNode then return change.call(value).as(T)
+      when Node     then value.change_types(change)
+      when Array    then value.map! { |each| types(each, change) }
+      when Tuple    then value.each { |each| types(each, change) }
+      end
+      value
+    end
+
     protected def self.nodes(value, visit : Node -> Nil) : Nil
       case value
       when Node         then visit.call(value)
@@ -61,7 +76,7 @@ module Sparkle
       def alike?(other : Node) : Bool
         return false unless other.is_a?({{ name }})
         {% for f in fields %}
-          {% unless %w[name_line name_col last].includes?(f.var.stringify) %}
+          {% unless %w[name_line name_col last tests].includes?(f.var.stringify) %}
             return false unless Node.alike?(@{{ f.var }}, other.{{ f.var }})
           {% end %}
         {% end %}
@@ -71,6 +86,12 @@ module Sparkle
       def each_node(&visit : Node -> Nil) : Nil
         {% for f in fields %}
           Node.nodes(@{{ f.var }}, visit)
+        {% end %}
+      end
+
+      def change_types(change : TypeNode -> TypeNode) : Nil
+        {% for f in fields %}
+          @{{ f.var }} = Node.types(@{{ f.var }}, change)
         {% end %}
       end
 
@@ -120,7 +141,8 @@ module Sparkle
   node Index, Expr, recv : Expr, args : Array(Expr), bang : Bool, nilable : Bool = false
   node Assign, Expr, target : Expr, value : Expr, type : TypeNode?, multiple : Bool = false
   node OpAssign, Expr, target : Expr, op : String, value : Expr, checked : TypeNode? = nil, wraps : TypeNode? = nil
-  node Binary, Expr, op : String, left : Expr, right : Expr, checked : TypeNode? = nil, wraps : TypeNode? = nil
+  # `tests` marks an `||` whose value only decides a condition.
+  node Binary, Expr, op : String, left : Expr, right : Expr, checked : TypeNode? = nil, wraps : TypeNode? = nil, tests : Bool = false
   node Unary, Expr, op : String, operand : Expr, checked : TypeNode? = nil
   node Ternary, Expr, cond : Expr, then_ : Expr, else_ : Expr
   node If, Expr, cond : Expr, then_ : Array(Expr), else_ : Array(Expr)?, negate : Bool = false, is_elsif : Bool = false, modifier : Bool = false
