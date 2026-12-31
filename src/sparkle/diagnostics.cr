@@ -404,6 +404,7 @@ module Sparkle
       "match marked \\exhaustive\\ is not exhaustive"                                                          => "this `case` has `in` branches, so they must cover every case, and they do not",
     }
 
+    NO_STRING      = /\Acouldn't find 'string' in '(\w+)'\z/
     NO_EQUALITY    = /\Acouldn't find '(?:eq|ne)' in '(\w+)'\z/
     LITERAL_MEMBER = /\ACannot look up member (\w+) on a literal\z/
 
@@ -413,6 +414,7 @@ module Sparkle
         name = $~[1] == "values" ? "each" : $~[1]
         "this literal's type is not known when `#{name}` is looked up: give it a type first, as in `xs = [1, 2] of Int64` or `n : Int64 = 1`, then call `xs.#{name}`"
       end
+      s = s.sub(NO_STRING) { "a `#{PonyType::TO_SPARKLE[$~[1]]? || $~[1]}` has no `string`, which prints it: give the type `def string : String`, as `def to_s` in Crystal" }
       s = s.sub(NO_EQUALITY) do
         type = PonyType::TO_SPARKLE[$~[1]]? || $~[1]
         if {"Array", "Hash", "HashMap"}.includes?(type)

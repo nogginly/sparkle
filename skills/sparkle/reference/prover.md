@@ -491,6 +491,7 @@ class SortedSet
 
   def ref add(x : Int64)
     guarantees @items.includes?(x)
+    guarantees @items.size == old(@items.size) + (old(@items.includes?(x)) ? 0 : 1)
     modifies @items
     i = place(x)
     return if @items[i]? == x
@@ -499,6 +500,7 @@ class SortedSet
 end
 ```
 
+- **Say how the size changes.** Without the second `guarantees` of `add`, one that empties the array first and then adds `x` is proved too.
 - **Without the first `maintains`**, `has?` has a counterexample: the search may miss an `x` that is out of place.
 - **The block** compares its two parameters with `<`, `<=`, `>` or `>=`, and the elements are integers. Any other is `not covered`, but still checked when the program runs.
 - **`includes?`** works for integers, `Bool`, `String` and enums.
