@@ -112,6 +112,7 @@ module Sparkle
       in .filled?            then fitting(change.values[0], type)
       in .added?, .replaced? then where(index, change.at, fitting(change.values[0], type), before.call(index))
       in .fronted?           then where(index, "0", fitting(change.values[0], type), before.call(shifted(index, -1)))
+      in .inserted?          then where(index, change.at, fitting(change.values[0], type), choice("(< #{index} #{change.at})", before.call(index), before.call(shifted(index, -1))))
       in .popped?            then before.call(index)
       in .shifted?           then before.call(shifted(index, 1))
       in .deleted?           then choice("(< #{index} #{change.at})", before.call(index), before.call(shifted(index, 1)))

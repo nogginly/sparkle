@@ -1121,6 +1121,59 @@ describe "sparkle prove" do
     code.should eq 1
   end
 
+  it "follows an insertion" do
+    _, lines = prove(<<-SPK)
+      class Row
+        @xs : Array(Int64) = [] of Int64
+
+        def ref put(i : USize, x : Int64)
+          expects i <= @xs.size
+          guarantees @xs.size == old(@xs.size) + 1, @xs[i]? == x
+          guarantees i == 0 || @xs[i &- 1]? == old(@xs[i &- 1]?)
+          guarantees i == old(@xs.size) || @xs[i + 1]? == old(@xs[i]?)
+          @xs.insert!(i, x) rescue unreachable
+        end
+
+        def ref small(i : USize)
+          expects @xs.all? { |x| x < 10 }
+          guarantees @xs.all? { |x| x < 10 }
+          @xs.insert!(i, 3) rescue nil
+        end
+
+        def ref past(i : USize)
+          guarantees @xs.size == old(@xs.size) + 1
+          @xs.insert!(i, 3) rescue nil
+        end
+
+        def ref unchecked(i : USize)
+          @xs.insert!(i, 30) rescue unreachable
+        end
+      end
+      SPK
+    lines.count(&.ends_with?(": proved")).should eq 6
+    lines.any?(&.starts_with?("p.spk:19:16: guarantees @xs.size == old(@xs.size) + 1: counterexample")).should be_true
+    lines.any?(&.starts_with?("p.spk:24:31: unreachable: counterexample")).should be_true
+  end
+
+  it "asks for what an old value needs whatever is tested before it" do
+    _, lines = prove(<<-SPK)
+      primitive P
+        def share(n : USize, d : USize) : USize
+          guarantees d == 0 || result == old(n / d)
+          d == 0 ? 0 : n / d
+        end
+
+        def given(n : USize, d : USize) : USize
+          expects d > 0
+          guarantees d == 0 || result == old(n / d)
+          n / d
+        end
+      end
+      SPK
+    lines.any?(&.starts_with?("p.spk:3:16: guarantees d == 0 || result == old(n / d): counterexample, or its `old(…)` stops the program: it is worked out on entry, whatever is tested before it, when d = 0")).should be_true
+    lines.should contain "p.spk:9:16: guarantees d == 0 || result == old(n / d): proved"
+  end
+
   it "no longer knows an array once an object given it is stored" do
     _, lines = prove(<<-SPK)
       class Item

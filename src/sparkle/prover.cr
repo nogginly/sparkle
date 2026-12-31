@@ -134,6 +134,7 @@ module Sparkle
         Filled
         Added
         Fronted
+        Inserted
         Replaced
         Popped
         Shifted
@@ -241,6 +242,10 @@ module Sparkle
     # What the clause being read checks when it runs, such as that a sum
     # fits, once per check; and whether one of unknown type is passed over.
     @sides : Array(String)? = nil
+
+    # What computing the `old(…)` values of a clause needs: they are
+    # computed on entry, whatever the clause tests before it uses them.
+    @early = [] of String
     @lenient = false
 
     # Whether the clause being read may be another type's or method's, so
@@ -728,11 +733,28 @@ module Sparkle
       saved = @vars
       @vars = @vars.merge({"result" => @result}.compact)
       term = claimed(clause)
+      early = !@early.empty? && tested_old?(clause.cond)
       obligation(at, what, term, op, checked)
+      @obligations[-1] = @obligations[-1].copy_with(beside: EARLY) if early && !@silent
     rescue ex : Untranslatable
       uncovered(at, "#{what}: #{reason(ex)}", op, checked: checked)
     ensure
       @vars = saved if saved
+    end
+
+    EARLY = "or its `old(…)` stops the program: it is worked out on entry, whatever is tested before it"
+
+    # Whether `e` uses an `old(…)` only when something else holds.
+    private def tested_old?(e : Expr) : Bool
+      tested = [] of Expr
+      Walk.find(e) do |part|
+        case part
+        when Binary  then tested << part.right if part.op.in?("&&", "||")
+        when Ternary then tested << part.then_ << part.else_
+        end
+        false
+      end
+      tested.any? { |part| !Walk.find(part, &.is_a?(Old)).nil? }
     end
 
     # That `clause` holds, and that computing it stops nowhere: its sums and
@@ -741,8 +763,10 @@ module Sparkle
     private def claimed(clause : Clause, lenient = false) : String
       outer, was = @sides, @lenient
       sides = @sides = [] of String
+      @early = [] of String
       @lenient = lenient
       claim = bool(clause_term(clause.cond))
+      sides.concat(@early)
       sides.empty? ? claim : conjunction(sides + [claim])
     ensure
       @sides, @lenient = outer, was || false
@@ -1158,11 +1182,15 @@ module Sparkle
     end
 
     private def old(e : Old) : Term
-      saved = @vars
+      saved, outer = @vars, @sides
       @vars = @entry
-      value(e.expr)
+      @sides = [] of String if outer
+      found = value(e.expr)
+      @sides.try { |needed| @early.concat(needed) } if outer
+      found
     ensure
       @vars = saved if saved
+      @sides = outer
     end
 
     COMPARE = {"==" => "=", "<" => "<", "<=" => "<=", ">" => ">", ">=" => ">="}
@@ -1740,7 +1768,7 @@ module Sparkle
       @holding[key] = case change.kind
                       in .made?                         then conjunction(change.values.map { |v| satisfies(t, v) })
                       in .filled?                       then "(or (= #{change.at} 0) #{satisfies(t, change.values[0])})"
-                      in .added?, .fronted?             then "(and #{before(change, t, id)} #{satisfies(t, change.values[0])})"
+                      in .added?, .fronted?, .inserted? then "(and #{before(change, t, id)} #{satisfies(t, change.values[0])})"
                       in .replaced?                     then weakened("(and #{before(change, t, id)} #{satisfies(t, change.values[0])})")
                       in .popped?, .shifted?, .deleted? then weakened(before(change, t, id))
                       in .cleared?                      then "true"
@@ -3072,7 +3100,7 @@ module Sparkle
     end
 
     # A call on an array of known size: `size` and `empty?` read it, `push`,
-    # `<<`, `unshift`, `pop!`, `shift!`, `delete_at!` and `clear` change it,
+    # `<<`, `unshift`, `insert!`, `pop!`, `shift!`, `delete_at!` and `clear` change it,
     # and a partial one may raise. Any other call may change it.
     private def array_call(e : Call, arr : Term) : Term
       id = arr.array || return fresh("value")
@@ -3095,6 +3123,12 @@ module Sparkle
         changed(id, e.name == "unshift" ? Change::Kind::Fronted : Change::Kind::Added, [args[0]], size)
         @vars[id] = Term.new("(+ #{size} 1)", true)
         return arr
+      when {"insert!", 2}
+        at = int(args[0])
+        may_raise("(<= #{at} #{size})")
+        changed(id, :inserted, [args[1]], at)
+        @vars[id] = Term.new("(+ #{size} 1)", true)
+        return fresh("value")
       when {"pop!", 0}, {"shift!", 0}
         may_raise("(> #{size} 0)")
         how, at = e.name == "pop!" ? {Change::Kind::Popped, "(- #{size} 1)"} : {Change::Kind::Shifted, "0"}
