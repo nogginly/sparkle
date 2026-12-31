@@ -57,6 +57,8 @@ Add a question here, with its date, when one comes up that tests understanding. 
 - **Proved, but not yet** (2026-12-31). `n`'s method runs `s = Stops.new(n)`, whose constructor stops the program if `n > 5`, then returns `n`. For a class, the caller may then rely on `n <= 5`. For an actor it may not. Why? Where may the same fact be used?
 - **The total that always came out right** (2026-12-31). A bank asks for the balances with one transfer still unanswered, and in 450 runs it printed 4000 each time. When would it print less? What could the program say, so that a run need not be unlucky to show it?
 
+- **The set that forgets** (2026-12-31). A sorted set's `add` empties the array, then adds `x`. The set is still sorted, `includes?(x)` holds, and all 30 claims are proved. Which one clause makes the proof fail? What wrong `add` would still pass it?
+
 ## Certificates
 
 - **A statement written afresh** (2026-12-15). Suppose `verify-cert` re-encoded the parsed statement in one fixed form before it checked the signature. Which attack would that let through?
