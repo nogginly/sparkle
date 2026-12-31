@@ -51,6 +51,9 @@ Add a question here, with its date, when one comes up that tests understanding. 
 - **The laziest sort** (2026-12-31). `sort` guarantees only that its result is in order. What is the laziest wrong body that keeps the promise? What second clause rules it out, and why is `includes?(x)` for one `x` not enough?
 - **Rock, paper, scissors** (2026-12-31). `sorted?` checks neighbours, and a binary search relies on every pair. When does one follow from the other? For which comparison does it not, and what would a search do then?
 
+- **The checksum that read nothing** (2026-12-31). A checksum's loop is changed to `while @bytes < 0`, so it never runs, and all 29 claims are still `proved`. Its clause was `@bytes != 0 || @hash == 0x811c9dc5`. Why does it hold? Which clause does not?
+- **A size that will not stay** (2026-12-31). `n = s.size`, a call, then `s.size` again. For a `String` the prover knows that both are the same, and for a `ref String` it does not. What does the capability tell it?
+
 ## Certificates
 
 - **A statement written afresh** (2026-12-15). Suppose `verify-cert` re-encoded the parsed statement in one fixed form before it checked the signature. Which attack would that let through?
@@ -60,3 +63,4 @@ Add a question here, with its date, when one comes up that tests understanding. 
 - **A broken file nobody asked for** (2026-12-25). `scratch.spk` sits in `src/` and does not compile. `main.spk` has only `require "./stack"`. Does `sparkle run src` fail? What if the line is `require "./*"`?
 - **The same words, another program** (2026-12-26). The formatter compares its output with the original before it saves: the words in order, and the syntax trees. Why are the words not enough? Compare `f (x)` with `f(x)`.
 - **Two methods that keep each other alive** (2026-12-27). `lint` reports a private `_helper` that only calls itself as never called. Two private methods that only call each other go unreported. Why is the second harder to find?
+- **Two runs, one folder** (2026-12-31). `sparkle run a/src` and `sparkle run b/src`, at once and from one directory, both built `.sparkle/bin/src`. What could the first print? Why did running each alone never show it?
