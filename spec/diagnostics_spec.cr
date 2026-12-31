@@ -419,6 +419,12 @@ describe Diagnostics do
       end
     end
 
+    it "says how to print a type that has no string" do
+      code, text = check_source("class P\n  def to_s : String\n    \"P\"\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    env.out <~ print(\"\#{P.new}\")\n  end\nend\n")
+      code.should eq 1
+      text.should contain "a `P` has no `string`, which prints it: give the type `def string : String`, as `def to_s` in Crystal"
+    end
+
     it "accepts parameters named as Pony's reserved words" do
       code, text = check_source("class A\n  def f(box : USize, object : USize) : USize\n    match = box + object\n    match\n  end\nend\n\nactor Main\n  def self.new(env : Env)\n    A.new.f(1, object: 2)\n  end\nend\n")
       text.should eq ""
