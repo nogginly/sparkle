@@ -698,7 +698,7 @@ describe "a literal's text" do
   end
 
   it "knows the size of an optional string where it is not nil" do
-    judges <<-'SPK'
+    judges <<-SPK
       class Text
         def label(n : Int64) : String?
           guarantees result == nil || (result || "").size > 0 # proved
