@@ -58,7 +58,14 @@ module Sparkle
         STDERR.puts USAGE
         exit 2
       end
+    rescue e : IO::Error
+      raise e unless e.os_error == Errno::EPIPE
+      exit CLOSED
     end
+
+    # The status when whatever reads the output stops reading, as `head`
+    # does: what a shell shows for a program that SIGPIPE ends.
+    CLOSED = 141
 
     # Takes `-D NAME` and `-DNAME` out of the arguments before any `--`,
     # for every compiler session.
