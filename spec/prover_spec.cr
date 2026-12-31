@@ -1947,7 +1947,7 @@ describe "sparkle prove" do
 
         def ref bump
           expects @n < 99
-          @items.truncate(1)
+          @items.reserve(1)
           @n += 1
         end
       end
@@ -1959,7 +1959,7 @@ describe "sparkle prove" do
 
         on bump
           expects @n < 99
-          @items.truncate(1)
+          @items.reserve(1)
           @n += 1
         end
       end
@@ -1985,7 +1985,7 @@ describe "sparkle prove" do
 
         def ref bump
           expects @n < 99
-          @items.truncate(1)
+          @items.reserve(1)
           @n += 1
         end
       end
