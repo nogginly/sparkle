@@ -90,6 +90,29 @@ env.out <~ print(over ? "error: too large" : "#{sum}")
 error: too large
 ```
 
+### Hexadecimal and padding
+
+Pony's `format` package pads a number, and writes it in another base:
+
+```crystal
+require "format"
+
+actor Main
+  def self.new(env : Env)
+    n : UInt32 = 0x8ab027a
+    env.out <~ print(Format.int(n, fmt: FormatHexSmallBare, prec: 8))
+    env.out <~ print("#{Format.int(n, fmt: FormatHex)} #{Format.int(5_u32, prec: 3)}")
+  end
+end
+```
+
+```text
+08ab027a
+0x8AB027A 005
+```
+
+`prec` is the fewest digits, filled with zeros. `FormatHexSmallBare` is lower case without `0x`; `FormatHexBare` is upper case.
+
 ## Array
 
 Beyond the methods on [collections](collections.md):
