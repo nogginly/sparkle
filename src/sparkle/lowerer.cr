@@ -837,11 +837,45 @@ module Sparkle
       end
     end
 
-    private def range(at : {Int32, Int32}, from : Node, to : Node, exclusive : Bool) : Node
+    # `a...b` or `a..b` in `USize`, empty when `b` is below `a`: Pony's `Range`
+    # would count down, and one with a step of 0 is empty. Each bound is
+    # computed once, unless they are known to be in order.
+    private def range(e : RangeLit) : Node
+      pos = at(e)
+      return range(pos, expr(e.from), expr(e.to), e.exclusive) if in_order?(e)
+      names = {e.from, e.to}.map do |bound|
+        @bound += 1
+        {"spk_r#{@bound}", bound}
+      end
+      binds = names.map do |name, bound|
+        place = @tree.node(Tk::LET, pos, [id(name, pos), nominal("USize", pos)])
+        @tree.node(Tk::ASSIGN, pos, [place, expr(bound)])
+      end
+      from, to = names.map { |name, _| reference(name, pos) }
+      below = @tree.node(Tk::LT, pos, [reference(names[1][0], pos), reference(names[0][0], pos), none])
+      steps = {0_u64, 1_u64}.map { |step| @tree.node(Tk::SEQ, pos, [@tree.int(step, pos)], scope: true) }
+      step = @tree.node(Tk::IF, pos, [@tree.node(Tk::SEQ, pos, [below]), steps[0], steps[1]], scope: true)
+      @tree.node(Tk::SEQ, pos, [binds[0], binds[1], range(pos, from, to, e.exclusive, step)])
+    end
+
+    # Whether the range starts at 0, or at a literal that is not above the
+    # literal it ends at.
+    private def in_order?(e : RangeLit) : Bool
+      from, to = unparen(e.from), unparen(e.to)
+      return false unless from.is_a?(IntLit)
+      low = digits(from)
+      low == 0 || (to.is_a?(IntLit) && low <= digits(to))
+    end
+
+    private def digits(e : IntLit) : UInt128
+      e.text.delete('_').to_u128(prefix: true)
+    end
+
+    private def range(at : {Int32, Int32}, from : Node, to : Node, exclusive : Bool, step : Node? = nil) : Node
       @collections = true
       type = @tree.node(Tk::QUALIFY, at, [reference("Range", at), @tree.node(Tk::TYPEARGS, at, [nominal("USize", at)])])
       callee = @tree.node(Tk::DOT, at, [type, id(exclusive ? "till" : "through", at)])
-      args = [from, to].map { |bound| @tree.node(Tk::SEQ, at, [bound]) }
+      args = [from, to, step].compact.map { |arg| @tree.node(Tk::SEQ, at, [arg]) }
       @tree.node(Tk::CALL, at, [callee, @tree.node(Tk::POSITIONALARGS, at, args), none, none])
     end
 
@@ -867,7 +901,7 @@ module Sparkle
       case c.name
       when "each"
         inner = unparen(recv)
-        return range(at(c), expr(inner.from), expr(inner.to), inner.exclusive) if inner.is_a?(RangeLit)
+        return range(inner) if inner.is_a?(RangeLit)
         method_call(c, receiver(recv), "values")
       when "each_with_index" then method_call(c, receiver(recv), "pairs")
       else                        range(at(c), @tree.int(0_u64, at(c)), expr(recv), true)
@@ -1297,7 +1331,7 @@ module Sparkle
       when ArrayLit         then array(e)
       when HashLit          then hash(e)
       when TupleLit         then tuple(e, e.items)
-      when RangeLit         then range(at(e), expr(e.from), expr(e.to), e.exclusive)
+      when RangeLit         then range(e)
       when SelfRef          then @tree.node(Tk::THIS, at(e))
       when TypeRef          then type_ref(e)
       when EnumRef          then enum_member?(e) ? reference("#{e.enum_name}#{e.member}", at(e)) : constant_read(e.enum_name, e.member, at(e))

@@ -580,7 +580,9 @@ describe "translation rules" do
           new create(env: Env) =>
             var c = true
             var x: I32 = if c then 1 else 2 end
-            var r = Range[USize].till(1, n())
+            var r = (let spk_r1: USize = 1
+              let spk_r2: USize = n()
+              Range[USize].till(spk_r1, spk_r2, if spk_r2 < spk_r1 then 0 else 1 end))
 
         PONY
     end
