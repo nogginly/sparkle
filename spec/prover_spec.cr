@@ -1155,6 +1155,25 @@ describe "sparkle prove" do
     lines.any?(&.starts_with?("p.spk:24:31: unreachable: counterexample")).should be_true
   end
 
+  it "asks for what an old value needs whatever is tested before it" do
+    _, lines = prove(<<-SPK)
+      primitive P
+        def share(n : USize, d : USize) : USize
+          guarantees d == 0 || result == old(n / d)
+          d == 0 ? 0 : n / d
+        end
+
+        def given(n : USize, d : USize) : USize
+          expects d > 0
+          guarantees d == 0 || result == old(n / d)
+          n / d
+        end
+      end
+      SPK
+    lines.any?(&.starts_with?("p.spk:3:16: guarantees d == 0 || result == old(n / d): counterexample, or its `old(…)` stops the program: it is worked out on entry, whatever is tested before it, when d = 0")).should be_true
+    lines.should contain "p.spk:9:16: guarantees d == 0 || result == old(n / d): proved"
+  end
+
   it "no longer knows an array once an object given it is stored" do
     _, lines = prove(<<-SPK)
       class Item

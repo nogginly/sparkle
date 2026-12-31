@@ -57,7 +57,7 @@ took 30, left 70
 - The body starts at the first line that is not a clause.
 - Commas separate conditions; each is checked and reported on its own.
 - A clause is not a call and takes no message: `expects x > 0, x < 10`, not `expects(x > 0, "too small")`. A failure quotes the condition's own text.
-- In `guarantees`, `result` is the return value and `old(expr)` is `expr` before the body ran. `old` needs a `val` value, such as a number or `Bool`: write `old(@items.size)`, not `old(@items)`.
+- In `guarantees`, `result` is the return value and `old(expr)` is `expr` before the body ran. `old` needs a `val` value, such as a number or `Bool`: write `old(@items.size)`, not `old(@items)`. It is worked out on entry even where the clause tests something first, so `i == 0 || @a[i]? == old(@a[i - 1]?)` stops the program when `i` is 0; `old(@a[i &- 1]?)` does not.
 - A condition cannot use a call that can fail: write `xs[i]?`, not `xs[i]!`, as in `guarantees result is old(@items[0]?)`.
 - A condition may call a method with a block. `expects cells.all? { |c| c < limit }` checks every element, so it costs a pass over the array each time it runs.
 - A condition may use `&+ &- &*` and conversions of integers: `guarantees result == n.u8`, `guarantees @count == old(@count) &+ 1`. `sparkle prove` knows exactly what they give.

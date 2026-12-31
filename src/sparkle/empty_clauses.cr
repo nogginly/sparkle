@@ -124,7 +124,9 @@ module Sparkle
     private def ask(id : Int32, kind : Symbol, clause : Clause, text : String) : Nil
       before = @facts.dup
       sides = @sides = [] of String
+      @early = [] of String
       claim = bool(clause_term(clause.cond))
+      sides.concat(@early)
       added = @facts[before.size..].reject { |fact| sides.includes?(fact) }
       query = Smt::Query.new(@decls.dup, @definitions + before + added, conjunction(sides + [claim]), [] of String)
       @questions << Question.new(id, kind, empty(kind, clause, text), query)

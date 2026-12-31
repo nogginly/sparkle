@@ -130,7 +130,10 @@ module Sparkle
     # added to `sides`.
     private def indices(slots : Array(Expr), sides : Array(String)) : Array(String)
       outer, @sides = @sides, sides
-      slots.map { |slot| int(clause_term(slot)) }
+      @early = [] of String
+      found = slots.map { |slot| int(clause_term(slot)) }
+      sides.concat(@early)
+      found
     ensure
       @sides = outer
     end
