@@ -25,8 +25,8 @@ module Sparkle
       "%=", "?", ":", "..", "...", "&.", "->", "<~", "&+", "&-", "&*", "&+=", "&-=", "&*=",
     }
 
-    SUFFIX     = /_?([iuf])(8|16|32|64|128)\z/
-    HEX_SUFFIX = /_?([iu])(8|16|32|64|128)\z/
+    SUFFIX     = /_?([iuf])(8|16|32|64|128|(?<!f)size)\z/
+    HEX_SUFFIX = /_?([iu])(8|16|32|64|128|size)\z/
 
     @chars : Array(Char)
     @pos = 0
@@ -189,7 +189,7 @@ module Sparkle
       end
       suffix = nil
       if m = (text.starts_with?("0x") ? HEX_SUFFIX : SUFFIX).match(text)
-        suffix = "#{m[1].upcase}#{m[2]}"
+        suffix = "#{m[1].upcase}#{m[2].capitalize}"
         text = text[0, m.begin(0)]
         float = true if m[1] == "f"
       end
@@ -245,11 +245,11 @@ module Sparkle
     end
 
     private def take_suffix(s : String::Builder) : Nil
-      if peek == '_' && suffix_letter?(peek(1)) && peek(2).ascii_number?
+      if peek == '_' && suffix_at?(1)
         s << '_'
         advance
       end
-      if suffix_letter?(peek) && peek(1).ascii_number?
+      if suffix_at?(0)
         while peek.ascii_alphanumeric?
           s << peek
           advance
@@ -257,8 +257,12 @@ module Sparkle
       end
     end
 
-    private def suffix_letter?(char : Char) : Bool
-      char == 'i' || char == 'u' || char == 'f'
+    # Whether a type's short name starts `ahead` characters on: a letter and a
+    # width, as in `u64`, or `usize` or `isize`.
+    private def suffix_at?(ahead : Int32) : Bool
+      letter = peek(ahead)
+      return false unless letter == 'i' || letter == 'u' || letter == 'f'
+      peek(ahead + 1).ascii_number? || (letter != 'f' && "size".each_char.with_index(1).all? { |char, i| peek(ahead + i) == char })
     end
 
     private def digits(s : String::Builder) : Nil

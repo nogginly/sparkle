@@ -85,7 +85,7 @@ env.out <~ print("#{a} #{b} #{c} #{d} #{e} #{f}")
 |---|---|
 | `42`, `0x2A`, `0b101010`, `1_000` | `Int32` unless the context gives a type |
 | `1.5` | `Float64` unless the context gives a type |
-| `7_u8`, `7u8`, `1_i64`, `2.5_f32` | the suffix's type |
+| `7_u8`, `7u8`, `1_i64`, `3_usize`, `2.5_f32` | the suffix's type |
 
 `x = 0` makes an `Int32`. A bare literal alone in `"#{…}"` or as a receiver (`7.string`) has no type to ask: give it a variable first.
 

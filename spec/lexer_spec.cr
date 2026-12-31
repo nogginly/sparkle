@@ -80,6 +80,9 @@ describe Lexer do
     t.text.should eq "2.5"
     t.suffix.should eq "F32"
     lex("0xf8").first.suffix.should be_nil
+    lex("3_usize").first.suffix.should eq "USize"
+    lex("3usize").first.text.should eq "3"
+    lex("0x1f_isize").first.suffix.should eq "ISize"
     lex("0xff_u8").first.text.should eq "0xff"
   end
 
