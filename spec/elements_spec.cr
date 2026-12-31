@@ -480,6 +480,22 @@ describe "the order of an array, and what is in it" do
           @xs.delete_at!(1) rescue nil
         end
 
+        def ref keep(n : USize)
+          expects @xs.sorted? { |a, b| a < b }
+          guarantees @xs.sorted? { |a, b| a < b } # proved
+          guarantees @xs.size <= n # proved
+          guarantees @xs.size == old(@xs.size) || @xs.size == n # proved
+          guarantees n == 0 || @xs.first? == old(@xs.first?) # proved
+          guarantees @xs.size == n # counterexample
+          @xs.truncate(n)
+        end
+
+        def ref keep_two(x : Int64)
+          guarantees !old(@xs.includes?(x)) || @xs.includes?(x) # counterexample
+          guarantees old(@xs.includes?(x)) || !@xs.includes?(x) # proved
+          @xs.truncate(2)
+        end
+
         def ref set(i : USize)
           expects @xs.sorted? { |a, b| a < b }
           guarantees @xs.sorted? { |a, b| a < b } # counterexample

@@ -123,8 +123,8 @@ module Sparkle
 
     # How a state of an array's contents came from the state `from`: made
     # with `values` as its elements, filled with one value, one added at the
-    # end or the front, one replaced or deleted, the last or the first
-    # removed, all removed, or, joined, the state in `joins` whose guard
+    # end or the front, one replaced or deleted, one or more removed from
+    # the end, the first removed, all removed, or, joined, the state in `joins` whose guard
     # holds. `at` is the index of the element that was added at the end,
     # replaced or deleted, or the size of a filled array. Framed, only
     # elements at `places` may have changed, and the size is `at`.
@@ -3192,6 +3192,11 @@ module Sparkle
       when {"clear", 0}
         changed(id, :cleared)
         @vars[id] = Term.new("0", true)
+        return fresh("value")
+      when {"truncate", 1}
+        kept = int(args[0])
+        changed(id, :popped)
+        @vars[id] = Term.new("(ite (< #{kept} #{size}) #{kept} #{size})", true)
         return fresh("value")
       else
         raise Uncovered.new(e, "a block") if e.block
