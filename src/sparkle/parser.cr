@@ -1006,9 +1006,18 @@ module Sparkle
         skip_nl
         right = parse_binary(info[1] + 1)
         typed_by_comparison(left, right) if info[0].in?("==", "!=")
-        left = Binary.new(left.line, left.col, info[0], left, right)
+        left = nil_test(info[0], left, right) || Binary.new(left.line, left.col, info[0], left, right)
       end
       left
+    end
+
+    # `x == nil` as `x.nil?` and `x != nil` as `!x.nil?`, which narrow `x`;
+    # nil for any other comparison.
+    private def nil_test(op : String, left : Expr, right : Expr) : Expr?
+      return unless op.in?("==", "!=") && left.is_a?(NilLit) != right.is_a?(NilLit)
+      subject = left.is_a?(NilLit) ? right : left
+      test = Call.new(left.line, left.col, subject, "nil?", [] of Expr, [] of NamedArg, nil, false, left.line, left.col)
+      op == "==" ? test : Unary.new(left.line, left.col, "!", test)
     end
 
     private def parse_unary : Expr

@@ -381,7 +381,7 @@ Pony has no operator precedence, so every nested binary expression is grouped, a
 | `+ - * / % == != < <= > >=`, `>>`, `is`, `isnt` | unchanged |
 | `a & b`, `a \| b`, `a ^ b` | `a and b`, `a or b`, `a xor b`: bitwise on integers. Crystal's precedence: `<< >>`, then `&`, then `\| ^`, all above comparisons, so `a & b == 0` is `(a & b) == 0` |
 | `x == v`, `x != v`, `x` optional | a `match`: `v` compared with the value, `false` for `==` (`true` for `!=`) when `x` is nil; `3 == x` is turned around. See *Nil*, also for `Array`, `Hash` and tuples |
-| `x == nil`, `x != nil` | `x is None`, `x isnt None` |
+| `x == nil`, `x != nil`, `nil` on either side | read as `x.nil?` and `!x.nil?`, `x is None` and `not (x is None)`, and so they narrow `x` as those do, which Crystal leaves to `nil?` |
 | `a << b` | `a.shl(b)` when `a` is an integer, by its type from a round, as narrowing reads a subject's, or a bare integer literal; otherwise `a.push(b)` |
 | `a += b` (also `-= *= /= %=`) | `a = a + b`, checked on integers (see *Checked arithmetic*) |
 | `a[k]! += b`, `x.n += b`, `k` or `x` with an effect | `(var spk_r1 = k(); a(spk_r1)? = a(spk_r1)? + b)`: each part of the place is computed once, before `b`. When `b` may have an effect, an index that reads a field is bound too |
@@ -965,7 +965,7 @@ main.spk:12:20: wraps: .u8
 | `a.addc(b)`, `subc`, `mulc`, `divc` on integers, in code | whether the result does not fit, exactly, and the result when it does; the wrapped result of one that does not is unknown |
 | a narrowed value, `if x = …`, or one that a check converts or adds | that it lies within the type the round gives it |
 | `s[i]?` and `s[i]!` on a `String` | present, or without an error, exactly where `i` is below `s.size`; a `UInt8`, the same one each time and for each string with the same letters |
-| a `String` | its `size` and `empty?`, the same for two strings with the same letters; whether it has the letters of another, which is `==`; whether it is the same object, which is `is`; and the letters of a literal without interpolation, its escapes read. A `ref`, `iso` or `trn` one can change, so only `is` is known of it |
+| a `String` | its `size` and `empty?`, the same for two strings with the same letters; whether it has the letters of another, which is `==`; whether it is the same object, which is `is`; and the letters of a literal without interpolation, its escapes read. A `ref`, `iso` or `trn` one can change, so only `is` is known of it. |
 | a character, `'a'` | its number |
 | any other value, such as a float | nothing. Comparing two of them is an unknown `Bool` in code, and `not covered` in a clause. So is testing for `nil` a value whose type the prover does not know |
 
