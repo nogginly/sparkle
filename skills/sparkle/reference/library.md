@@ -58,6 +58,32 @@ env.out <~ print("[#{t}] #{r} #{n}")
 [padded] a+b+c 2
 ```
 
+A `String` is bytes in UTF-8: `size`, `s[i]?` and `substring` count bytes, and `é` is two. `utf32!(i)` gives the number of the character that starts at `i`, and how many bytes it has, so step by that to show whole characters:
+
+```crystal
+actor Main
+  def self.new(env : Env)
+    s = "7 é€ x"
+    at : USize = 0
+    while at < s.size
+      found = s.utf32!(at.to_isize) rescue unreachable
+      stop = at + found[1].to_usize
+      env.out <~ print("#{at}: #{s.substring(at.to_isize, stop.to_isize)}")
+      at = stop
+    end
+  end
+end
+```
+
+```text
+0: 7
+1:  
+2: é
+4: €
+7:  
+8: x
+```
+
 ## Numbers and text
 
 `"#{n}"` and `n.string` turn a number into text. Parsing can fail, so `i64!`, `i32!`, `u8!`, `usize!`, `f64!` and the rest are partial. They read a leading `-`, but not a `+`:
@@ -167,6 +193,41 @@ else
   env.exitcode(2)
 end
 ```
+
+## Standard input
+
+Input arrives in pieces, as messages. Give `env.input` an object that includes `InputNotify`: its `apply` takes each piece, which may end in the middle of a line, and its `dispose` runs at the end.
+
+```crystal
+class Lines
+  include InputNotify
+
+  @env : Env
+  @rest : String = ""
+
+  def self.new(env : Env)
+    @env = env
+  end
+
+  def ref apply(data : iso Array(UInt8))
+    parts = (@rest + String.from_array(consume data)).split_by("\n")
+    @rest = parts.pop? || ""
+    parts.each { |line| @env.out <~ print("line: #{line}") }
+  end
+
+  def ref dispose
+    @env.out <~ print("rest: #{@rest}") unless @rest.empty?
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    env.input <~ apply(recover do Lines.new(env) end)
+  end
+end
+```
+
+`printf 'one\ntwo' | sparkle run src` prints `line: one` and `rest: two`.
 
 ## Not reachable yet
 

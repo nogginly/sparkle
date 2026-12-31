@@ -93,7 +93,9 @@ module Sparkle
     private def fallback(e : Binary, x : Term) : Term
       raise Untranslatable.new unless x.int
       present = x.present.as(String)
-      choose([{present, x.copy_with(present: "true")}, {"(not #{present})", guarded("(not #{present})") { value(e.right) }}])
+      other = guarded("(not #{present})") { value(e.right) }
+      return Term.new("(or #{present} #{other.text})", false, present: "true") unless other.int
+      choose([{present, x.copy_with(present: "true")}, {"(not #{present})", other}])
     end
 
     # The element at `index` of the contents `state`, the same term each

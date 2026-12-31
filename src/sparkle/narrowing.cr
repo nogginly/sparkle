@@ -136,7 +136,10 @@ module Sparkle
     private def stmts(list : Array(Expr)) : Array(Expr)
       result = [] of Expr
       list.each_with_index do |e, i|
-        opposite(e) if e.is_a?(If)
+        if e.is_a?(If)
+          opposite(e)
+          tested(e.cond)
+        end
         hoist(e).each { |assign| result << expr(assign) }
         narrowed = guard_clause(e, list[(i + 1)..])
         if narrowed.is_a?(Expr)
@@ -162,6 +165,20 @@ module Sparkle
       return if parts.size < 2 || parts.none? { |part| nil_test?(part) }
       e.cond = parts.map { |part| inverse(part) }.reduce { |left, right| Binary.new(e.line, e.col, "&&", left, right).as(Expr) }
       e.negate = true
+    end
+
+    # Marks each `||` that only decides whether `cond` holds: its sides are
+    # tested, and an optional one is not given a default.
+    private def tested(cond : Expr) : Nil
+      cond = unwrapped(cond)
+      case cond
+      when Unary then tested(cond.operand) if cond.op == "!"
+      when Binary
+        return unless cond.op.in?("&&", "||")
+        cond.tests = cond.op == "||"
+        tested(cond.left)
+        tested(cond.right)
+      end
     end
 
     private def nil_test?(e : Expr) : Bool
@@ -259,6 +276,7 @@ module Sparkle
     end
 
     private def expr(e : Expr) : Expr
+      tested(e.cond) if e.is_a?(If | While | Ternary)
       case e
       when If       then if_(e)
       when Ternary  then ternary(e)
@@ -658,9 +676,10 @@ module Sparkle
       e
     end
 
-    # `x`, when `e` is `x || d`; nil for `!x.nil? || d`, which is a `Bool`.
+    # `x`, when `e` is `x || d`; nil for `!x.nil? || d` and for one that a
+    # condition tests, which are a `Bool`.
     private def given(e : Binary, left : Term) : Expr?
-      left.subject if e.op == "||" && left.kind == :present && !unwrapped(e.left).is_a?(Unary)
+      read(left) if e.op == "||" && !e.tests && left.kind == :present && !unwrapped(e.left).is_a?(Unary)
     end
 
     # `a && (v = b) && c` as `a && (v = b; v && c)`, so that `c` reads `v`
@@ -726,7 +745,7 @@ module Sparkle
         first = first.left
       end
       return unless first.is_a?(Index) && first.nilable
-      Binary.new(e.line, e.col, "||", left.left, Binary.new(e.line, e.col, "||", left.right, e.right))
+      Binary.new(e.line, e.col, "||", left.left, Binary.new(e.line, e.col, "||", left.right, e.right, tests: e.tests), tests: e.tests)
     end
 
     # `x || d`: the value of `x`, or `d` when it is nil. A lookup of a
@@ -844,11 +863,12 @@ module Sparkle
     # `!x` on an optional is `x.nil?`.
     private def not_(e : Unary) : Expr
       return checked(e) if e.op == "-"
-      if e.op == "!" && (term = single_term(e.operand, false)) && term.kind == :present && (subject = term.subject)
+      if e.op == "!" && (term = single_term(e.operand, false)) && term.kind == :present && (subject = read(term))
         return Call.new(e.line, e.col, expr(subject), "nil?", [] of Expr, [] of NamedArg, nil, false, e.line, e.col)
       end
       inner = unwrapped(e.operand)
       if inner.is_a?(Binary) && (inner.op == "&&" || inner.op == "||")
+        tested(inner)
         e.operand = Paren.new(e.line, e.col, truth(inner))
         return e
       end
@@ -1140,14 +1160,18 @@ module Sparkle
           return Term.new(:absent, e, recv, local_name(recv), type)
         end
         maybe(e, e, nil)
-      when Assign
-        target = e.target
-        return Term.new(:plain, e) unless target.is_a?(Ident)
-        maybe(e, e.value, target.name)
+      when Assign                                                    then assigned_term(e)
       when Ident                                                     then maybe(e, e, local_name(e))
       when IVarRef, FieldRead, Index, Sequence, RunOnce, Case, Begin then maybe(e, e, nil)
       else                                                                Term.new(:plain, e)
       end
+    end
+
+    # What `v = expr` or `@v = expr` tests: the value it assigns.
+    private def assigned_term(e : Assign) : Term?
+      target = e.target
+      return Term.new(:plain, e) unless target.is_a?(Ident | IVarRef)
+      maybe(e, e.value, target.is_a?(Ident) ? target.name : nil)
     end
 
     # A term whose `subject` may be a `Bool` or an optional, by its type.
@@ -1193,8 +1217,13 @@ module Sparkle
       tests.reduce { |left, right| Binary.new(at.line, at.col, "&&", left, right) }
     end
 
+    # What reads a term's subject: for `v = expr`, the assignment.
+    private def read(term : Term) : Expr?
+      term.expr.is_a?(Assign) ? term.expr : term.subject
+    end
+
     private def test(term : Term) : Expr
-      subject = term.subject
+      subject = read(term)
       case term.kind
       when :present
         subject ? Unary.new(subject.line, subject.col, "!", Call.new(subject.line, subject.col, expr(subject), "nil?", [] of Expr, [] of NamedArg, nil, false, subject.line, subject.col)) : expr(term.expr)

@@ -287,6 +287,7 @@ at 2
 - Narrowing works for `if`, `unless` (in its `else` branch, for an `&&` chain), `while`, `&&`, `||`, `x || default`, `x.try { }` and the rest of a block after a guard clause such as `return unless x`.
 - `x || default` takes any optional on the left, a call or field included, and evaluates it once. The default may be a jump, to leave when the value is missing: `job = queue.shift? || return`, `y = h[k]? || next`. On an array or a hash of numbers it is as fast as `xs[i]! rescue 0`.
 - In a generic class, `@items[i]? || d` on elements of the type parameter `A` is an error, since `A` may itself be optional: write `@items[i]! rescue d`.
+- In a condition, `||` tests each side: `if error || n > 5` runs when `error` is not `nil`, or when `n > 5`.
 - A condition is a `Bool` or an optional. Any other type is an error, and so is a `Bool?`: write `x == true`.
 - Only locals and parameters narrow. For a field, copy it: `if v = @v`.
 - In an `&&` chain, an assignment comes first and in parentheses, as in Crystal: `if (v = queue.shift?) && v > 0`, and `while (line = lines.shift?) && line != ""`. Put it after another term, `if ready && (v = queue.shift?) && v > 0`, and it is an error: `queue.shift?` would run before `ready` is tested. Nest the `if`s instead.

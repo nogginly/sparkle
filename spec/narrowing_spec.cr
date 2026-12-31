@@ -423,4 +423,49 @@ describe Narrowing do
       env.out <~ print("#{held} #{past} #{either} #{twice} #{none || "d"} #{(some) || "d"}")
       SPK
   end
+
+  it "tests each side of an || that decides a condition" do
+    run_main(<<-'SPK').should eq({0, "x either|x and|x late|x until|x value|nil not|nil late|nil none\n"})
+      names = ["x"]
+      shown = [] of String
+      2.times do |i|
+        e = names[i]?
+        off = i > 5
+        shown << "#{e} either" if e || off
+        shown << "#{e} and" if i == 0 && (off || e)
+        shown << "#{e} not" if !(e || off)
+        shown << "#{e} late" if off || i == 1 || names[i]?
+        until e || off
+          break
+        end
+        shown << (e || off ? "#{e} until" : "#{e} none")
+        shown << "#{e} value" if (e || "z") == "x"
+      end
+      env.out <~ print("|".join(shown.values))
+      SPK
+  end
+
+  it "keeps the assignment in (v = x) || d and in !(v = x)" do
+    run_main(<<-'SPK').should eq({0, "b b z|nil z|a true|a in|nil out\n"})
+      names = ["a", "b"]
+      v : String? = nil
+      w = (v = names[1]?) || "z"
+      env.out <~ write("#{v} #{w} z|")
+      w = (v = names[7]?) || "z"
+      env.out <~ write("#{v} #{w}|")
+      held = !!(v = names[0]?)
+      env.out <~ write("#{v} #{held}|")
+      if (v = names[0]?) || names.empty?
+        env.out <~ write("#{v} in|")
+      end
+      unless (v = names[7]?) || names.empty?
+        env.out <~ print("#{v} out")
+      end
+      SPK
+  end
+
+  it "keeps the assignment to a field in (@v = x) || d" do
+    extra = "class C\n  @v : String? = nil\n\n  def ref f(s : String?) : String\n    w = (@v = s) || \"none\"\n    \"\#{w} \#{@v}\"\n  end\nend\n\n"
+    run_main("c = C.new\nenv.out <~ print(\"\#{c.f(\"s\")} \#{c.f(nil)}\")\n", extra).should eq({0, "s s none nil\n"})
+  end
 end
