@@ -1015,8 +1015,17 @@ module Sparkle
         taken << guard
       end
       rest = taken.empty? ? "true" : "(and #{taken.map { |earlier| "(not #{earlier})" }.join(' ')})"
-      arms << {rest, arm(rest) { (list = e.else_) ? block(list, true) : nil_term }}
+      arms << {rest, arm(rest) { (list = e.else_) ? block(list, true) : nil_term }} unless every_member?(e, subject)
       merge_all(arms)
+    end
+
+    # Whether the branches of `e`, which has no `else`, name every member of
+    # the enum that `subject` is one of.
+    private def every_member?(e : Case, subject : Term) : Bool
+      return false if e.else_ || subject.optional?
+      members = @enums[subject.members]? || return false
+      named = e.whens.reject(&.guard).flat_map(&.patterns).compact_map { |pattern| pattern.member if pattern.is_a?(EnumRef) }
+      (members - named).empty?
     end
 
     # Whether a branch only tests that an optional is present, which runs
@@ -1588,7 +1597,7 @@ module Sparkle
       fits = "(and (not (= #{b.text} 0)) #{fits})" if op == "/"
       result = fresh("sum", type)
       @facts << "(=> #{fits} (= #{result.text} #{exact}))"
-      tuple([result, Term.new("(not #{fits})", false, present: "true")])
+      tuple([result.copy_with(present: "true"), Term.new("(not #{fits})", false, present: "true")])
     end
 
     # The type a round printed for the receiver of `e`.

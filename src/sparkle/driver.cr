@@ -1,3 +1,4 @@
+require "./aliases"
 require "./parser"
 require "./rules"
 require "./lowerer"
@@ -294,6 +295,7 @@ module Sparkle
           lower_project(packages, project, rounds.calls) { |i| current = i }
         end.types
         root = project.units.last.files
+        Aliases.unfold(project.programs)
         prover = Prover.new(project.files, project.programs, root, types, project.libraries).collect
         results = prover.results
         trusts = prover.trusts(results)
