@@ -981,6 +981,15 @@ A clause that uses what the prover cannot model is `not covered`. One about a va
 | a call that states a `modifies` | an unknown value at the slots it lists; else what it held |
 | `clear`, a loop or another call that may change `a` | an unknown value of the element type, the same one each time it is read |
 
+**An array in order, and what is in it.** `prove` follows two more claims in clauses, and `includes?` in code too:
+
+- **`a.sorted? { |x, y| x < y }`**, of the prelude's `Enumerable`, is true when the block holds for each two neighbours. The prover follows it where the block only compares its two parameters, either way round, with `<`, `<=`, `>` or `>=`, on integers: those are orders, so what holds of neighbours holds of any two elements. Any other block is `not covered`, and is checked when the program runs.
+- **`a.includes?(x)`** says that some index holds `x`. It is followed for integers, `Bool`, `String` and enums. An inlined copy of the call carries the question (`Sequence#asks`), so that its answer is known in code.
+- **No "for all" reaches z3.** Each claim is a named truth value (`ordering.cr`). If the order is false, two neighbours at a place with a name are out of order; if `includes?` is true, a place with a name holds `x`. If the order is true, each two of the elements that the walk reads are in order; and where one that it reads is `x`, `includes?` is true. All of these follow from what the claims mean, so no proof is false for them. One that needs an element which nothing reads is missed, and shows a counterexample that cannot happen. The first 48 indices read of each state of an array count.
+- **What a call to `sort_in_place` leaves** is not known to be in order.
+
+**What a method or a clause reads:**
+
 - **`a[i]?` is nil** exactly where `i` is not below the size, or the element is nil. **`a[i]!` in a clause** makes it part of the claim that `i` is below the size.
 - **A callee's effect** on an array is what its `guarantees` say, and its `modifies` says what it leaves alone. A caller of `set(0, 5)` without a `modifies` knows slot 0 and has forgotten slot 1.
 - **`modifies`** is proved of the method itself: each field that is not listed holds what it held, and so does any one slot that is not. All of this must be proved for the line to be `proved` and for `--prove` to drop its check; else each thing that is not has a line, `modifies @slots[old(@tail)], @tail: counterexample, @slots may change elsewhere, when slot = 1`. A value that may be of several types, as `(Int32 | String)`, is known to be the same only where it was not assigned. A loop that writes to an array leaves only what its `maintains` says, so a slot-wise `modifies` after one is not proved.

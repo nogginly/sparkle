@@ -8,6 +8,7 @@
 | `select { }`, `reject { }` | the elements the block accepts, or rejects |
 | `find { }` | the first element the block accepts, or `nil` |
 | `any? { }`, `all? { }`, `none? { }` | whether some, every, or no element is accepted |
+| `sorted? { \|a, b\| a < b }` | whether each two neighbours are in the order the block gives: `a < b` is rising with no repeats, `a >= b` is falling |
 | `count { }` | how many elements the block accepts, a `USize` |
 | `sum` | the elements added up |
 | `reduce(initial) { \|acc, x\| … }` | folds the elements into one value, starting at `initial` |

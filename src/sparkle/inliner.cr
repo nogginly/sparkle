@@ -516,7 +516,16 @@ module Sparkle
       # statement gives the method's value.
       def value : Expr
         call = @site.call
-        Sequence.new(call.line, call.col, statements)
+        Sequence.new(call.line, call.col, statements, asks: asks)
+      end
+
+      # For `a.includes?(x)`, the call that the copy stands for, on its own
+      # locals.
+      private def asks : Call?
+        call = @site.call
+        return unless call.name == "includes?" && @method.params.size == 1
+        at = {call.line, call.col}
+        Call.new(*at, Ident.new(*at, @receiver), call.name, [Ident.new(*at, @tag + @method.params[0].name)] of Expr, [] of NamedArg, nil, true, call.name_line, call.name_col)
       end
 
       # The receiver and arguments bound to fresh locals, then the copied body.
@@ -952,7 +961,7 @@ module Sparkle
         in Unreachable      then Unreachable.new(*at(e), ty(e.type))
         in Yield            then yield_value(e)
         in Return           then raise ParseError.new("`return` inside an expression in a yielding method is not supported yet", e.line, e.col)
-        in Sequence         then Sequence.new(*at(e), stmts(e.body), e.maintains, e.label)
+        in Sequence         then Sequence.new(*at(e), stmts(e.body), e.maintains, e.label, e.asks.try { |call| copy(call).as(Call) })
         in Checkpoint       then Checkpoint.new(*at(e), clauses(e.clauses), stmts(e.checks))
         in RunOnce          then RunOnce.new(*at(e), stmts(e.body))
         in Break, Next

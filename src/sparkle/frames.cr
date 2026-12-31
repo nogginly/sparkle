@@ -241,6 +241,7 @@ module Sparkle
       was, now = before[array].text, @vars[array].text
       return if places.any? { |place| place.at.nil? && place.guard == "true" }
       return if was == now && before["%#{array}"]? == @vars["%#{array}"]?
+      before["%#{array}"]?.try { |state| @spans[state.text] ||= was }
       renew(array, Change.new(before["%#{array}"]?.try(&.text), :framed, at: now, places: places))
       whole, slots = places.partition(&.at.nil?)
       among = ->(at : String) { "(or false #{slots.map { |place| "(and #{place.guard} (= #{place.at} #{at}))" }.join(' ')})" }

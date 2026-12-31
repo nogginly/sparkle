@@ -48,6 +48,8 @@ Add a question here, with its date, when one comes up that tests understanding. 
 - **Tested, and still refused** (2026-12-30, set 2 ex 8). `if count <= item.count` is followed by `_sell(item, count, item.count)`, whose clause is `expects count <= available`. The prover refuses the call. Why, and which one-line change makes it proved?
 - **A search in a jumble** (2026-12-31, set 2 ex 9). `place(x)` guarantees that the item before `result` is less than `x`, and that the item at `result` is not. Both are proved, and the type says nowhere that its array is sorted. How can the search be proved without that? On `[5, 1, 9]`, what may `place(1)` return, and is the promise kept?
 - **The model and the machine** (2026-12-31). `prove` said that `n - i` in `(3...n).each { |i| … }` could not overflow, and with `n = 1` the program stopped there. The proof had no mistake in it: the prover took a range to run only while `i < n`, and Pony's counted down. What is a proof about, the program or a description of it? What would catch the next such gap?
+- **The laziest sort** (2026-12-31). `sort` guarantees only that its result is in order. What is the laziest wrong body that keeps the promise? What second clause rules it out, and why is `includes?(x)` for one `x` not enough?
+- **Rock, paper, scissors** (2026-12-31). `sorted?` checks neighbours, and a binary search relies on every pair. When does one follow from the other? For which comparison does it not, and what would a search do then?
 
 ## Certificates
 

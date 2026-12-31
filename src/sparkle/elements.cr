@@ -98,7 +98,11 @@ module Sparkle
     # time it is asked.
     private def element_of(state : String, index : String, type : TypeNode?) : Term
       key = "#{state}|#{index}"
-      @read[key]? || (@read[key] = lasting { traced(state, index, type) })
+      @read[key]? || begin
+        found = @read[key] = lasting { traced(state, index, type) }
+        index_read(state, index, type)
+        found
+      end
     end
 
     private def traced(state : String, index : String, type : TypeNode?) : Term

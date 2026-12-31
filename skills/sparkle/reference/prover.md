@@ -452,6 +452,58 @@ main.spk:17:16: guarantees @slots[old(@tail)]? == 1 || @slots.size == 1: proved,
 - **In a loop** a slot-wise `modifies` is not proved. List the array whole, or keep the clause, which runs. A method that the loop calls helps by stating its own `modifies`: what it does not list stays known.
 - **It is not a `guarantees`**, and `--strict` still asks for one: `modifies` says where a method may write, not what.
 
+## Arrays in order
+
+A search in a sorted array is right only if the array is sorted, so say that it is. `a.sorted? { |a, b| a < b }` gives the order in its block, and `a.includes?(x)` says what is there. With both, the prover shows that a binary search finds what is in the array, and that an insertion keeps the order:
+
+```crystal
+class SortedSet
+  maintains @items.sorted? { |a, b| a < b } # rising, no repeats
+
+  @items : Array(Int64) = [] of Int64
+
+  def place(x : Int64) : USize
+    guarantees result <= @items.size
+    guarantees result == @items.size || (@items[result]? || Int64.min_value) >= x
+    guarantees result == 0 || (@items[result - 1]? || Int64.max_value) < x
+    low : USize = 0
+    high : USize = @items.size
+    while low < high
+      maintains low <= high, high <= @items.size
+      maintains low == 0 || (@items[low - 1]? || Int64.max_value) < x
+      maintains high == @items.size || (@items[high]? || Int64.min_value) >= x
+      mid = low + (high - low) / 2
+      value = @items[mid]! rescue unreachable
+      if value < x
+        low = mid + 1
+      else
+        high = mid
+      end
+    end
+    low
+  end
+
+  def has?(x : Int64) : Bool
+    guarantees result == @items.includes?(x)
+    @items[place(x)]? == x
+  end
+
+  def ref add(x : Int64)
+    guarantees @items.includes?(x)
+    modifies @items
+    i = place(x)
+    return if @items[i]? == x
+    @items.insert!(i, x) rescue unreachable
+  end
+end
+```
+
+- **Without the first `maintains`**, `has?` has a counterexample: the search may miss an `x` that is out of place.
+- **The block** compares its two parameters with `<`, `<=`, `>` or `>=`, and the elements are integers. Any other is `not covered`, but still checked when the program runs.
+- **`includes?`** works for integers, `Bool`, `String` and enums.
+- **Insert where the item belongs.** What `sort_in_place` leaves is not known to be in order.
+- **A counterexample may be one that cannot happen** if the proof needs an element that neither the method nor its clauses read. Name that element in a clause.
+
 ## What it cannot model
 
 A clause with one of these is `not covered`:
@@ -462,7 +514,9 @@ A clause with one of these is `not covered`:
 | compares two objects with `==`, which is code of their own | `@items.last? == item`; use `is` |
 | is about floats | `result >= 0.0` |
 | reads a hash | `result == @h.size` |
-| calls a method with a block, other than `all?`, or calls `includes?` | `@xs.any? { \|x\| x > 3 }`, `@xs.includes?(3)` |
+| calls a method with a block, other than `all?` and `sorted?` | `@xs.any? { \|x\| x > 3 }` |
+| asks for an order other than of integers, compared directly | `@xs.sorted? { \|a, b\| a.score < b.score }` |
+| looks for a float or an object | `@items.includes?(item)` |
 | calls your own method with an argument | `ok?(result)` |
 | calls another object's getter | `result == b.n`, for a parameter `b` |
 

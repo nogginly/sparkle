@@ -1,6 +1,6 @@
 # Saying that an array is sorted
 
-For proving that a search finds what is there. Nothing here is built; the four decisions at the end are open. The trials were run on 2026-12-31.
+For proving that a search finds what is there. The four decisions at the end are accepted, and it is built; the rules it follows are in [step1-spec.md](step1-spec.md), *An array in order, and what is in it*. The trials were run on 2026-12-31, before it was built.
 
 ## The problem, in one example
 
@@ -116,3 +116,11 @@ A check walks the whole array, so a `maintains` makes each `add` and each `inclu
    - the `add` above, the insertion one place too far, and an `includes?` that forgets to look at what it found have a counterexample each;
    - no proof of the saved programs is lost, and the time is compared;
    - random programs of changes and searches are tried, and each clause that is proved also holds when run.
+
+## What was built
+
+As the rules say, for integers compared directly, with `includes?` followed in code as well as in clauses.
+
+The programs of decision 4: the sorted set, with `insert!`, has 0 unproved of 27; each of seven wrong versions has a counterexample, the `add` above among them. Of 99 saved programs only exercise 9's result changed: its `includes?` has a counterexample in place of `not covered`, as its class does not say that the array is sorted. The time is the same.
+
+In 1,350 random methods, 397 claims about order, `includes?` and elements were proved, and each was then tried on up to 3,000 inputs. One failed, and showed an older mistake: `prove` took the answer of an inlined `any?`, `all?` or `includes?` to be true. That is mended.

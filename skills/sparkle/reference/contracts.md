@@ -59,7 +59,7 @@ took 30, left 70
 - A clause is not a call and takes no message: `expects x > 0, x < 10`, not `expects(x > 0, "too small")`. A failure quotes the condition's own text.
 - In `guarantees`, `result` is the return value and `old(expr)` is `expr` before the body ran. `old` needs a `val` value, such as a number or `Bool`: write `old(@items.size)`, not `old(@items)`. It is worked out on entry even where the clause tests something first, so `i == 0 || @a[i]? == old(@a[i - 1]?)` stops the program when `i` is 0; `old(@a[i &- 1]?)` does not.
 - A condition cannot use a call that can fail: write `xs[i]?`, not `xs[i]!`, as in `guarantees result is old(@items[0]?)`.
-- A condition may call a method with a block. `expects cells.all? { |c| c < limit }` checks every element, so it costs a pass over the array each time it runs.
+- A condition may call a method with a block. `expects cells.all? { |c| c < limit }` checks every element, so it costs a pass over the array each time it runs. So do `items.sorted? { |a, b| a < b }`, which says the order, and `items.includes?(x)`.
 - A condition may use `&+ &- &*` and conversions of integers: `guarantees result == n.u8`, `guarantees @count == old(@count) &+ 1`. `sparkle prove` knows exactly what they give.
 - A condition's own arithmetic is checked when it runs, as any code's is: `guarantees result + 1 > 0` stops the program when `result` is the largest value, and `sparkle prove` reports that as a counterexample. Prefer a form that cannot overflow, such as `result < limit` to `result + 1 <= limit`, or put the guard first: `b == 0 || a / b <= a`.
 - `expects` is for what the caller must get right, not for what a user may type. A bound added only to make a proof pass stops the program on input that worked before.
