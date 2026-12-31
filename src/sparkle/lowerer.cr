@@ -4,6 +4,7 @@ require "./pony_type"
 require "./ponyc/tree"
 require "./contracts"
 require "./drops"
+require "./escapes"
 
 module Sparkle
   # Lowers a Sparkle program to ponyc AST nodes, in the shape ponyc's parser
@@ -24,19 +25,11 @@ module Sparkle
 
     LOGICAL = {"&&" => Tk::AND, "||" => Tk::OR}
 
-    ESCAPES = {'a' => '\a', 'b' => '\b', 'e' => '\e', 'f' => '\f', 'n' => '\n', 'r' => '\r', 't' => '\t', 'v' => '\v', '\\' => '\\', '"' => '"'}
-
-    CHAR_ESCAPES = ESCAPES.reject('"').merge({'\'' => '\'', '0' => '\0'})
-
-    HEX_ESCAPES = {'x' => 2, 'u' => 4, 'U' => 6}
-
     LITERAL_ARITHMETIC = %w[+ - * / % &+ &- &*]
 
     # The `_SpkContract` helper for each checked operator, and the `Integer`
     # method it calls.
     CHECKED = {"+" => {"add", "addc"}, "-" => {"sub", "subc"}, "*" => {"mul", "mulc"}, "/" => {"div", "divc"}, "%" => {"rem", "remc"}}
-
-    CHAR_HEX_ESCAPES = {'x' => 2}
 
     GENERIC_CAP_TOKENS = {"read" => Tk::CAP_READ, "send" => Tk::CAP_SEND, "share" => Tk::CAP_SHARE, "alias" => Tk::CAP_ALIAS, "any" => Tk::CAP_ANY}
 
@@ -1575,43 +1568,12 @@ module Sparkle
 
     # The text `source` denotes: a Pony escape becomes the character it stands for.
     private def unescape(at : ::Sparkle::Node, source : String) : String
-      return source unless source.includes?('\\')
-      bytes = IO::Memory.new
-      chars = Deque.new(source.chars)
-      until chars.empty?
-        char = chars.shift
-        char == '\\' ? escape(at, chars, bytes) : bytes << char
-      end
-      String.new(bytes.to_slice)
-    end
-
-    # Reads what follows a backslash from `chars`.
-    private def escape(at : ::Sparkle::Node, chars : Deque(Char), bytes : IO::Memory, table : Hash(Char, Char) = ESCAPES, hex_table : Hash(Char, Int32) = HEX_ESCAPES, nul : Bool = false) : Nil
-      char = chars.shift? || unsupported(at, "this escape in a string")
-      if simple = table[char]?
-        bytes << simple
-      elsif digits = hex_table[char]?
-        hex = Array.new(Math.min(digits, chars.size)) { chars.shift }.join
-        code = hex.to_i?(16, prefix: false, underscore: false, whitespace: false)
-        valid = code && hex.size == digits && (nul || code > 0) && code <= 0x10FFFF && !(0xD800..0xDFFF).includes?(code)
-        code && valid || unsupported(at, "this escape in a string")
-        char == 'x' ? bytes.write_byte(code.to_u8) : bytes << code.chr
-      else
-        unsupported(at, "this escape in a string")
-      end
+      Escapes.string(source) || unsupported(at, "this escape in a string")
     end
 
     # A char is an integer: the bytes of its text, big-endian, as ponyc reads it.
     private def char(e : CharLit) : Node
-      bytes = IO::Memory.new
-      chars = Deque.new(e.text.chars)
-      until chars.empty?
-        char = chars.shift
-        char == '\\' ? escape(e, chars, bytes, CHAR_ESCAPES, CHAR_HEX_ESCAPES, true) : bytes << char
-      end
-      slice = bytes.to_slice
-      unsupported(e, "this character literal") if slice.empty? || slice.size > 8
-      @tree.int(slice.reduce(0_u64) { |value, byte| value << 8 | byte }, at(e))
+      @tree.int(Escapes.char_value(e.text) || unsupported(e, "this character literal"), at(e))
     end
 
     # `Array[T].create()`.
