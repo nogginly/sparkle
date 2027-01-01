@@ -294,7 +294,8 @@ module Sparkle
               when IVarRef   then @vars["@#{e.name}"]?
               when ResultRef then @vars["result"]?
               when StrLit    then string(e)
-              when Binary    then value(e) if @clause && e.op == "||"
+              when Binary    then value(e) if @clause && e.op.in?("||", "+")
+              when Call      then lasting_field(e)
               end
       return unless found && found.text != ELEMENT
       return unless found.kind == "String" || (@clause && found.present == "false")
@@ -355,6 +356,75 @@ module Sparkle
       least = e.parts.sum { |part| part.is_a?(String) ? Escapes.string(part).try(&.bytesize) || 0 : 0 }
       @definitions << "(>= #{length(found)} #{least})"
       found
+    end
+
+    # `a + b`, where `a` is a string: its size is that of the two, and its
+    # letters follow from theirs; nil when `a` is not one.
+    private def joined(a : Term, b : Term) : Term?
+      return if a.kind != "String" || a.optional?
+      raise Untranslatable.new if @clause && {a, b}.any?(&.text.includes?(ELEMENT))
+      found = fresh("string", type: NamedType.new(0, 0, "String"))
+      if b.kind != "String" || b.optional?
+        raise Untranslatable.new if @clause
+        @definitions << "(>= #{length(found)} #{length(a)})"
+        return found
+      end
+      @decls << "(declare-fun spk_joined (Int Int) Int)" if @functions.add?("spk_joined")
+      @definitions << "(= #{letters(found)} (spk_joined #{letters(a)} #{letters(b)}))"
+      @definitions << "(= #{length(found)} (+ #{length(a)} #{length(b)}))"
+      found
+    end
+
+    # `x.name`, for an object `x` whose `name` gives a field that keeps its
+    # value once the object is made: a function of which object `x` is. Nil
+    # for any other call.
+    private def lasting_field(e : Call) : Term?
+      return unless e.args.empty? && e.named.empty? && e.block.nil?
+      x = e.recv.try { |recv| known_object(recv, e.name) }
+      return if x.nil? || x.object || x.array || x.text.includes?(ELEMENT)
+      decl = @named[x.kind]? || return
+      type = lasting_type(decl, e.name) || return
+      if x.optional?
+        return unless @clause
+        @sides.try(&.<<(x.present.as(String)))
+      end
+      function = "spk_field_#{decl.name}_#{e.name.rchop('?')}"
+      return Term.new(applied(function, x.text, "Bool"), false, present: "true", kind: "Bool") if type.name == "Bool"
+      enum_name, int = members(type), Smt.integer(type)
+      found = applied(function, x.text, "Int")
+      found = measured(found) { |name| int ? Smt.in_range(name, int) : member(name, enum_name.as(String)) } if int || enum_name
+      Term.new(found, true, present: "true", members: enum_name, kind: kind(type))
+    end
+
+    # The object that a variable, `result` or an element of an array holds,
+    # of which `name` is to be read.
+    private def known_object(e : Expr, name : String) : Term?
+      case e
+      when Paren     then known_object(e.expr, name)
+      when Ident     then @vars[e.name]?
+      when IVarRef   then @vars["@#{e.name}"]?
+      when ResultRef then @vars["result"]?
+      when Index     then value(e) if @clause || lasting_part?(e, name)
+      end
+    end
+
+    # Whether `e` is an element, `a[i]!`, whose `name` is a lasting field.
+    private def lasting_part?(e : Index, name : String) : Bool
+      id = e.bang ? array_value(e.recv).try(&.array) : nil
+      decl = @named[kind(id.try { |array| @elements[array]? })]?
+      !decl.nil? && !lasting_type(decl, name).nil?
+    end
+
+    # The type of the field that `decl`'s `name` gives, when it is a plain
+    # value that only the constructors set, before any other code may see
+    # the object.
+    private def lasting_type(decl : TypeDecl, name : String) : NamedType?
+      return if !class_type?(decl) || !decl.tparams.empty? || leaks?(decl)
+      field = getter(name, decl).as?(IVarRef) || return
+      return unless fixed(decl).includes?(field.name)
+      return unless decl.methods.find { |method| method.name == name && !method.self_recv }.try(&.guarantees.empty?)
+      type = decl.fields.find { |each| each.name == field.name }.try(&.type).as?(NamedType) || return
+      type if type.name == "Bool" || Smt.integer(type) || members(type) || kind(type) == "String"
     end
 
     # The string that a literal without interpolation is.
