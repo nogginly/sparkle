@@ -1057,7 +1057,7 @@ module Sparkle
         taken << guard
       end
       rest = taken.empty? ? "true" : "(and #{taken.map { |earlier| "(not #{earlier})" }.join(' ')})"
-      arms << {rest, arm(rest) { (list = e.else_) ? block(list, true) : nil_term }} unless every_member?(e, subject)
+      arms << {rest, arm(rest) { (list = e.else_) ? block(list, true) : nil_term }} unless e.exhaustive || every_member?(e, subject)
       merge_all(arms)
     end
 
@@ -1066,8 +1066,16 @@ module Sparkle
     private def every_member?(e : Case, subject : Term) : Bool
       return false if e.else_ || subject.optional?
       members = @enums[subject.members]? || return false
-      named = e.whens.reject(&.guard).flat_map(&.patterns).compact_map { |pattern| pattern.member if pattern.is_a?(EnumRef) }
+      named = e.whens.reject(&.guard).flat_map(&.patterns).compact_map { |pattern| member_named(pattern) }
       (members - named).empty?
+    end
+
+    # The member of an enum that `pattern` names, as `Colour::Red` or `.red?`.
+    private def member_named(pattern : Expr) : String?
+      case pattern
+      when EnumRef          then pattern.member
+      when PredicatePattern then @predicates[pattern.name]?.try { |found| found.first[1].split("::").last if found.size == 1 }
+      end
     end
 
     # Whether a branch only tests that an optional is present, which runs
@@ -1097,6 +1105,10 @@ module Sparkle
       when IntLit, BoolLit, EnumRef
         literal = value(pattern)
         return "(= #{subject.text} #{literal.text})" if literal.int == subject.int
+      when PredicatePattern
+        place = @enums[subject.members]?.try(&.index(member_named(pattern)))
+        same = "(= #{subject.text} #{place})"
+        return subject.optional? ? "(and #{subject.present} #{same})" : same if place
       end
       bool(fresh("match", type: NamedType.new(0, 0, "Bool")))
     end
@@ -3132,14 +3144,20 @@ module Sparkle
     PLAIN_ARRAY = /\AArray\[(?:[IUF]\d+|[IU]Long|[IU]Size|Bool|String)(?: val)?\] \w+\z/
 
     # Whether `e` copies an array of plain values, reads a tuple's part, or calls a method of a number, a
-    # `Bool` or, given nothing but literals and plain values, a `String`:
+    # `Bool` or, given nothing but strings and plain values, a `String`:
     # none holds a reference to change anything through.
     private def on_value?(e : Call) : Bool
       return true if e.name.matches?(/\A_\d+\z/) && @named.each_value.none?(&.methods.any? { |method| method.name == e.name })
       printed = @receivers[{@path, e.name_line, e.name_col}]? || return false
       return true if printed.matches?(/\A(?:[IUF]\d+|[IU]Long|[IU]Size|Bool)(?: val)?\z/)
       return true if (e.name == "clone" && e.args.empty? || reads?(e)) && printed.matches?(PLAIN_ARRAY)
-      printed == "String val" && e.block.nil? && arguments(e).all? { |arg| arg.is_a?(StrLit) || plain?(arg) }
+      printed == "String val" && e.block.nil? && arguments(e).all? { |arg| arg.is_a?(StrLit) || !string_value(arg).nil? || plain?(arg) || converted?(arg) }
+    end
+
+    # Whether `e` converts a plain value to another integer type.
+    private def converted?(e : Expr) : Bool
+      return false unless e.is_a?(Call) && (recv = e.recv) && e.args.empty? && e.named.empty? && e.block.nil?
+      (Rules::CONVERSIONS.has_key?(e.name) || PONY_CONVERSIONS.includes?(e.name)) && (plain?(recv) || converted?(recv))
     end
 
     # What evaluating `e` on a `Hash` or `Set` field may change: nothing when
@@ -4217,6 +4235,7 @@ module Sparkle
       when Ident   then @types[e.name]?
       when IVarRef then @types["@#{e.name}"]?
       when Case    then narrowed_type(e)
+      when Call    then Rules::CONVERSIONS.merge(PONY_TARGETS)[e.name]?.try { |type| type if Smt::RANGES.has_key?(type) } if converted?(e)
       end
     end
 
