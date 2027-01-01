@@ -965,7 +965,7 @@ main.spk:12:20: wraps: .u8
 | `a.addc(b)`, `subc`, `mulc`, `divc` on integers, in code | whether the result does not fit, exactly, and the result when it does; the wrapped result of one that does not is unknown |
 | a narrowed value, `if x = …`, or one that a check converts or adds | that it lies within the type the round gives it |
 | `s[i]?` and `s[i]!` on a `String` | present, or without an error, exactly where `i` is below `s.size`; a `UInt8`, the same one each time and for each string with the same letters |
-| a `String` | its `size` and `empty?`, the same for two strings with the same letters; whether it has the letters of another, which is `==`; whether it is the same object, which is `is`; and the letters of a literal without interpolation, its escapes read. A `ref`, `iso` or `trn` one can change, so only `is` is known of it. In a clause, so are the `size` and bytes of `x \|\| d`, and of an optional where the clause has ruled `nil` out |
+| a `String` | its `size` and `empty?`, the same for two strings with the same letters; whether it has the letters of another, which is `==`; whether it is the same object, which is `is`; and the letters of a literal without interpolation, its escapes read. A `ref`, `iso` or `trn` one can change, so only `is` is known of it. What decides is the place that holds it: `s : ref String = "#{a}b"` can change, and `s : String = "#{a}b"` cannot. In a clause, so are the `size` and bytes of `x \|\| d`, and of an optional where the clause has ruled `nil` out |
 | a character, `'a'` | its number |
 | any other value, such as a float | nothing. Comparing two of them is an unknown `Bool` in code, and `not covered` in a clause. So is testing for `nil` a value whose type the prover does not know |
 

@@ -684,7 +684,25 @@ module Sparkle
 
     # `value` held by a variable of the type `type`.
     private def held_as(value : Term, type : TypeNode?) : Term
+      parts = value.parts
+      if type.is_a?(TupleType) && parts && parts.size == type.types.size
+        value = value.copy_with(parts: parts.zip(type.types).map { |part, each| held_as(part, each) })
+      end
+      held = kind(without_nil(type))
+      value = value.copy_with(kind: held) if held && (changing?(held) || (held == "String" && value.present == "false"))
       optional?(type) ? value.widened : value
+    end
+
+    # Whether values of the kind `name` are strings that can change.
+    private def changing?(name : String?) : Bool
+      !name.nil? && name.ends_with?(" String")
+    end
+
+    # `v` assigned to a local that held `old`: where that was a string that
+    # could change, so is `v`.
+    private def held_like(v : Term, old : Term?) : Term
+      return v if old.nil? || v.kind != "String" || old.kind == "String"
+      v.copy_with(kind: old.kind)
     end
 
     private def optional?(type : TypeNode?) : Bool
@@ -1463,7 +1481,10 @@ module Sparkle
              end
       return write(target, v) unless name
       v = v.copy_with(object: nil) unless target.is_a?(Ident)
-      v = v.widened if optional?(e.type) || (e.type.nil? && @vars[name]?.try(&.optional?))
+      type = target.is_a?(IVarRef) ? field_type(target) : e.type
+      v = held_as(v, type)
+      v = held_like(v, @vars[name]?) unless target.is_a?(IVarRef)
+      v = v.widened if type.nil? && @vars[name]?.try(&.optional?)
       v = Term.new("false", false, present: v.present) if v.present == "false" && truth?(e.type, @vars[name]?)
       int = Smt.integer(e.type) || @types[name]? || value_type(e.value)
       if int && v.int
