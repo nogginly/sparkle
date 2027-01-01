@@ -21,7 +21,7 @@ private def judged(source : String) : Array(String)
       place = line[/\Ap\.spk:(\d+):/, 1]? || next
       next if line.includes?(" says nothing") || line.includes?(" already follows")
       next "#{place} not covered" if line.includes?(": not covered: ")
-      line[/: (proved|counterexample|unknown)(?:,.*)?\z/, 1]?.try { |verdict| "#{place} #{verdict}" }
+      line[/: (proved|counterexample|unknown)(?:[,;].*)?\z/, 1]?.try { |verdict| "#{place} #{verdict}" }
     end
   ensure
     FileUtils.rm_rf(dir)
