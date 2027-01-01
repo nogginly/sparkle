@@ -1153,7 +1153,7 @@ module Sparkle
       end
       @facts << "(or #{live.map(&.[0]).join(' ')})"
       @assumed = live.reduce(Set(String).new) { |all, (_, a)| all | a.assumed }
-      live.each { |guard, a| a.facts.each { |fact| @facts << "(=> #{guard} #{fact})" } }
+      live.each { |guard, a| @facts << "(=> #{guard} #{conjunction(a.facts)})" unless a.facts.empty? }
       names = live.map { |_, a| a.vars.keys.to_set }.reduce { |x, y| x & y }
       @vars = names.to_h { |name| {name, choose(live.map { |guard, a| {guard, a.vars[name]} })} }
       names.each do |name|
@@ -1426,7 +1426,7 @@ module Sparkle
       @sides.try { |sides| (had...sides.size).each { |i| sides[i] = "(=> #{guard} #{sides[i]})" } }
       added = @facts.pop(@facts.size - before - 1)
       @facts.pop
-      @facts.concat(added.map { |fact| "(=> #{guard} #{fact})" })
+      @facts << "(=> #{guard} #{conjunction(added)})" unless added.empty?
       result
     end
 
