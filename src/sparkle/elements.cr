@@ -381,19 +381,61 @@ module Sparkle
     private def lasting_field(e : Call) : Term?
       return unless e.args.empty? && e.named.empty? && e.block.nil?
       x = e.recv.try { |recv| known_object(recv, e.name) }
-      return if x.nil? || x.object || x.array || x.text.includes?(ELEMENT)
+      return if x.nil? || x.array || x.text.includes?(ELEMENT) || (tracked(x) && !e.recv.is_a?(ResultRef))
       decl = @named[x.kind]? || return
-      type = lasting_type(decl, e.name) || return
+      field = lasting_name(decl, e.name) || return
       if x.optional?
         return unless @clause
         @sides.try(&.<<(x.present.as(String)))
       end
-      function = "spk_field_#{decl.name}_#{e.name.rchop('?')}"
-      return Term.new(applied(function, x.text, "Bool"), false, present: "true", kind: "Bool") if type.name == "Bool"
+      ruled(decl, x)
+      part(decl, field, x)
+    end
+
+    # The value of `x`'s field `field`, which lasts.
+    private def part(decl : TypeDecl, field : Field, x : Term) : Term
+      function = "spk_field_#{decl.name}_#{field.name}"
+      type = without_nil(field.type).as(NamedType)
+      present = optional?(field.type) ? applied("#{function}_p", x.text, "Bool") : "true"
+      return Term.new(applied(function, x.text, "Bool"), false, present: present, kind: "Bool") if type.name == "Bool"
       enum_name, int = members(type), Smt.integer(type)
       found = applied(function, x.text, "Int")
-      found = measured(found) { |name| int ? Smt.in_range(name, int) : member(name, enum_name.as(String)) } if int || enum_name
-      Term.new(found, true, present: "true", members: enum_name, kind: kind(type))
+      if int || enum_name
+        found = measured(found) { |name| int ? Smt.in_range(name, int) : member(name, enum_name.as(String)) }
+      else
+        found = alias_of(found, true)
+        @untyped << found
+      end
+      Term.new(found, true, present: present, members: enum_name, kind: kind(type))
+    end
+
+    # Notes what the new object `x` holds in the fields that last, from its
+    # `state`.
+    private def lasting(decl : TypeDecl, x : Term, state : Hash(String, Term)) : Nil
+      decl.fields.each do |field|
+        next unless lasting_field?(decl, field)
+        value = state["@#{field.name}"]? || next
+        read = part(decl, field, x)
+        present = value.present
+        @facts << "(= #{read.present} #{present})" if read.optional? && present
+        next if present == "false" || value.int != read.int
+        @facts << "(= #{read.text} #{value.text})"
+      end
+    end
+
+    # Assumes what the type of `x` maintains of the fields that last, which
+    # held once the constructor was done.
+    private def ruled(decl : TypeDecl, x : Term) : Nil
+      present = x.present
+      return if @ruling || decl.maintains.empty? || present.nil?
+      @ruling = true
+      scope = decl.fields.select { |field| lasting_field?(decl, field) }.to_h { |field| {"@#{field.name}", part(decl, field, x)} }
+      clause, early = @clause, @early
+      guarded(present) { in_scope(scope, scope, decl) { decl.maintains.each { |each| assume(each) } } }
+      @clause, @early = clause, early
+      decl.methods.each { |method| @assumed << "#{decl.name}.#{method.name}" if method.self_recv }
+    ensure
+      @ruling = false
     end
 
     # The object that a variable, `result` or an element of an array holds,
@@ -412,19 +454,24 @@ module Sparkle
     private def lasting_part?(e : Index, name : String) : Bool
       id = e.bang ? array_value(e.recv).try(&.array) : nil
       decl = @named[kind(id.try { |array| @elements[array]? })]?
-      !decl.nil? && !lasting_type(decl, name).nil?
+      !decl.nil? && !lasting_name(decl, name).nil?
     end
 
-    # The type of the field that `decl`'s `name` gives, when it is a plain
-    # value that only the constructors set, before any other code may see
-    # the object.
-    private def lasting_type(decl : TypeDecl, name : String) : NamedType?
-      return if !class_type?(decl) || !decl.tparams.empty? || leaks?(decl)
-      field = getter(name, decl).as?(IVarRef) || return
-      return unless fixed(decl).includes?(field.name)
+    # The field that `decl`'s `name` gives, when it is a plain getter of one
+    # that lasts.
+    private def lasting_name(decl : TypeDecl, name : String) : Field?
+      read = getter(name, decl).as?(IVarRef) || return
       return unless decl.methods.find { |method| method.name == name && !method.self_recv }.try(&.guarantees.empty?)
-      type = decl.fields.find { |each| each.name == field.name }.try(&.type).as?(NamedType) || return
-      type if type.name == "Bool" || Smt.integer(type) || members(type) || kind(type) == "String"
+      decl.fields.find { |field| field.name == read.name && lasting_field?(decl, field) }
+    end
+
+    # Whether only the constructors set `field`, before any other code may
+    # see the object, and it holds a plain value or an object, or nil.
+    private def lasting_field?(decl : TypeDecl, field : Field) : Bool
+      return false if !class_type?(decl) || !decl.tparams.empty? || leaks?(decl) || !fixed(decl).includes?(field.name)
+      type = without_nil(field.type)
+      return false unless type.is_a?(NamedType) && type.args.empty?
+      type.name == "Bool" || !(Smt.integer(type) || members(type)).nil? || kind(type) == "String" || (@named.has_key?(type.name) && never_nil?(type))
     end
 
     # The string that a literal without interpolation is.
