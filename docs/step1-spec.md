@@ -952,6 +952,8 @@ main.spk:12:20: wraps: .u8
 - **In a clause** the type comes from the declarations: a parameter, a field, `result`, an array's `size`, a getter with a return type, an array's element, a literal's suffix, the other side of the operation or comparison, or the other result of a `? :`. For a local in a loop's or block's `maintains` it comes from the local's assignments. Where those settle nothing, the clause is `not covered`.
 - **A float's conversion** is an unknown value in code, and `not covered` in a clause.
 
+**What a loop leaves unsaid.** After a loop, its `maintains` is all that is known of what it changes. When a clause has a counterexample, or is unknown, the line ends with each loop that may change something the clause rests on, and whose `maintains` do not name it: ``…: counterexample; the loop at 41:5 may change `@error`, and no `maintains` there names it``. A clause rests on a local or field that it names, or whose value after the loop is part of what it claims, as where the method returns it. A field read through a getter counts as named.
+
 **A clause's own arithmetic.** The program computes a clause with the same checks as any code, so a clause is `proved` only when computing it cannot stop the program either: its sums and checked conversions fit, and it divides by nothing that may be zero. `guarantees result + 1 > 0` is a counterexample when `result` may be the largest value. What stands to the right of `&&` and `||` is computed only when the left side leaves it open, so `b == 0 || a / b <= a` divides safely. A clause taken as given, as an `expects` is in its own method, gives the same assurance: its sums fitted.
 
 **What is known of a value.**

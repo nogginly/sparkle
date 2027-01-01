@@ -164,7 +164,7 @@ private def verdicts(report : String) : Hash(Int32, Array(String))
   report.each_line do |line|
     place = line[/\Ap\.spk:(\d+):/, 1]? || next
     next if line.includes?(" says nothing") || line.includes?(" already follows")
-    verdict = line.includes?(": not covered: ") ? "not covered" : line[/: (proved|counterexample|unknown)(?:,.*)?\z/, 1]?
+    verdict = line.includes?(": not covered: ") ? "not covered" : line[/: (proved|counterexample|unknown)(?:[,;].*)?\z/, 1]?
     found[place.to_i] |= [verdict] if verdict
   end
   found
