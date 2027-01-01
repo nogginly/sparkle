@@ -957,8 +957,16 @@ module Sparkle
       raise Untranslatable.new if @clause
       @stirred ||= stirs_node?(e)
       Walk.map_children(e) { |child| value(child); child }
-      found = unknown(e)
-      e.is_a?(StrLit | FloatLit | CharLit | HashLit) ? found.copy_with(present: "true") : found
+      opaque(e)
+    end
+
+    # The value of a node that the walk has no rule for.
+    private def opaque(e : Expr) : Term
+      case e
+      when StrLit                     then interpolated(e)
+      when FloatLit, CharLit, HashLit then unknown(e).copy_with(present: "true")
+      else                                 unknown(e)
+      end
     end
 
     # A constant, a member of an enum, a character, or a string without
@@ -1213,16 +1221,37 @@ module Sparkle
     private def sequence(e : Sequence) : Term
       return run_(e) unless e.maintains.empty?
       return unknown(e) if e.body.empty?
-      e.body[0...-1].each { |stmt| statement(stmt) }
+      bound = e.bound.clamp(0, e.body.size - 1)
+      e.body[0...bound].each { |stmt| statement(stmt) }
+      held = e.reads ? @vars.select { |name, _| name.starts_with?('@') || name.starts_with?('#') || name.starts_with?('%') } : nil
+      size = e.asks.try { |call| asked_size(call) }
+      e.body[bound...-1].each { |stmt| statement(stmt) }
       found = term(e.body.last)
-      e.asks.try { |call| asked(call) } || found
+      @vars.merge!(held) if held
+      e.asks.try { |call| asked(call, found, size) } || found
     end
 
-    # The answer to `a.includes?(x)`, whose copy has been walked, when the
-    # prover follows it.
-    private def asked(e : Call) : Term?
+    # The size of the array that `e` is called on, when known.
+    private def asked_size(e : Call) : String?
       id = e.recv.try { |recv| array_value(recv) }.try(&.array) || return
-      includes(id, value(e.args[0])) if searched?(@elements[id]?)
+      @vars[id].text
+    end
+
+    # What is known of the answer `found` to a call whose copy has been
+    # walked, where the array had `size` elements before it and still has.
+    private def asked(e : Call, found : Term, size : String?) : Term?
+      id = e.recv.try { |recv| array_value(recv) }.try(&.array) || return
+      return (includes(id, value(e.args[0])) if searched?(@elements[id]?)) if e.name == "includes?"
+      return unless size && @vars[id].text == size
+      if e.name == "index"
+        place = fresh("index", "USize")
+        present = flag
+        @facts << "(=> #{present} (< #{place.text} #{size}))"
+        return place.copy_with(present: present)
+      end
+      made = found.array.try { |each| @vars[each]? } || return
+      @facts << "(#{e.name.in?("select", "reject") ? "<=" : "="} #{made.text} #{size})"
+      nil
     end
 
     private def old(e : Old) : Term
@@ -3000,6 +3029,7 @@ module Sparkle
              else            return true
              end
       return true if recv.nil? || recv.is_a?(SelfRef)
+      return false if e.is_a?(Call) && e.name == "nil?" && e.args.empty?
       return false if e.is_a?(Call) && (recv.is_a?(TypeRef) ? hands_values?(e) : on_value?(e))
       reached ||= reached_by(e, recv) unless e.is_a?(Call) && e.block
       changed_through?(reached)
@@ -3066,7 +3096,7 @@ module Sparkle
       return true if e.name.matches?(/\A_\d+\z/) && @named.each_value.none?(&.methods.any? { |method| method.name == e.name })
       printed = @receivers[{@path, e.name_line, e.name_col}]? || return false
       return true if printed.matches?(/\A(?:[IUF]\d+|[IU]Long|[IU]Size|Bool)(?: val)?\z/)
-      return true if e.name == "clone" && e.args.empty? && printed.matches?(PLAIN_ARRAY)
+      return true if (e.name == "clone" && e.args.empty? || reads?(e)) && printed.matches?(PLAIN_ARRAY)
       printed == "String val" && e.block.nil? && arguments(e).all? { |arg| arg.is_a?(StrLit) || plain?(arg) }
     end
 
@@ -3175,7 +3205,10 @@ module Sparkle
         return found
       end
       raise Untranslatable.new if @clause
-      return copied(id) if e.name == "clone" && e.args.empty? && Reach.array(@elements[id]?)
+      if Reach.array(@elements[id]?)
+        return copied(id) if e.name == "clone" && e.args.empty?
+        return read_only(e, id) if reads?(e)
+      end
       args = e.args.map { |arg| value(arg) }
       e.named.each { |arg| value(arg.value) }
       args.each { |arg| escaped(arg) }
@@ -3227,6 +3260,24 @@ module Sparkle
       when {"last?", 0}     then possible(id, "(- #{size} 1)", "(> #{size} 0)")
       when {"includes?", 1} then includes(id, value(e.args[0])) if searched?(@elements[id]?)
       end
+    end
+
+    # The methods that only read an array of plain values, and how many
+    # arguments each takes.
+    READERS = {"reverse" => 0, "slice" => 2}
+
+    private def reads?(e : Call) : Bool
+      READERS[e.name]? == e.args.size && e.named.empty? && e.block.nil? && !e.post
+    end
+
+    # The new array that one of `READERS` gives, called on the array `id`.
+    private def read_only(e : Call, id : String) : Term
+      args = e.args.map { |arg| value(arg) }
+      size = @vars[id].text
+      return new_array(@elements[id]?, size) if e.name == "reverse"
+      from, to = int(args[0]), int(args[1])
+      last = "(ite (< #{to} #{size}) #{to} #{size})"
+      new_array(@elements[id]?, "(ite (< #{from} #{last}) (- #{last} #{from}) 0)")
     end
 
     # Any other call on the array `arr`: it may change that array, and what
@@ -3941,8 +3992,10 @@ module Sparkle
       names = {} of String => String?
       listing = [] of Method
       fields = false
+      skip = skip.try(&.dup) || Set(UInt64).new
       body.each do |stmt|
         Walk.find(stmt) do |e|
+          harmless(e, skip)
           next false if skip.try(&.includes?(e.object_id))
           case e
           when Assign, OpAssign
@@ -3969,6 +4022,13 @@ module Sparkle
       names.each { |name, hint| reassign(name, hint) }
       return havoc if fields
       havoc_listed(listing) unless listing.empty?
+    end
+
+    # Adds to `skip` the nodes of a copy that changes nothing, past what
+    # binds its receiver and arguments.
+    private def harmless(e : Expr, skip : Set(UInt64)) : Nil
+      return unless e.is_a?(Sequence) && e.reads
+      e.body[e.bound..]?.try(&.each { |stmt| Walk.find(stmt) { |each| skip << each.object_id; false } })
     end
 
     # Gives `name`, which a loop's body assigns, an unknown value, of the
@@ -4138,7 +4198,7 @@ module Sparkle
       return false if recv && (block = e.block) && sugar?(e, block)
       target = callee(e)
       forget_given(e, target)
-      return false if recv && READS.includes?(e.name) && e.args.empty?
+      return false if recv && e.args.empty? && (e.name == "nil?" || READS.includes?(e.name))
       if recv && (arr = array_value(recv))
         forget(arr)
         return false

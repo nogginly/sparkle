@@ -348,6 +348,15 @@ module Sparkle
       Term.new(found, true, present: present || "true", kind: "U8")
     end
 
+    # The string that a literal with an interpolation gives: one with at
+    # least the bytes written around it.
+    private def interpolated(e : StrLit) : Term
+      found = fresh("string", type: NamedType.new(e.line, e.col, "String"))
+      least = e.parts.sum { |part| part.is_a?(String) ? Escapes.string(part).try(&.bytesize) || 0 : 0 }
+      @definitions << "(>= #{length(found)} #{least})"
+      found
+    end
+
     # The string that a literal without interpolation is.
     private def string(e : StrLit) : Term?
       text = e.parts.map { |part| part.is_a?(String) ? Escapes.string(part) || return : return }.join

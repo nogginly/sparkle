@@ -1047,7 +1047,10 @@ A proof says nothing of a promise nobody wrote, so after the report `prove` says
 **Calls on other objects.** What a call can change is read from declared types: those of the receiver's fields, when the method can change its object, and those of the method's parameters, followed through classes, structs, unions, tuples, arrays, hashes and sets.
 
 - `val` values, numbers, `Bool`, `String`, enums, primitives and actors lead nowhere: nothing can be changed through them.
-- `h[k] = v` on a `Hash` stores a value and changes nothing else. A call on an array of plain values, given plain values or arrays, changes at most arrays of that type; its `clone` is a new array with the same size and elements.
+- `h[k] = v` on a `Hash` stores a value and changes nothing else. A call on an array of plain values, given plain values or arrays, changes at most arrays of that type; its `clone` is a new array with the same size and elements, its `reverse` one of the same size, and `slice(from, to)` one of the items between the two that it has.
+- A copy of `index`, `sort`, `sort_by`, `map`, `select` or `reject` from the prelude carries the call it stands for, as one of `includes?` does. Where the array has the same size after the copy as before it, and the block holds no `break`, the result has that size, or for `select` and `reject` at most that; an index is nil or below it. A copy of a method without a block, on an array of plain values, changes nothing past its bound locals, so what was known of other arrays stays.
+- A string with an interpolation has at least the bytes written around it.
+- `x.nil?` changes nothing.
 - An interface, a function, a type parameter, or a library's type other than `Hash` and `Set` may lead anywhere.
 - An operator or an index on anything but a number, a `Bool` or an array, `list << x`, `a == b`, `grid[i]`, counts as a call of every method of that name in the program that can change its object or a parameter, since the receiver's type may not be known. Those of a library are taken to change only their own object.
 - When this object's type is not among those reached, its fields keep their values, and so does each array that is not reached: for an array of plain values, no array of its type is, and for an array of objects, no array at all. Otherwise the fields and arrays are forgotten.

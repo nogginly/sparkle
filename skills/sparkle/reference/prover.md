@@ -137,6 +137,8 @@ end
 - **After a loop or a call**, a slot holds what their clauses say, and is unknown otherwise.
 - **Objects, and a type parameter `T`:** ask with `is`, as `guarantees @items.last? is item`. `==` on an object runs its own code. On a `T` it is proved unless the program uses the type with a float, an interface or an optional: a NaN is not itself.
 
+- **New arrays:** the result of `sort`, `sort_by`, `reverse`, `map` and `clone` has the size of the array, one of `select` or `reject` at most that, and `xs.index(x)` is nil or below `xs.size`. So `guarantees result.size == @names.size` is proved for `@names.sort`. That the result is in order, or what is in it, is not known. Nor is its size when the block changes the array or holds a `break`.
+
 ## Unshared arrays
 
 A local array stays unshared while only this method can reach it: a new array, or one a primitive's method made from plain values, until it is stored, assigned to another name, or passed to a call that may keep it. Calling a method that takes a block on it, `xs.select { … }`, does not share it, unless the method gives the array itself out. Passing it to a primitive's method that returns nothing, an integer, a `Bool` or a `String`, with plain values or arrays of integers as its other arguments, does not share it, and a field passed to such a method stays kept to itself. If the method takes the array as `box` or `val`, what was known of it stays known. A `recover` block's array is unshared from then on.
@@ -622,7 +624,7 @@ For an optional string, rule `nil` out first: `guarantees result.nil? || result.
 
 Say how far a loop over a string got. A checksum that promises `@count == text.size` is known to have read every byte; without that, a loop that never runs keeps its other promises. What the bytes add up to is for the specs to check.
 
-What `s + t`, `lower` or an interpolation gives is a string the prover knows nothing about.
+An interpolation has at least the bytes written around it: `"#{n} jobs".size >= 5`. What `s + t` or `lower` gives is a string the prover knows nothing about.
 
 ## What it cannot model
 
