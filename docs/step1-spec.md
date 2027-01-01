@@ -969,7 +969,7 @@ main.spk:12:20: wraps: .u8
 | a character, `'a'` | its number |
 | any other value, such as a float | nothing. Comparing two of them is an unknown `Bool` in code, and `not covered` in a clause. So is testing for `nil` a value whose type the prover does not know |
 
-A clause that uses what the prover cannot model is `not covered`. One about a value it can model but does not know, such as the result of a method with no `guarantees`, has a counterexample.
+A clause that uses what the prover cannot model is `not covered`. Where such a clause would be taken as given, as an `expects` is in its method, nothing of it is. One about a value it can model but does not know, such as the result of a method with no `guarantees`, has a counterexample.
 
 **Elements of arrays.** `prove` keeps the history of each array's contents, and reads `a[i]!`, `a[i]?`, `a.first?` and `a.last?` from it, in code and in clauses, `old` included:
 

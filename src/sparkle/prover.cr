@@ -818,11 +818,20 @@ module Sparkle
       end
     end
 
+    # The value of a clause's condition, or of a part of it. When it cannot
+    # be said, what was assumed on the way, such as `a` being false for the
+    # right side of `a || b`, is dropped.
     private def clause_term(e : Expr) : Term
-      @clause = true
-      value(e)
-    ensure
-      @clause = false
+      facts = @facts.dup
+      begin
+        @clause = true
+        value(e)
+      rescue ex : Untranslatable
+        @facts = facts
+        raise ex
+      ensure
+        @clause = false
+      end
     end
 
     # Records that `claim` must hold here, then assumes it, as the program
