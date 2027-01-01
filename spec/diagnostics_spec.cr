@@ -229,6 +229,12 @@ describe Diagnostics do
     Diagnostics.rewrite("main.spk:1:1: argument type is ColourRedder val\n", names).should contain "ColourRedder"
   end
 
+  it "says where a `def self.x` is called, for `self.x` that the object lacks" do
+    missing = "Error:\nmain.spk:3:10: can't find declaration of 'run'\n    self.run(env)\n         ^\n"
+    Diagnostics.rewrite(missing).should contain "this object has no method `run`. One declared `def self.run` is called on its type, as in `App.run(…)`"
+    Diagnostics.rewrite(missing.sub("self", "jobs")).should_not contain "def self.run"
+  end
+
   it "prints a method name is_x as x?" do
     Diagnostics.rewrite("Error:\nmain.spk:4:7: can't find declaration of 'this''\n").should contain "main.spk:4:7: this object is `self`, as in Crystal, not `this`"
     Diagnostics.rewrite("Error:\nmain.spk:4:7: couldn't find 'is_empty' in 'Foo'\n").should contain "couldn't find 'empty?' in 'Foo'"
