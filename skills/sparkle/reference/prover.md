@@ -579,6 +579,8 @@ class Reader
 end
 ```
 
+For an optional string, rule `nil` out first: `guarantees result.nil? || result.size > 0`.
+
 Say how far a loop over a string got. A checksum that promises `@count == text.size` is known to have read every byte; without that, a loop that never runs keeps its other promises. What the bytes add up to is for the specs to check.
 
 What `s + t`, `lower` or an interpolation gives is a string the prover knows nothing about.

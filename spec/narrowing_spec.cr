@@ -468,4 +468,39 @@ describe Narrowing do
     extra = "class C\n  @v : String? = nil\n\n  def ref f(s : String?) : String\n    w = (@v = s) || \"none\"\n    \"\#{w} \#{@v}\"\n  end\nend\n\n"
     run_main("c = C.new\nenv.out <~ print(\"\#{c.f(\"s\")} \#{c.f(nil)}\")\n", extra).should eq({0, "s s none nil\n"})
   end
+
+  it "narrows after a comparison with nil, as after nil?" do
+    extra = <<-'SPK'
+      class Show
+        def self.all(x : String?, n : Int64?, b : Bool?) : String
+          shown = "#{x == nil || x.size > 2} #{nil != x && x.size > 2} #{b != nil && b == false}"
+          unless n == nil
+            shown = "#{shown} n#{n + 1}"
+          end
+          size = x == nil ? 0 : x.size.to_i32
+          return "#{shown} #{size}" if x == nil || n == nil
+          "#{shown} #{size} #{x.size.to_i64 + n}"
+        end
+      end
+
+
+      SPK
+    run_main("env.out <~ print(Show.all(\"abc\", 4, false) + \"|\" + Show.all(nil, 4, nil) + \"|\" + Show.all(\"a\", nil, true))\n", extra)
+      .should eq({0, "true true true n5 3 7|true false false n5 0|false false false 1\n"})
+  end
+
+  it "drops a default that a narrowed local does not need" do
+    extra = <<-'SPK'
+      class Show
+        def self.all(x : String?, n : Int64?) : String
+          first = x.nil? || (x || "").size > 2
+          return "#{first} none" unless n
+          "#{first} #{(n || 0) + 1}"
+        end
+      end
+
+
+      SPK
+    run_main("env.out <~ print(Show.all(\"a\", 4) + \"|\" + Show.all(nil, nil))\n", extra).should eq({0, "false 5|true none\n"})
+  end
 end

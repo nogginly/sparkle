@@ -696,4 +696,36 @@ describe "a literal's text" do
       end
       SPK
   end
+
+  it "knows the size of an optional string where it is not nil" do
+    judges <<-SPK
+      class Text
+        def label(n : Int64) : String?
+          guarantees result == nil || (result || "").size > 0 # proved
+          return "zero" if n == 0
+          return nil if n < 0
+          n > 5 ? "big" : nil
+        end
+
+        def again(n : Int64) : String?
+          guarantees result.nil? || result.size > 0 # proved
+          guarantees result.nil? || !result.empty? # proved
+          guarantees result != nil # counterexample
+          label(n)
+        end
+
+        def longer(n : Int64) : String?
+          guarantees result.nil? || result.size > 3 # counterexample
+          guarantees (result || "abc").size == 3 # proved
+          guarantees (result || "abcd").size == 3 # counterexample
+          n > 5 ? "big" : nil
+        end
+
+        def given(s : String?) : USize
+          guarantees result == (s || "").size # proved
+          s ? s.size : 0
+        end
+      end
+      SPK
+  end
 end

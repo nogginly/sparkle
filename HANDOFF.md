@@ -127,6 +127,7 @@ Where the work stands, for the next session. Rewritten, not appended, at the end
 - Branch `set2-ex9b-fixes`, stacked on it, follows exercise 9b (high scores, twice; both right, 35 of 35 proved). The prover follows `truncate(n)`; it lost the order and size of the array, so the first run gave up a right `add`. Not caught by either run's proof: an `add` that also overwrites the score below the new one, which needs "no item lost" (level 3).
 - Branch `usize-literals`, stacked on it, follows the third run of exercise 6, whose specs had to write `3_i32.to_usize`. `3_usize` and `3_isize` are literals now (`Lexer#suffix_at?`). The run itself is right but for a definition without `;`, which it neither reports nor ignores.
 - Branch `clause-facts`, from `main`, fixes a false `proved`. In `a || b`, the prover takes `a` as false while it reads `b`; when it could not model `b`, it kept that, and judged the rest of the method by it. So `expects n == 0 || s.contains("x")` proved that `n` is not 0. `Prover#clause_term` now drops what a clause it cannot model assumed. No verdict changed in 99 saved programs; one did in the fourth run of exercise 6.
+- Branch `set2-ex6-v4-fixes`, stacked on `usize-literals` with `clause-facts` merged in, follows the fourth run of exercise 6. `x == nil` narrows as `x.nil?` (`Parser#nil_test`), a default on a narrowed local is dropped (`Narrowing#never_nil?`), and a clause knows the size of an optional string. Still `not covered` in that run: `guarantees result == @lines`, equal contents of two arrays.
 
 ## What's next
 

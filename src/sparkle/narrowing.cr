@@ -662,6 +662,10 @@ module Sparkle
       end
       element = element_type(e)
       term = single_term(e.left, false) || return unsettled(e)
+      if never_nil?(e, term)
+        @decided = true
+        return expr(e.left)
+      end
       local = term.local
       type = term.type
       if e.op == "&&" && term.kind == :present && local && type
@@ -674,6 +678,13 @@ module Sparkle
       e.left = truth(e.left)
       e.right = truth(e.right)
       e
+    end
+
+    # Whether `e` is `x || d` with `x`, which `left` tests, narrowed already:
+    # it needs no default.
+    private def never_nil?(e : Binary, left : Term) : Bool
+      value = left.expr
+      e.op == "||" && !e.tests && left.kind == :plain && value.is_a?(BoolLit) && value.value
     end
 
     # `x`, when `e` is `x || d`; nil for `!x.nil? || d` and for one that a

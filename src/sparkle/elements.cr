@@ -93,6 +93,7 @@ module Sparkle
     private def fallback(e : Binary, x : Term) : Term
       raise Untranslatable.new unless x.int
       present = x.present.as(String)
+      return value(e.right) if present == "false"
       other = guarded("(not #{present})") { value(e.right) }
       return Term.new("(or #{present} #{other.text})", false, present: "true") unless other.int
       choose([{present, x.copy_with(present: "true")}, {"(not #{present})", other}])
@@ -284,7 +285,8 @@ module Sparkle
     end
 
     # The string that `e` gives, when it is a local, a parameter, a field,
-    # `result` or a literal known to be one.
+    # `result`, a literal, or in a clause `x || d`, known to be one. A clause
+    # reads an optional one only where it is not nil.
     private def string_value(e : Expr) : Term?
       found = case e
               when Paren     then return string_value(e.expr)
@@ -292,8 +294,15 @@ module Sparkle
               when IVarRef   then @vars["@#{e.name}"]?
               when ResultRef then @vars["result"]?
               when StrLit    then string(e)
+              when Binary    then value(e) if @clause && e.op == "||"
               end
-      found if found && found.kind == "String" && !found.optional? && found.text != ELEMENT
+      return unless found && found.text != ELEMENT
+      return unless found.kind == "String" || (@clause && found.present == "false")
+      if found.optional?
+        return unless @clause
+        @sides.try(&.<<(found.present.as(String)))
+      end
+      found
     end
 
     # `s.size` or `s.empty?`, for a string that `string_value` knows.

@@ -293,7 +293,7 @@ at 2
 - In an `&&` chain, an assignment comes first and in parentheses, as in Crystal: `if (v = queue.shift?) && v > 0`, and `while (line = lines.shift?) && line != ""`. Put it after another term, `if ready && (v = queue.shift?) && v > 0`, and it is an error: `queue.shift?` would run before `ready` is tested. Nest the `if`s instead.
 - `nil` prints as `nil` in `"#{x}"`.
 
-`==` and `!=` work on any optional. A `nil` optional is not equal to a value, as in Crystal, so `x == "hi"` is `false` and `x != "hi"` is `true`; `x == nil` tests for `nil`. A literal on the left is fine, and a `Bool?` compares with `== true` or `== false`:
+`==` and `!=` work on any optional. A `nil` optional is not equal to a value, as in Crystal, so `x == "hi"` is `false` and `x != "hi"` is `true`; `x == nil` tests for `nil`, and narrows as `x.nil?` does: `x == nil || x.size > 0`. A literal on the left is fine, and a `Bool?` compares with `== true` or `== false`:
 
 ```crystal
 x : String? = nil
