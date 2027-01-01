@@ -164,6 +164,7 @@ module Sparkle
         end
       end
       @probes.delete(key)
+      outdated(call)
       copier = Copier.new(self, site, m, entry.file, next_tag, types, receiver, entry.owner)
       if setter = site.setter
         setter.call(copier.value)
@@ -172,6 +173,14 @@ module Sparkle
         body[site.index, 1] = copier.statements
       end
       true
+    end
+
+    # Drops the probes of the calls whose block holds `call`, which is about
+    # to be replaced there; `decide` makes them anew.
+    private def outdated(call : Call) : Nil
+      @probes.reject! do |_, probe|
+        Walk.find(probe) { |e| e.is_a?(Call) && !e.same?(call) && {e.name, e.name_line, e.name_col} == {call.name, call.name_line, call.name_col} }
+      end
     end
 
     # Whether the call at `site` reaches a method to copy, by its receiver's

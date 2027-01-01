@@ -52,6 +52,8 @@ module Sparkle
     @file = ""
     @uses = [] of String
     @stub_names = Set(String).new
+    # The names whose calls are undecided, in a probe too.
+    @undecided = Set(String).new
     @plain = Set({String, Int32, Int32}).new
     @probes = {} of {String, Int32, Int32} => Expr
     @narrowing = {} of UInt64 => {Int32, Int32}
@@ -61,7 +63,7 @@ module Sparkle
     # type-checking round: `yield a` is `a`, and a call to a method named
     # in `names` drops its block, unless its name position is in `plain`.
     def stub(names : Set(String), plain : Set({String, Int32, Int32}), probes : Hash({String, Int32, Int32}, Expr) = {} of {String, Int32, Int32} => Expr) : self
-      @stub_names = names
+      @stub_names = @undecided = names
       @plain = plain
       @probes = probes
       self
@@ -1116,7 +1118,7 @@ module Sparkle
     # the inliner has not decided yet: lowered as a call, so that the type
     # checker types its receiver.
     private def undecided?(c : Call) : Bool
-      @stub_names.includes?(c.name) && !@plain.includes?({@file, c.name_line, c.name_col})
+      @undecided.includes?(c.name) && !@plain.includes?({@file, c.name_line, c.name_col})
     end
 
     # Whether `c` is a bare `x.name` that the type checker found to be a field.
