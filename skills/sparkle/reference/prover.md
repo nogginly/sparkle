@@ -377,6 +377,49 @@ main.spk:19:5: expects @items.size > 0 of Stack.pop: counterexample
 - In a loop, say what stays true of the object: `maintains stack.size == i`, where `size` is a getter.
 - To prove a call on an object you were given, state what you need in your own `expects`, through a getter, or test it first and handle the other case. Read the getter once, into a local, and test and pass that: `left = item.count`, then `if n <= left`. The prover takes two reads of `item.count` for the same number only if nothing but the constructor assigns `@count`. The prover does not know that object's state, so the call itself stays `not covered`.
 
+### A result that is a value or an error
+
+A method that gives one of two things can return an object, and promise that it never holds both. Write the promise once, on the type: `maintains` for those who read it, `expects` for those who make it.
+
+```crystal
+class Answer
+  maintains @error.nil? || @value == 0
+
+  getter value : Int64
+  getter error : String?
+
+  def self.new(value : Int64, error : String?)
+    expects error.nil? || value == 0
+    @value = value
+    @error = error
+  end
+end
+
+primitive Maths
+  def sum(numbers : Array(Int64)) : Answer
+    guarantees numbers.size > 0 || result.value == 0
+
+    total = Answer.new(0, nil)
+    numbers.each do |n|
+      value, over = total.value.addc(n)
+      total = over ? Answer.new(0, "too large") : Answer.new(value, nil)
+      break if over
+    end
+    total
+  end
+end
+```
+
+```prove
+main.spk:2:13: maintains @error.nil? || @value == 0 after Answer.new: proved
+main.spk:16:16: guarantees numbers.size > 0 || result.value == 0: proved
+main.spk:21:22: expects error.nil? || value == 0 of Answer.new: proved
+```
+
+This works while only the constructor sets the fields. `sum` need not repeat the promise: `guarantees result.error.nil? || result.value == 0` now holds whatever its body does, and the report says so.
+
+Without the `maintains`, each method must promise it, and so must a loop that replaces the object, as in `maintains total.error.nil? || total.value == 0`. Otherwise the report has a counterexample after the loop.
+
 ## Refusing what does not fit
 
 `expects` stops the program when the caller breaks it. To refuse instead, use `addc`: the prover knows whether the sum fitted, and the sum when it did.
@@ -642,7 +685,7 @@ A clause with one of these is `not covered`:
 | calls your own method with an argument | `ok?(result)` |
 | calls another object's getter, for a field that can change | `result == b.n`, where a method assigns `@n` |
 
-A getter of a field that only the constructor sets does work, if the field is an integer, a `Bool`, an enum or a `String`. So a search can promise what it found:
+A getter of a field that only the constructor sets does work, if the field holds an integer, a `Bool`, an enum, a `String` or an object, or may be nil. So a search can promise what it found:
 
 ```crystal
 class val Job

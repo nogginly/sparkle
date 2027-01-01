@@ -250,6 +250,8 @@ module Sparkle
     # computed on entry, whatever the clause tests before it uses them.
     @early = [] of String
     @lenient = false
+    # Whether what an object's type maintains is being read.
+    @ruling = false
 
     # Whether the clause being read may be another type's or method's, so
     # that `@types` does not speak for its names.
@@ -438,6 +440,7 @@ module Sparkle
     private def starts(decl : TypeDecl, m : Method, label : String) : Nil
       m.params.each { |param| input(param.name, param.name, param.type, unshared_cap?(param.type)) }
       @params = m.params.compact_map { |param| unshared_cap?(param.type) ? @vars[param.name]?.try(&.array) : nil }.to_set
+      @params.concat(m.params.compact_map { |param| @vars["#{param.name}.args"]?.try(&.array) })
       @kept = kept_locals(m)
       @kept_ids = Set(String).new
       @shared = {} of String => Array(String)
@@ -611,6 +614,9 @@ module Sparkle
     # An input of the method: a parameter, or a field's value on entry.
     # `unshared` says no other reference can change it, when an array.
     private def input(name : String, symbol : String, type : TypeNode?, unshared = false) : Nil
+      if type.is_a?(NamedType) && type.name == "Env" && !@named.has_key?("Env") && !name.starts_with?('@')
+        return input("#{name}.args", "args", NamedType.new(0, 0, "Array", [NamedType.new(0, 0, "String")] of TypeNode, "val"), true)
+      end
       if array?(type)
         sym = symbol("#{symbol}_size")
         @decls << "(declare-const #{sym} Int)"
@@ -1599,6 +1605,13 @@ module Sparkle
       end
     end
 
+    # `env.args`, of a parameter that is the program's `Env`: one array,
+    # which never changes; nil for any other call.
+    private def env_args(e : Call) : Term?
+      recv = e.recv
+      @vars["#{recv.name}.args"]? if recv.is_a?(Ident) && e.name == "args" && e.args.empty? && e.named.empty?
+    end
+
     # `P.name` read in place, for a getter of the primitive `P`. One that
     # returns an object is walked as a call, which can follow it.
     private def primitive_getter(e : Call) : Term?
@@ -1613,7 +1626,7 @@ module Sparkle
     end
 
     private def call(e : Call) : Term
-      if known = nil_test(e) || member_test(e) || read_call(e) || type_bound(e)
+      if known = env_args(e) || nil_test(e) || member_test(e) || read_call(e) || type_bound(e)
         return known
       end
       recv = e.recv
@@ -2699,7 +2712,10 @@ module Sparkle
     end
 
     private def object_term(id : String) : Term
-      Term.new(fresh("object").text, true, object: id, present: "true")
+      decl = @objects[id]
+      made = Term.new(fresh("object").text, true, object: id, present: "true", kind: (decl.name if decl.tparams.empty?))
+      lasting(decl, made, state(id))
+      made
     end
 
     # A new object whose constructor the walk could not follow, with
@@ -3218,6 +3234,7 @@ module Sparkle
              when IVarRef   then @vars["@#{e.name}"]?
              when ResultRef then @vars["result"]?
              when FieldRead then field_of(e)
+             when Call      then env_args(e)
              end
       term if term && (id = term.array) && @vars.has_key?(id)
     end
