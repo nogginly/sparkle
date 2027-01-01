@@ -178,6 +178,45 @@ main.spk:4:16: guarantees result <= last - first + 1: counterexample, when first
 
 `n = 3` cannot happen, as the loop stops at 2. But nothing written says so: `n > last` is all the prover has, and 3 is more than 1. When a counterexample shows a value that your loop never reaches, a `maintains` is missing, and that value names it. Say how far `n` gets, with `maintains total <= n - first, n <= last + 1`. Now all of it is proved. The same goes for `until` and `loop do`; changing the kind of loop adds nothing.
 
+A flag set just before `break` needs a line too. `maintains !found` says that no pass ends with it set, so where it is set, the loop was left by the `break`, with `j < words.size`:
+
+```crystal
+class Finder
+  def after(words : box Array(String), at : USize) : USize
+    expects at <= words.size
+    guarantees result <= words.size
+    j = at
+    found = false
+    while j < words.size
+      maintains j <= words.size, !found
+      if (words[j]? || "") == ";"
+        found = true
+        break
+      end
+      j += 1
+    end
+    found ? j + 1 : j
+  end
+end
+
+actor Main
+  def self.new(env : Env)
+    env.out <~ print("#{Finder.new.after(["a", ";", "b"], 0)}")
+  end
+end
+```
+
+```text
+2
+```
+
+```prove
+main.spk:4:16: guarantees result <= words.size: proved
+main.spk:15:13: overflow: proved
+```
+
+An `overflow` whose counterexample is the largest value of a type, such as `at = 18446744073709551615` for `at + 1`, is seldom a limit of the prover. Say that it cannot be: `expects at < words.size`, or `expects at < USize.max_value`, on that method and on each that passes `at` along.
+
 ## Loops that call your methods
 
 The prover does not look inside a method that a loop calls. It relies on what the method `guarantees`, and takes any field the method may change to be unknown. So a loop's `maintains` about a field needs a `guarantees` about the same field on each method it calls, and on each method those call:
