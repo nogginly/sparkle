@@ -188,6 +188,9 @@ module Sparkle
       if excerpt && (missing = NO_BODY.match(m[5]))
         signature(lines[i + 1], missing[1], pony_dirs).try { |sig| out << "#{indent}    the type it includes requires it: write `#{sig}`" }
       end
+      if excerpt && (called = NO_METHOD.match(m[5])) && lines[i + 1].byte_slice(0, m[4].to_i - 1).ends_with?("self.")
+        out << "#{indent}    this object has no method `#{called[1]}`. One declared `def self.#{called[1]}` is called on its type, as in `App.#{called[1]}(…)`"
+      end
       parts_note(m[5], lines[i + 1], names).try { |note| out << "#{indent}    #{note}" } if excerpt
       out << "#{indent}    `times` and ranges count in `USize`: convert first, as in `n.to_usize.times`" if m[2].ends_with?("collections/range.pony")
       optional_note(m[5], lines[i + 1], m[4].to_i).try { |note| out << "#{indent}    #{note}" } if excerpt
@@ -259,6 +262,7 @@ module Sparkle
     end
 
     UNCONSTRAINED = /([A-Z]\w*) #any is not a subtype of .*: the subtype has no constraint\z/
+    NO_METHOD     = /\Acan't find declaration of '([a-z_]\w*)'\z/
     NO_QUERY      = /\Acouldn't find 'is_([a-z_][a-z0-9_]*)' in '[^']+'\z/
     NO_PART       = /\Acouldn't find '_1' in '([^']+)'\z/
     BLOCK_PARAMS  = /(?:\bdo|\{)\s*\|([^|]*,[^|]*)\|/

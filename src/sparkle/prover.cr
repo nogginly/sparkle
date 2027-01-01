@@ -501,6 +501,7 @@ module Sparkle
       m = @method || return
       decl = @decl || return
       result = result.copy_with(present: "true") if result && result.present.nil? && never_nil?(m.ret)
+      result = result.copy_with(kind: kind(without_nil(m.ret))) if result && result.present == "false"
       @result = result.try { |found| held_as(found, m.ret) }
       where = at ? " (return at #{at.line}:#{at.col})" : ""
       @promising = true
@@ -684,7 +685,25 @@ module Sparkle
 
     # `value` held by a variable of the type `type`.
     private def held_as(value : Term, type : TypeNode?) : Term
+      parts = value.parts
+      if type.is_a?(TupleType) && parts && parts.size == type.types.size
+        value = value.copy_with(parts: parts.zip(type.types).map { |part, each| held_as(part, each) })
+      end
+      held = kind(without_nil(type))
+      value = value.copy_with(kind: held) if held && (changing?(held) || (held == "String" && value.present == "false"))
       optional?(type) ? value.widened : value
+    end
+
+    # Whether values of the kind `name` are strings that can change.
+    private def changing?(name : String?) : Bool
+      !name.nil? && name.ends_with?(" String")
+    end
+
+    # `v` assigned to a local that held `old`: where that was a string that
+    # could change, so is `v`.
+    private def held_like(v : Term, old : Term?) : Term
+      return v if old.nil? || v.kind != "String" || old.kind == "String"
+      v.copy_with(kind: old.kind)
     end
 
     private def optional?(type : TypeNode?) : Bool
@@ -1273,8 +1292,10 @@ module Sparkle
       when "&&", "||"                       then logical(e)
       when "==", "!=", "<", "<=", ">", ">=" then comparison(e)
       when "+", "-", "*", "/", "%"
-        @stirred ||= Smt.integer(e.checked).nil?
-        arithmetic(e, e.op, value(e.left), value(e.right), Smt.integer(e.checked))
+        l, r = value(e.left), value(e.right)
+        text = e.op == "+" ? joined(l, r) : nil
+        @stirred ||= text.nil? && Smt.integer(e.checked).nil?
+        text || arithmetic(e, e.op, l, r, Smt.integer(e.checked))
       when "&+", "&-", "&*"
         type = Smt.integer(e.wraps) || @clause_types[e.object_id]?
         @stirred ||= type.nil?
@@ -1348,7 +1369,7 @@ module Sparkle
     # object: `==` says its contents are equal now, which one variable for
     # both would make true for good.
     private def contents?(t : Term) : Bool
-      !t.array.nil? || !t.object.nil? || unbounded?(t)
+      !t.array.nil? || !t.object.nil? || (t.int && unbounded?(t))
     end
 
     # Bounds each side of a comparison by the type of the other, which is
@@ -1463,7 +1484,10 @@ module Sparkle
              end
       return write(target, v) unless name
       v = v.copy_with(object: nil) unless target.is_a?(Ident)
-      v = v.widened if optional?(e.type) || (e.type.nil? && @vars[name]?.try(&.optional?))
+      type = target.is_a?(IVarRef) ? field_type(target) : e.type
+      v = held_as(v, type)
+      v = held_like(v, @vars[name]?) unless target.is_a?(IVarRef)
+      v = v.widened if type.nil? && @vars[name]?.try(&.optional?)
       v = Term.new("false", false, present: v.present) if v.present == "false" && truth?(e.type, @vars[name]?)
       int = Smt.integer(e.type) || @types[name]? || value_type(e.value)
       if int && v.int
@@ -1566,6 +1590,8 @@ module Sparkle
         array_call(e, arr)
       elsif recv && (size = string_size(e, recv))
         size
+      elsif recv && (field = lasting_field(e))
+        field
       elsif (recv.nil? || recv.is_a?(SelfRef)) && e.args.empty? && e.named.empty? && (body = getter(e.name))
         inline(body)
       elsif recv.is_a?(TypeRef) && e.args.empty? && e.named.empty?
@@ -1657,8 +1683,8 @@ module Sparkle
       recv = e.recv
       found = @predicates[e.name]? || return
       return if recv.nil? || recv.is_a?(SelfRef | TypeRef) || !e.args.empty? || e.block || callee(e)
-      return unless recv.is_a?(Ident | IVarRef | ResultRef | Old | Paren)
-      v = value(recv)
+      return unless recv.is_a?(Ident | IVarRef | ResultRef | Old | Paren | Call)
+      v = (recv.is_a?(Call) ? lasting_field(recv) : value(recv)) || return
       enum_name = v.members || return
       wanted = found.find { |_, shown| shown.starts_with?("#{enum_name}::") } || return
       place = @enums[enum_name].index(wanted[1].lchop("#{enum_name}::")) || return
@@ -3693,8 +3719,9 @@ module Sparkle
         base = @facts.size
         rely(block.maintains)
         held = @facts[base..]
-        names = params.map do |param|
-          term = fresh(param.name, param.int)
+        element = source.try { |id| @elements[id]? }
+        names = params.map_with_index do |param, i|
+          term = fresh(param.name, param.int, i == 0 && kind(element) ? element : nil)
           param.low.try { |low| @facts << "(<= #{low} #{term.text})" }
           param.high.try { |high| @facts << "(< #{term.text} #{high})" }
           @vars[param.name] = term

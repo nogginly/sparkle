@@ -375,7 +375,7 @@ main.spk:19:5: expects @items.size > 0 of Stack.pop: counterexample
 - It knows what an actor's constructor left at the first message sent to it, by the method that made it: after `p = Producer.new(sink)`, `p <~ start` may expect `@sent == 0`. Give `p` to another actor first and it does not, as that one may send a message sooner.
 - It follows an object of a `class` while only your locals refer to it. Store it in a field or an array, or send it to an actor, and the report says `not covered`, with the line where it lost track.
 - In a loop, say what stays true of the object: `maintains stack.size == i`, where `size` is a getter.
-- To prove a call on an object you were given, state what you need in your own `expects`, through a getter, or test it first and handle the other case. Read the getter once, into a local, and test and pass that: `left = item.count`, then `if n <= left`. The prover does not take two reads of `item.count` for the same number. The prover does not know that object's state, so the call itself stays `not covered`.
+- To prove a call on an object you were given, state what you need in your own `expects`, through a getter, or test it first and handle the other case. Read the getter once, into a local, and test and pass that: `left = item.count`, then `if n <= left`. The prover takes two reads of `item.count` for the same number only if nothing but the constructor assigns `@count`. The prover does not know that object's state, so the call itself stays `not covered`.
 
 ## Refusing what does not fit
 
@@ -624,7 +624,7 @@ For an optional string, rule `nil` out first: `guarantees result.nil? || result.
 
 Say how far a loop over a string got. A checksum that promises `@count == text.size` is known to have read every byte; without that, a loop that never runs keeps its other promises. What the bytes add up to is for the specs to check.
 
-An interpolation has at least the bytes written around it: `"#{n} jobs".size >= 5`. What `s + t` or `lower` gives is a string the prover knows nothing about.
+An interpolation has at least the bytes written around it: `"#{n} jobs".size >= 5`. `s + t` has the size of the two together. What `lower` gives is a string the prover knows nothing about.
 
 ## What it cannot model
 
@@ -640,7 +640,35 @@ A clause with one of these is `not covered`:
 | asks for an order other than of integers, compared directly | `@xs.sorted? { \|a, b\| a.score < b.score }` |
 | looks for a float or an object | `@items.includes?(item)` |
 | calls your own method with an argument | `ok?(result)` |
-| calls another object's getter | `result == b.n`, for a parameter `b` |
+| calls another object's getter, for a field that can change | `result == b.n`, where a method assigns `@n` |
+
+A getter of a field that only the constructor sets does work, if the field is an integer, a `Bool`, an enum or a `String`. So a search can promise what it found:
+
+```crystal
+class val Job
+  getter name : String
+
+  def val self.new(name : String)
+    @name = name
+  end
+end
+
+primitive Jobs
+  def find(jobs : box Array(Job), name : String) : Job?
+    guarantees result.nil? || result.name == name
+
+    jobs.each do |job|
+      return job if job.name == name
+    end
+    nil
+  end
+end
+```
+
+```prove
+main.spk:11:16: guarantees result.nil? || result.name == name (return at 14:7): proved
+main.spk:11:16: guarantees result.nil? || result.name == name: proved
+```
 
 Say it with integers, `Bool`s, `nil`, enum members or an array's size if you can. Otherwise keep the clause, which runs, and test it in a spec.
 
