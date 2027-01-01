@@ -164,6 +164,7 @@ module Sparkle
         end
       end
       @probes.delete(key)
+      outdated(call)
       copier = Copier.new(self, site, m, entry.file, next_tag, types, receiver, entry.owner)
       if setter = site.setter
         setter.call(copier.value)
@@ -172,6 +173,14 @@ module Sparkle
         body[site.index, 1] = copier.statements
       end
       true
+    end
+
+    # Drops the probes of the calls whose block holds `call`, which is about
+    # to be replaced there; `decide` makes them anew.
+    private def outdated(call : Call) : Nil
+      @probes.reject! do |_, probe|
+        Walk.find(probe) { |e| e.is_a?(Call) && !e.same?(call) && {e.name, e.name_line, e.name_col} == {call.name, call.name_line, call.name_col} }
+      end
     end
 
     # Whether the call at `site` reaches a method to copy, by its receiver's
@@ -479,6 +488,9 @@ module Sparkle
 
       # `types` gives the type each type variable of the method stands for;
       # `owner` is the type that declares the method.
+      # How many statements of the copy bind its receiver and arguments.
+      @bound = 0
+
       def initialize(@inliner : Inliner, @site : Site, @method : Method, @file : String, @tag : String, @types : Hash(String, TypeNode) = {} of String => TypeNode, @receiver_type : TypeNode? = nil, @owner : TypeDecl? = nil)
         @receiver = "#{@tag}self"
         @locals = @method.params.map(&.name).to_set
@@ -516,16 +528,34 @@ module Sparkle
       # statement gives the method's value.
       def value : Expr
         call = @site.call
-        Sequence.new(call.line, call.col, statements, asks: asks)
+        Sequence.new(call.line, call.col, statements, asks: asks, bound: @bound, reads: reads?)
       end
 
-      # For `a.includes?(x)`, the call that the copy stands for, on its own
-      # locals.
+      # The methods of an array whose answer the prover knows more of than
+      # their bodies tell it.
+      ASKS = %w[includes? index sort sort_by map select reject]
+
+      # For one of `ASKS`, the call that the copy stands for, on its own
+      # locals. One whose block may `break` gives something else.
       private def asks : Call?
         call = @site.call
-        return unless call.name == "includes?" && @method.params.size == 1
+        return unless ASKS.includes?(call.name) && (call.block.nil? || call.block.try(&.body.none? { |stmt| Walk.find(stmt, &.is_a?(Break)) }))
         at = {call.line, call.col}
-        Call.new(*at, Ident.new(*at, @receiver), call.name, [Ident.new(*at, @tag + @method.params[0].name)] of Expr, [] of NamedArg, nil, true, call.name_line, call.name_col)
+        args = @method.params.map { |param| Ident.new(*at, @tag + param.name).as(Expr) }
+        Call.new(*at, Ident.new(*at, @receiver), call.name, args, [] of NamedArg, nil, true, call.name_line, call.name_col)
+      end
+
+      # The prelude's methods that only read an array of plain values.
+      READERS = %w[includes? index sort join sum min? max? first? last? empty?]
+
+      # Whether the copy, past its bound locals, changes nothing that the
+      # caller can see.
+      private def reads? : Bool
+        call = @site.call
+        type = @receiver_type
+        type = type.right if type.is_a?(ArrowType)
+        return false unless call.block.nil? && READERS.includes?(call.name) && type.is_a?(NamedType) && type.name == "Array"
+        !Reach.array(type.args[0]?).nil?
       end
 
       # The receiver and arguments bound to fresh locals, then the copied body.
@@ -562,6 +592,7 @@ module Sparkle
         if call.args.size > @method.params.size
           raise ParseError.new("`#{call.name}` takes #{@method.params.size} arguments, not #{call.args.size}", call.name_line, call.name_col)
         end
+        @bound = out.size
         out << Assign.new(*at, Ident.new(*at, flag), BoolLit.new(*at, false), nil) if flag
         if (holder = @out) && (type = @out_type)
           held = Copier.nilable?(type) ? type : UnionType.new(*at, [type, NamedType.new(*at, "Nil")] of TypeNode)
@@ -961,7 +992,7 @@ module Sparkle
         in Unreachable      then Unreachable.new(*at(e), ty(e.type))
         in Yield            then yield_value(e)
         in Return           then raise ParseError.new("`return` inside an expression in a yielding method is not supported yet", e.line, e.col)
-        in Sequence         then Sequence.new(*at(e), stmts(e.body), e.maintains, e.label, e.asks.try { |call| copy(call).as(Call) })
+        in Sequence         then Sequence.new(*at(e), stmts(e.body), e.maintains, e.label, e.asks.try { |call| copy(call).as(Call) }, e.bound, e.reads)
         in Checkpoint       then Checkpoint.new(*at(e), clauses(e.clauses), stmts(e.checks))
         in RunOnce          then RunOnce.new(*at(e), stmts(e.body))
         in Break, Next

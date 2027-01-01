@@ -926,5 +926,25 @@ describe "end to end" do
       code.should eq(0), err
       stdout.should eq "||0,1,2,\n||1,2,\n|2,|2,\n2,|2,3,|\n2,3,|2,3,4,|\n0\nonce 1\nonce 2\ntop 1\ntop 0\n"
     end
+
+    it "runs a block whose value comes from calls with copies of their own" do
+      source = <<-SPK
+        actor Main
+          def self.new(env : Env)
+            xs = [3, 1, 2]
+            ys = [5, 6]
+            env.out <~ print(xs.map { |x| xs.sum + x }.join(","))
+            env.out <~ print(xs.map { |x| ys.first? || 0 }.join(","))
+            env.out <~ print(xs.map { |x| xs.index(x) || 9_usize }.join(","))
+            env.out <~ print(xs.map { |x| xs.select { |y| y > x }.size }.join(","))
+            env.out <~ print(xs.map { |x| ys.map { |y| [y, x].map { |z| z + ys.sum }.sum }.sum }.join(","))
+            env.out <~ print(xs.sort_by { |x| ys.index(x + 4) || 7_usize }.join(","))
+          end
+        end
+        SPK
+      code, stdout, err = run_source(source)
+      code.should eq(0), err
+      stdout.should eq "9,7,8\n5,5,5\n0,1,2\n0,2,1\n61,57,59\n1,2,3\n"
+    end
   end
 end
