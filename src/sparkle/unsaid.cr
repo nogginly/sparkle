@@ -5,8 +5,9 @@ module Sparkle
   # that a clause after the loop may fail for want of more.
   class Prover
     # A local or field `name` that the loop at `where` may change, the
-    # symbol of its value from there on, and the loop's clauses that name it.
-    record Unsaid, symbol : String, name : String, where : String, said : Array(String)
+    # symbol of its value from there on, and the loop's clauses that name it. It is
+    # `past` once a loop after that one changes `name` too.
+    record Unsaid, symbol : String, name : String, where : String, said : Array(String), past : Bool = false
 
     # Notes the locals and fields that held another value in `before`, and
     # what the clauses of the loop at `where` say of each. A loop of a
@@ -17,6 +18,8 @@ module Sparkle
       @vars.each do |key, term|
         next if before[key]?.nil? || before[key].text == term.text || term.text.empty?
         next unless name = shown_name(key)
+        around = @loops.map(&.where)
+        @unsaid.map! { |each| each.name == name && !around.includes?(each.where) ? each.copy_with(past: true) : each }
         @unsaid << Unsaid.new(term.text, name, where, said.select(&.[1].includes?(name)).map(&.[0]))
       end
     end
@@ -48,7 +51,8 @@ module Sparkle
     end
 
     # What the claim of `obligation` rests on: its value is in the claim, or
-    # the clause names it and a fact speaks of its value. A loop's own
+    # the clause names it, no later loop changes it, and a fact speaks of
+    # its value. A loop's own
     # clause needs no telling what the loop says.
     private def rests_on(obligation : Obligation) : Array(Unsaid)
       query = obligation.query
@@ -56,7 +60,7 @@ module Sparkle
       symbols = mentioned(query, Set(String).new)
       obligation.unsaid.select do |each|
         next if !each.said.empty? && obligation.what.includes?(each.where)
-        symbols.includes?(each.symbol) || (obligation.speaks.includes?(each.name) && query.facts.any?(&.matches?(/\b#{each.symbol}\b/)))
+        symbols.includes?(each.symbol) || (!each.past && obligation.speaks.includes?(each.name) && query.facts.any?(&.matches?(/\b#{each.symbol}\b/)))
       end
     end
   end

@@ -484,7 +484,7 @@ describe "modifies" do
           end
         end
         SPK
-      proves(count.sub("EXTRA", ""), "guarantees").should eq ["guarantees result <= last - first + 1: counterexample, when first = 1, last = 1, n = 3, total = 2"]
+      proves(count.sub("EXTRA", ""), "guarantees").should eq ["guarantees result <= last - first + 1: counterexample, when first = 1, last = 1, n = 3, total = 2; the loop at 7:5 may change `total`, and all it maintains of it is `total <= n - first`"]
       proves(count.sub("EXTRA", ", n <= last + 1"), "guarantees").should eq ["guarantees result <= last - first + 1: proved"]
     end
 
