@@ -33,9 +33,11 @@ module Sparkle::Hunt
 
       class Pile
         @items : Array(Int32) = [] of Int32
+        getter pushed : USize = 0
 
         def ref push(x : Int32)
           @items.push(x)
+          @pushed = @pushed &+ 1
         end
 
         def ref pop : Int32
@@ -327,7 +329,7 @@ module Sparkle::Hunt
       when 0 then "\"\""
       when 1 then "\"ab\""
       when 2 then "\"x\#{#{expr("int", 0)}}\""
-      else        "(@s + #{text(depth - 1)})"
+      else        "(@s + #{["\"\"", "\"x\"", "\"ab\""].sample(@random)})"
       end
     end
 
@@ -355,6 +357,7 @@ module Sparkle::Hunt
     end
 
     private def statement(indent : Int32, depth : Int32) : Nil
+      return piles(indent) if @scope.has_key?("p") && !@in_each && @random.rand < 0.25
       case @random.rand(26)
       when 0, 1, 2    then declare(indent)
       when 3, 4, 5, 6 then assign(indent)
@@ -388,7 +391,7 @@ module Sparkle::Hunt
     # A local that keeps what something holds now.
     private def snapshot(indent : Int32) : Nil
       sources = @scope.select { |name, type| type.in?("int", "size", "bool") && name.matches?(/\A(?:@|v)/) }.keys
-      sources.concat(%w[p.size q.size]) if @scope.has_key?("p")
+      sources.concat(%w[p.size q.size p.pushed q.pushed]) if @scope.has_key?("p")
       source = sources.push("@xs.size").sample(@random)
       made = name("z")
       put(indent, "#{made} = #{source}")
@@ -408,7 +411,7 @@ module Sparkle::Hunt
       when 4 then piles(indent)
       else        loop_(indent, depth)
       end
-      sources = @touched[from..].select { |each| (type = outer[each.chomp(".size")]? || (each == "@xs.size" ? "array" : nil)) && type != "text" && type != "opt" }
+      sources = @touched[from..].select { |each| (type = outer[each.split('.')[0]]? || (each == "@xs.size" ? "array" : nil)) && type != "text" && type != "opt" }
       sources.uniq.sample(3, @random).each do |source|
         made = name("z")
         @lines.insert(at, "#{" " * indent}#{made} = #{source}")
@@ -497,7 +500,7 @@ module Sparkle::Hunt
       @loops += 1
       i = name("i")
       put(indent, "#{i} : USize = 0")
-      put(indent, "while #{i} < #{[expr("size", 0), "#{array}.size"].sample(@random)}")
+      put(indent, "while #{i} < #{@random.rand < 0.6 ? "#{1 + @random.rand(4)}_usize" : [expr("size", 0), "#{array}.size"].sample(@random)}")
       outer = @scope.dup
       @scope[i] = "size"
       claims = -> { (1 + @random.rand(3)).times { put(indent + 2, "maintains #{claim(nil, false)}") } }
@@ -543,7 +546,7 @@ module Sparkle::Hunt
     private def piles(indent : Int32) : Nil
       return assign(indent) if @in_each || !@scope.has_key?("p")
       a, b = %w[p q].sample(@random), %w[p q].sample(@random)
-      @touched << "p.size" << "q.size"
+      @touched << "p.size" << "q.size" << "p.pushed" << "q.pushed"
       case @random.rand(8)
       when 0, 1, 2 then put(indent, "#{a}.push(#{expr("int", 0)})")
       when 3       then put(indent, "#{a}.pop if #{b}.size > 0")

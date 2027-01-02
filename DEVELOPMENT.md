@@ -182,6 +182,18 @@ flowchart LR
 - `src/hunt/writer.cr` writes the programs, `src/hunt/hunter.cr` judges them. **When the prover learns a type or a method, teach the writer to use it**: the hunt says nothing of what it never writes.
 - `spec/hunt_spec.cr` hunts in two seeds, and checks that a prover which lies is caught.
 - It compares proofs with runs, so it cannot find a mistake that both share, nor a clause that says less than its author meant.
+- **How far to trust it.** A hunt that finds nothing is only as good as what it would have found, so six mistakes were planted in the prover, one at a time, and hunted from seed 7000, where the real prover has no false proof:
+
+  | Planted mistake | Programs that show it |
+  |---|---|
+  | What a branch assumes stays true after it | 34 of 41 |
+  | A loop's `break` is forgotten after the loop | 6 of 41 |
+  | An `Int32`'s largest value is off by one | 4 of 41 |
+  | An array changed in a loop keeps its size | 3 of 70 |
+  | A call leaves one field as it was | 2 of 70 |
+  | An object changed in a loop keeps its fields | 0 of 70 |
+
+  A mistake about one rare combination needs hundreds of programs, or a spec that names it.
 
 ### Fixtures
 
