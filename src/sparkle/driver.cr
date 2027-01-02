@@ -274,7 +274,8 @@ module Sparkle
     private def self.proof(path : String, err : IO, empties : Bool = false) : Proof?
       project = load_project(path, err, lower_contracts: false) || return
       wrapping = wrapping_of(project)
-      coverage = project.units.last.files.flat_map { |i| Coverage.entries(project.files[i], project.programs[i]) }
+      rules = Coverage.rules(project.files, project.programs)
+      coverage = project.units.last.files.flat_map { |i| Coverage.entries(project.files[i], project.programs[i], rules) }
       current = 0
       session = Ponyc::Session.new(project.home)
       begin

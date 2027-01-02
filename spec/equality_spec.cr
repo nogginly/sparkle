@@ -171,6 +171,39 @@ describe "comparing by value" do
         SPK
     end
 
+    it "compares optionals after another part of a condition, and a local that part narrows" do
+      compares("one = Slot.new(1)\ntwo = Slot.new(2)\n", {
+        "one.same?(one, 1)"    => true,
+        "one.same?(two, 1)"    => false,
+        "one.holds?(1, two)"   => true,
+        "one.holds?(1, one)"   => false,
+        "one.holds?(nil, two)" => false,
+      }, <<-SPK)
+        class Slot
+          getter value : Int32?
+          getter size : Int32
+          def self.new(value : Int32)
+            @value = value
+            @size = value
+          end
+          def get : Int32?
+            @value
+          end
+          def same?(other : box Slot, least : Int32) : Bool
+            guarantees result == (@size >= least && @value == other.value)
+            mine = get
+            return true if @size >= least && mine == other.value
+            false
+          end
+          def holds?(wanted : Int32?, other : box Slot) : Bool
+            return true if wanted && other.size > 1 && @value == wanted
+            false
+          end
+        end
+
+        SPK
+    end
+
     it "sees through an alias" do
       compares("xs : Names = [\"a\"]\np : Pair = {1, 2}\nh : Hash(String, Pair) = {\"a\" => {1, 2}}\n", {
         "xs == [\"a\"]"          => true,

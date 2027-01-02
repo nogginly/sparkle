@@ -668,7 +668,7 @@ module Sparkle
     private def else_branch(e : If, value : Bool) : Node
       stmts = e.else_
       return none unless stmts
-      nxt = stmts.first
+      nxt = stmts.first?
       stmts.size == 1 && nxt.is_a?(If) && nxt.is_elsif ? if_(nxt, value) : seq(e, stmts, value)
     end
 

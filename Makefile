@@ -10,7 +10,7 @@ TOOLS_PONYC ?= .tools/ponyc
 PREFIX ?= $(HOME)/.local/sparkle
 SPARKLE_VERSION = $(shell sed -n 's/^version: *//p' shard.yml)
 
-.PHONY: ponyc ponyc-source ponyc-source-install ameba build test lint certify install uninstall clean distclean
+.PHONY: ponyc ponyc-source ponyc-source-install ameba build test lint hunt certify install uninstall clean distclean
 
 build:
 	@mkdir -p bin
@@ -29,6 +29,14 @@ test: build
 
 lint:
 	bin/ameba src spec
+
+# Looks for false proofs in COUNT random programs, from seed SEED on.
+SEED ?= $(shell date +%s)
+COUNT ?= 20
+
+hunt: build
+	@crystal build script/hunt.cr -o bin/hunt
+	bin/hunt bin/sparkle .hunt $(SEED) $(COUNT)
 
 certify: build
 	sh script/certify.sh .certify

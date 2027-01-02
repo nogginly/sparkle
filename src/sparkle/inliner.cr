@@ -392,55 +392,70 @@ module Sparkle
     # Each expression `e` holds in a value position, with a setter that
     # replaces it there. Statement lists are left to `each_body`.
     private def slots(e : Expr, & : Expr, Proc(Expr, Nil) -> Nil) : Nil
+      places(e).each { |place| yield place[0], place[1] }
       if one = single_slot(e)
         yield one[0], one[1]
         return
       end
       case e
       when Call
-        e.recv.try { |recv| yield recv, ->(x : Expr) { e.recv = x } }
-        e.args.each_index { |i| yield e.args[i], ->(x : Expr) { e.args[i] = x } }
-        e.named.each { |arg| yield arg.value, ->(x : Expr) { arg.value = x } }
+        e.recv.try { |recv| yield recv, ->(x : Expr) : Nil { e.recv = x } }
+        e.args.each_index { |i| yield e.args[i], ->(x : Expr) : Nil { e.args[i] = x } }
+        e.named.each { |arg| yield arg.value, ->(x : Expr) : Nil { arg.value = x } }
       when Index
-        yield e.recv, ->(x : Expr) { e.recv = x }
-        e.args.each_index { |i| yield e.args[i], ->(x : Expr) { e.args[i] = x } }
+        yield e.recv, ->(x : Expr) : Nil { e.recv = x }
+        e.args.each_index { |i| yield e.args[i], ->(x : Expr) : Nil { e.args[i] = x } }
       when Binary
-        yield e.left, ->(x : Expr) { e.left = x }
-        yield e.right, ->(x : Expr) { e.right = x }
+        yield e.left, ->(x : Expr) : Nil { e.left = x }
+        yield e.right, ->(x : Expr) : Nil { e.right = x }
       when Ternary
-        yield e.cond, ->(x : Expr) { e.cond = x }
-        yield e.then_, ->(x : Expr) { e.then_ = x }
-        yield e.else_, ->(x : Expr) { e.else_ = x }
+        yield e.cond, ->(x : Expr) : Nil { e.cond = x }
+        yield e.then_, ->(x : Expr) : Nil { e.then_ = x }
+        yield e.else_, ->(x : Expr) : Nil { e.else_ = x }
       when RangeLit
-        yield e.from, ->(x : Expr) { e.from = x }
-        yield e.to, ->(x : Expr) { e.to = x }
-      when ArrayLit then e.elems.each_index { |i| yield e.elems[i], ->(x : Expr) { e.elems[i] = x } }
+        yield e.from, ->(x : Expr) : Nil { e.from = x }
+        yield e.to, ->(x : Expr) : Nil { e.to = x }
+      when ArrayLit then e.elems.each_index { |i| yield e.elems[i], ->(x : Expr) : Nil { e.elems[i] = x } }
       when HashLit
-        e.keys.each_index { |i| yield e.keys[i], ->(x : Expr) { e.keys[i] = x } }
-        e.values.each_index { |i| yield e.values[i], ->(x : Expr) { e.values[i] = x } }
-      when TupleLit then e.items.each_index { |i| yield e.items[i], ->(x : Expr) { e.items[i] = x } }
+        e.keys.each_index { |i| yield e.keys[i], ->(x : Expr) : Nil { e.keys[i] = x } }
+        e.values.each_index { |i| yield e.values[i], ->(x : Expr) : Nil { e.values[i] = x } }
+      when TupleLit then e.items.each_index { |i| yield e.items[i], ->(x : Expr) : Nil { e.items[i] = x } }
       when StrLit
         e.parts.each_index do |i|
           part = e.parts[i]
-          yield part, ->(x : Expr) { e.parts[i] = x } if part.is_a?(Expr)
+          yield part, ->(x : Expr) : Nil { e.parts[i] = x } if part.is_a?(Expr)
         end
       end
+    end
+
+    # The value slots of what `e`, an assignment, writes: `xs` and `i` in
+    # `xs[i]! = v`, and `x` in `x.name = v`.
+    private def places(e : Expr) : Array({Expr, Proc(Expr, Nil)})
+      found = [] of {Expr, Proc(Expr, Nil)}
+      target = e.target if e.is_a?(Assign | OpAssign)
+      case target
+      when Index
+        found << {target.recv, ->(x : Expr) : Nil { target.recv = x }}
+        target.args.each_index { |i| found << {target.args[i], ->(x : Expr) : Nil { target.args[i] = x }} }
+      when FieldRead then found << {target.recv, ->(x : Expr) : Nil { target.recv = x }}
+      end
+      found
     end
 
     # The one value slot of a node that has one, with its setter.
     private def single_slot(e : Expr) : {Expr, Proc(Expr, Nil)}?
       case e
-      when Paren               then {e.expr, ->(x : Expr) { e.expr = x }}
-      when FieldRead           then {e.recv, ->(x : Expr) { e.recv = x }}
-      when Assign              then {e.value, ->(x : Expr) { e.value = x }}
-      when OpAssign            then {e.value, ->(x : Expr) { e.value = x }}
-      when Unary               then {e.operand, ->(x : Expr) { e.operand = x }}
-      when If                  then {e.cond, ->(x : Expr) { e.cond = x }}
-      when While               then {e.cond, ->(x : Expr) { e.cond = x }}
-      when Case                then {e.subject, ->(x : Expr) { e.subject = x }}
-      when Consume             then {e.expr, ->(x : Expr) { e.expr = x }}
-      when AsCast              then {e.expr, ->(x : Expr) { e.expr = x }}
-      when Return, Break, Next then e.value.try { |value| {value, ->(x : Expr) { e.value = x }} }
+      when Paren               then {e.expr, ->(x : Expr) : Nil { e.expr = x }}
+      when FieldRead           then {e.recv, ->(x : Expr) : Nil { e.recv = x }}
+      when Assign              then {e.value, ->(x : Expr) : Nil { e.value = x }}
+      when OpAssign            then {e.value, ->(x : Expr) : Nil { e.value = x }}
+      when Unary               then {e.operand, ->(x : Expr) : Nil { e.operand = x }}
+      when If                  then {e.cond, ->(x : Expr) : Nil { e.cond = x }}
+      when While               then {e.cond, ->(x : Expr) : Nil { e.cond = x }}
+      when Case                then {e.subject, ->(x : Expr) : Nil { e.subject = x }}
+      when Consume             then {e.expr, ->(x : Expr) : Nil { e.expr = x }}
+      when AsCast              then {e.expr, ->(x : Expr) : Nil { e.expr = x }}
+      when Return, Break, Next then e.value.try { |value| {value, ->(x : Expr) : Nil { e.value = x }} }
       end
     end
 
@@ -454,6 +469,7 @@ module Sparkle
       when Call              then e.block.try { |blk| yield blk.checks; yield blk.body }
       when Lambda            then yield e.checks; yield e.body
       when Sequence, RunOnce then yield e.body
+      when Checkpoint        then yield e.checks
       end
     end
 

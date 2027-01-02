@@ -74,7 +74,7 @@ module Sparkle
       return [] of Answer if queries.empty?
       answers = run(queries, timeout_ms, minimize: false)
       found = (0...queries.size).select { |i| answers[i].verdict == :counterexample && !queries[i].shown.empty? }
-      return answers if found.empty?
+      return answers if found.empty? || SMALLEST_MS == 0
       smallest = run(found.map { |i| queries[i] }, SMALLEST_MS, minimize: true)
       found.each_with_index do |i, k|
         answers[i] = smallest[k] if smallest[k].verdict == :counterexample && !smallest[k].values.empty?
@@ -120,8 +120,9 @@ module Sparkle
 
     ATTEMPTS = 3
 
-    # How long z3 may look for the smallest values of one counterexample.
-    SMALLEST_MS = 1000
+    # How long z3 may look for the smallest values of one counterexample. With
+    # 0, which the hunt for false proofs sets, it gives any that it finds.
+    SMALLEST_MS = ENV["SPARKLE_SMALLEST_MS"]?.try(&.to_i?) || 1000
 
     # What z3 prints for `script`, on its output and its errors. z3 can
     # crash, rarely, on a script it answers the next time, so it is asked

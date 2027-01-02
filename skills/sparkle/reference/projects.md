@@ -123,6 +123,7 @@ balance: 70
 - **State with rules of its own** gets a class, such as `Stack` with `push` and `pop`, and not a bare array handed from method to method. The class can state the rules once, and keep the array to itself, so `--prove` can drop more of its checks.
 - **A type that holds state** gets a `maintains` for what is always true of it.
 - **A method that changes state or computes a value** gets a `guarantees` for what it did, and an `expects` for what it needs.
+- **A rule about a result** belongs in a `maintains` on the result's type: `maintains @error == nil || @value == 0` on `Evaluation` speaks for every method that returns one.
 - **A plain getter, or a `Main` that prints,** needs none. Do not write a clause that says nothing, such as `guarantees true`, to satisfy `--strict`.
 - **An interface** needs no spec of its own: an example that sends to a stand-in tests the stand-in.
 - **Actors that work together** get one example with the real ones wired as `main.spk` does, and a stand-in only for the output.

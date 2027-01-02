@@ -43,8 +43,39 @@ module Sparkle
     #   place, and a setter that only assigns its argument;
     # - a method that cannot change its object and returns nothing, or a
     #   `String`, and a handler that does not change its actor's fields.
-    def self.entries(file : String, program : Program) : Array(Entry)
-      new(program).entries(file)
+    #
+    # `rules` are those of the types that the methods may return.
+    def self.entries(file : String, program : Program, rules = rules([file], [program])) : Array(Entry)
+      new(program, rules).entries(file)
+    end
+
+    # Where each `maintains` of a type was written, by the type's name.
+    alias Rule = Hash(String, Array({String, Int32, Int32}))
+
+    # The rules of the types of `programs`, read from `files`.
+    def self.rules(files : Array(String), programs : Array(Program)) : Rule
+      found = Rule.new
+      programs.each_with_index do |program, i|
+        program.items.each do |item|
+          found[item.name] = places(item.maintains, files[i]) if item.is_a?(TypeDecl) && !item.maintains.empty?
+        end
+      end
+      programs.each &.items.each do |item|
+        next if !item.is_a?(AliasDecl) || found.has_key?(item.name)
+        places = returned(item.type, found)
+        found[item.name] = places unless places.empty?
+      end
+      found
+    end
+
+    # Where the rule of `type`, or of the type that it is an optional of,
+    # was written.
+    def self.returned(type : TypeNode?, rules : Rule) : Array({String, Int32, Int32})
+      if type.is_a?(UnionType)
+        some = type.types.reject { |each| each.is_a?(NamedType) && each.name.in?("Nil", "None") }
+        type = some.size == 1 ? some[0] : nil
+      end
+      (type.is_a?(NamedType) ? rules[type.name]? : nil) || [] of {String, Int32, Int32}
     end
 
     # `contracts: 3 of 8 methods state one`; nil when none could.
@@ -62,7 +93,7 @@ module Sparkle
     @decls : Array(TypeDecl)
     @mutators : Set(String)
 
-    def initialize(program : Program)
+    def initialize(program : Program, @rules : Rule)
       @decls = program.items.select(TypeDecl)
       @mutators = @decls.flat_map(&.methods.select { |method| Contracts.changes?(method) }.map(&.name)).to_set.concat(MUTATORS)
     end
@@ -86,7 +117,7 @@ module Sparkle
         if cond.is_a?(Places)
           listed.concat(cond.items.compact_map { |item| field(item) })
         else
-          promises[place(clause, file)] = fields(decl, cond)
+          promises[Coverage.place(clause, file)] = fields(decl, cond)
         end
       end
       Entry.new(File.basename(file), m.name_line, m.name_col, label, clauses(decl, m, file), changes, promises, listed)
@@ -162,19 +193,20 @@ module Sparkle
     end
 
     # A handler cannot have `guarantees`, so the type's `maintains`, checked
-    # after it, speaks for it, unless its name starts with `_`.
+    # after it, speaks for it, unless its name starts with `_`. That of the
+    # type that a method returns speaks for the method.
     private def clauses(decl : TypeDecl, m : Method, file : String) : Array({String, Int32, Int32})
       found = m.expects + m.guarantees
       found += decl.maintains if m.kind == "be" && !m.name.starts_with?('_')
-      places(found, file)
+      Coverage.places(found, file) + Coverage.returned(m.ret, @rules)
     end
 
     # Where each of `clauses` was written.
-    private def places(clauses : Array(Clause), file : String) : Array({String, Int32, Int32})
+    def self.places(clauses : Array(Clause), file : String) : Array({String, Int32, Int32})
       clauses.map { |clause| place(clause, file) }
     end
 
-    private def place(clause : Clause, file : String) : {String, Int32, Int32}
+    def self.place(clause : Clause, file : String) : {String, Int32, Int32}
       (source = clause.source) ? {source.file, source.line, source.col} : {file, clause.line, clause.col}
     end
 
