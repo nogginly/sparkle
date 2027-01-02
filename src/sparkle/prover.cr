@@ -4439,9 +4439,11 @@ module Sparkle
 
     # The loops that may have lost what the claim needs.
     private def self.unsaid(o : Prover::Obligation) : String
-      o.unsaid.group_by(&.where).join do |where, found|
+      o.unsaid.group_by { |each| {each.where, each.said} }.join do |(where, said), found|
         names = found.map { |each| "`#{each.name}`" }.uniq!
-        "; #{where} may change #{names.join(" and ")}, and no `maintains` there names #{names.size == 1 ? "it" : "them"}"
+        them = names.size == 1 ? "it" : "them"
+        known = said.empty? ? "no `maintains` there names #{them}" : "all it maintains of #{them} is `#{said.join("`, `")}`"
+        "; #{where} may change #{names.join(" and ")}, and #{known}"
       end
     end
 

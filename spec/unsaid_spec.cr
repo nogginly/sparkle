@@ -60,9 +60,75 @@ describe "a clause that fails after a loop" do
       end
       SPK
       "6:16: guarantees @error == old(@error) || @error != \"\": counterexample; the loop at 8:5 may change `@error`, and no `maintains` there names it",
-      "15:16: guarantees @error == \"\": counterexample",
+      "15:16: guarantees @error == \"\": counterexample; the loop at 17:5 may change `@error`, and all it maintains of it is `error.size <= 4`",
       "25:16: guarantees result <= words.size: counterexample, when count = 2, words.size = 1; the block at 27:5 may change `count`, and no `maintains` there names it",
       "28:7: overflow: counterexample, when count = 18446744073709551615",
+    ]
+  end
+
+  it "shows what the loop says of it, where that is too little" do
+    failures(<<-SPK).should eq [
+      class Cursor
+        @at : USize = 0
+
+        def ref skip(text : String)
+          expects @at <= text.size
+          guarantees @at >= old(@at)
+          modifies @at
+          while @at < text.size
+            maintains @at <= text.size
+            break if text[@at]? != 32
+            @at += 1
+          end
+        end
+
+        def ref over(text : String)
+          modifies @at
+          while @at < text.size
+            maintains @at <= 3
+            @at += 1
+          end
+        end
+      end
+      SPK
+      "6:16: guarantees @at >= old(@at): counterexample, when @at = 1, @at in the loop = 0; the loop at 8:5 may change `@at`, and all it maintains of it is `@at <= text.size`",
+      "18:17: maintains @at <= 3 on entry to the loop at 17:5: counterexample, when @at = 4",
+      "18:17: maintains @at <= 3 after a pass of the loop at 17:5: counterexample, when @at in the loop = 3",
+    ]
+  end
+
+  it "leaves the loop of another method to that method's lines" do
+    failures(<<-SPK).should eq [
+      class Answer
+        getter value : USize
+
+        def self.new(value : USize)
+          @value = value
+        end
+      end
+
+      class Reader
+        @at : USize = 0
+
+        def ref outer : Answer
+          guarantees @at >= old(@at)
+          modifies @at
+          inner
+        end
+
+        def ref inner : Answer
+          guarantees @at <= 9
+          modifies @at
+          @at = 0
+          while @at < 5
+            @at += 1
+          end
+          Answer.new(@at)
+        end
+      end
+      SPK
+      "13:16: guarantees @at >= old(@at): counterexample, when @at = 6",
+      "19:16: guarantees @at <= 9: counterexample, when @at in the loop = 10; the loop at 22:5 may change `@at`, and no `maintains` there names it",
     ]
   end
 end
