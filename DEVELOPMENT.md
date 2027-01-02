@@ -103,6 +103,7 @@ Path             | Holds
 `spec/fixtures/` | Programs that must fail to compile, for the diagnostics specs
 `examples/`      | Runnable programs, each with its golden tree and expected output
 `docs/`          | The translation rules, and the `libponyc` spike's findings
+`src/hunt/`      | The hunt for false proofs: random programs, proved and then run
 `spike/`         | Experiments that settled a question, each with its findings in `docs/` or a README
 `skills/sparkle/` | The language skill and reference, for users and coding agents
 `editors/vscode/` | Syntax highlighting for VS Code and VSCodium ([README](editors/vscode/README.md))
@@ -159,6 +160,28 @@ The unit tier proves the translator produces the Pony we expect. The `rules` and
 - **Actors run concurrently.** An example whose output order depends on message timing will fail now and then. Have one actor do all the printing, as `examples/ring` does.
 - **`make ponyc-source` downloads Google Benchmark and GoogleTest from `github.com`.** On a restricted network that step fails, and the build with it.
 - **The submodule's LLVM checkout is about 2.6 GB.** It is only fetched by `make ponyc-source`, never by `make ponyc`.
+
+### The hunt for false proofs
+
+A false counterexample is a nuisance; a false proof is a lie. `make hunt` looks for the second kind, with the running program as the referee:
+
+```mermaid
+flowchart LR
+  W[Write a random program<br/>from a seed] --> P[Prove it]
+  P --> Q{{Every clause proved?}}
+  Q -- no --> D[Drop those that are not] --> P
+  Q -- yes --> R[Build it with every check on,<br/>run it 200 times]
+  R --> S{{Does a check that is proved stop it?}}
+  S -- yes --> F[A false proof]
+  S -- no --> N[Next seed]
+  style F stroke:#c33,stroke-width:3px
+```
+
+- `make hunt SEED=500 COUNT=40` tries 40 programs from seed 500, at a few seconds each, as it does not ask z3 for the smallest counterexample (`SPARKLE_SMALLEST_MS=0`). Without `SEED`, the clock gives one. Each find is printed with the arguments that show it, and its program stays in `.hunt/SEED/main.spk`.
+- `not in the report` means that a check stopped the program and `prove` never mentioned it.
+- `src/hunt/writer.cr` writes the programs, `src/hunt/hunter.cr` judges them. **When the prover learns a type or a method, teach the writer to use it**: the hunt says nothing of what it never writes.
+- `spec/hunt_spec.cr` hunts in two seeds, and checks that a prover which lies is caught.
+- It compares proofs with runs, so it cannot find a mistake that both share, nor a clause that says less than its author meant.
 
 ### Fixtures
 

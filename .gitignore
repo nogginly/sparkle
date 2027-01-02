@@ -8,3 +8,4 @@ spec/fixtures/*/main
 .tools/
 .claude/worktrees/
 .certify/
+.hunt/
