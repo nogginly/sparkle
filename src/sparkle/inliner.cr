@@ -454,6 +454,7 @@ module Sparkle
       when Call              then e.block.try { |blk| yield blk.checks; yield blk.body }
       when Lambda            then yield e.checks; yield e.body
       when Sequence, RunOnce then yield e.body
+      when Checkpoint        then yield e.checks
       end
     end
 

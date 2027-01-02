@@ -278,6 +278,33 @@ describe "end to end" do
       err.should eq "main.spk:12:17: contract failed in Grid.fill: maintains xs.all? { |x| x < 10 }\n"
     end
 
+    it "checks a clause with a block after a loop's statements" do
+      source = <<-SPK
+        primitive Grid
+          def fill(n : USize, value : USize) : USize
+            xs = [] of USize
+            while xs.size < n
+              xs << value
+              maintains xs.all? { |x| x < 10 }, xs.sorted? { |x, y| x <= y }
+            end
+            xs.size
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            env.out <~ print("\#{Grid.fill(2, VALUE)}")
+          end
+        end
+        SPK
+      code, out, _ = run_source(source.sub("VALUE", "4"))
+      code.should eq 0
+      out.should eq "2\n"
+      code, _, err = run_source(source.sub("VALUE", "40"))
+      code.should eq 1
+      err.should eq "main.spk:6:17: contract failed in Grid.fill: maintains xs.all? { |x| x < 10 }\n"
+    end
+
     it "checks a block's maintains at both ends of each run, keeping the block's value" do
       source = <<-'SPK'
         actor Main
