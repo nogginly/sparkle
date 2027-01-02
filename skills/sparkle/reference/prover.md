@@ -175,7 +175,7 @@ end
 ```
 
 ```prove
-main.spk:4:16: guarantees result <= last - first + 1: counterexample, when first = 1, last = 1, n = 3, total = 2
+main.spk:4:16: guarantees result <= last - first + 1: counterexample, when first = 1, last = 1, n = 3, total = 2; the loop at 7:5 may change `total`, and all it maintains of it is `total <= n - first`
 ```
 
 `n = 3` cannot happen, as the loop stops at 2. But nothing written says so: `n > last` is all the prover has, and 3 is more than 1. When a counterexample shows a value that your loop never reaches, a `maintains` is missing, and that value names it. Say how far `n` gets, with `maintains total <= n - first, n <= last + 1`. Now all of it is proved. The same goes for `until` and `loop do`; changing the kind of loop adds nothing.
@@ -203,6 +203,31 @@ main.spk:6:16: guarantees @error == old(@error) || @error != "": counterexample;
 ```
 
 Go to that loop, not to the clause. Here it must say the same as the `guarantees`. `old` is not for loops, so keep the value from before it: `was = @error` above the loop, and `maintains @error == was || @error != ""` in it. Now the clause is proved.
+
+A loop that names it may still say too little. Then the line shows what it says:
+
+```crystal
+class Cursor
+  @at : USize = 0
+
+  def ref skip(text : String)
+    expects @at <= text.size
+    guarantees @at <= text.size, @at >= old(@at)
+    modifies @at
+    while @at < text.size
+      maintains @at <= text.size
+      break if text[@at]? != ' '
+      @at += 1
+    end
+  end
+end
+```
+
+```prove
+main.spk:6:34: guarantees @at >= old(@at): counterexample, when @at = 1, @at in the loop = 0; the loop at 8:5 may change `@at`, and all it maintains of it is `@at <= text.size`
+```
+
+The promise is true, so do not delete it: add to the loop. With `start = @at` above it and `maintains @at >= start, @at <= text.size` in it, both are proved.
 
 A flag set just before `break` needs a line too. `maintains !found` says that no pass ends with it set, so where it is set, the loop was left by the `break`, with `j < words.size`:
 
