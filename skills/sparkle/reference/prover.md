@@ -180,6 +180,30 @@ main.spk:4:16: guarantees result <= last - first + 1: counterexample, when first
 
 `n = 3` cannot happen, as the loop stops at 2. But nothing written says so: `n > last` is all the prover has, and 3 is more than 1. When a counterexample shows a value that your loop never reaches, a `maintains` is missing, and that value names it. Say how far `n` gets, with `maintains total <= n - first, n <= last + 1`. Now all of it is proved. The same goes for `until` and `loop do`; changing the kind of loop adds nothing.
 
+Where a loop changes something and no `maintains` of it says how, the line of the clause that fails names the loop and what it changes:
+
+```crystal
+class Scanner
+  @at : USize = 0
+  @error : String = ""
+
+  def ref scan(text : String)
+    guarantees @error == old(@error) || @error != ""
+    modifies @at, @error
+    while @at < text.size
+      @error = "a tab" if text[@at]? == '\t'
+      @at += 1
+    end
+  end
+end
+```
+
+```prove
+main.spk:6:16: guarantees @error == old(@error) || @error != "": counterexample; the loop at 8:5 may change `@error`, and no `maintains` there names it
+```
+
+Go to that loop, not to the clause. Here it must say the same as the `guarantees`. `old` is not for loops, so keep the value from before it: `was = @error` above the loop, and `maintains @error == was || @error != ""` in it. Now the clause is proved.
+
 A flag set just before `break` needs a line too. `maintains !found` says that no pass ends with it set, so where it is set, the loop was left by the `break`, with `j < words.size`:
 
 ```crystal

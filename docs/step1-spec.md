@@ -952,6 +952,8 @@ main.spk:12:20: wraps: .u8
 - **In a clause** the type comes from the declarations: a parameter, a field, `result`, an array's `size`, a getter with a return type, an array's element, a literal's suffix, the other side of the operation or comparison, or the other result of a `? :`. For a local in a loop's or block's `maintains` it comes from the local's assignments. Where those settle nothing, the clause is `not covered`.
 - **A float's conversion** is an unknown value in code, and `not covered` in a clause.
 
+**What a loop leaves unsaid.** After a loop, its `maintains` is all that is known of what it changes. When a clause has a counterexample, or is unknown, the line ends with each loop that may change something the clause rests on, and whose `maintains` do not name it: ``…: counterexample; the loop at 41:5 may change `@error`, and no `maintains` there names it``. A clause rests on a local or field that it names, or whose value after the loop is part of what it claims, as where the method returns it. A field read through a getter counts as named.
+
 **A clause's own arithmetic.** The program computes a clause with the same checks as any code, so a clause is `proved` only when computing it cannot stop the program either: its sums and checked conversions fit, and it divides by nothing that may be zero. `guarantees result + 1 > 0` is a counterexample when `result` may be the largest value. What stands to the right of `&&` and `||` is computed only when the left side leaves it open, so `b == 0 || a / b <= a` divides safely. A clause taken as given, as an `expects` is in its own method, gives the same assurance: its sums fitted.
 
 **What is known of a value.**
@@ -960,7 +962,7 @@ main.spk:12:20: wraps: .u8
 |---|---|
 | an optional, `T?` | when it is `nil`, as a condition of its own: `x.nil?`, `x == nil`, `x` tested in an `if`, `x && …` or `x || …` in a clause. Two optionals are equal when both are `nil`, or neither is and they are the same |
 | a parameter, a field, or a result declared `T?` | nothing at first of whether it is `nil`; a loop that assigns it forgets it again |
-| a member of an enum | its place among the members: two members differ, and a value is one of them. A `case` whose branches name every member needs no `else`: the prover knows that one of them runs. `x.red?` is read where the program declares no other method of that name on `x` |
+| a member of an enum | its place among the members: two members differ, and a value is one of them. A `case` branch names one as `Colour::Red` or as `.red?`. Where the branches name every member, or are `in` branches, one of them runs. `x.red?` is read where the program declares no other method of that name on `x` |
 | a value whose type is written as an `alias` | what it knows of the type the name stands for |
 | a tuple | each of its parts, as its type or the literal gives it: `result[0] == n`, `result == {n, true}`. An array or an object in one is unknown, and so is a tuple that a loop assigns |
 | `a.addc(b)`, `subc`, `mulc`, `divc` on integers, in code | whether the result does not fit, exactly, and the result when it does; the wrapped result of one that does not is unknown |
@@ -1061,7 +1063,7 @@ A proof says nothing of a promise nobody wrote, so after the report `prove` says
 - When this object's type is not among those reached, its fields keep their values, and so does each array that is not reached: for an array of plain values, no array of its type is, and for an array of objects, no array at all. Otherwise the fields and arrays are forgotten.
 - A call's receiver is worked out first, then its arguments, then the call: `@items.push(f)` adds to the size that `f` left.
 - An actor's fields change only through its own code, but an array it shares may be changed by a call on any object that can reach an array of that type.
-- A call on a type's name, `Util.poke(x)` or `Poker.new(x)`, counts as one on another object when it is given an object. A method of a number, a tuple's part, and a method of a `String` given plain values reach nothing.
+- A call on a type's name, `Util.poke(x)` or `Poker.new(x)`, counts as one on another object when it is given an object. A method of a number, a tuple's part, and a method of a `String` given strings, plain values or conversions of them reach nothing.
 
 **Calls that may run one of several methods.** The type a call is written on does not always name the method that runs.
 

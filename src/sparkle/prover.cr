@@ -29,7 +29,7 @@ module Sparkle
     # `checked` is false for what no check in the program would catch, and
     # `passes` true for a clause whose check goes through an array.
     # `passing` are the facts that the `maintains` of loops add.
-    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil, before : String? = nil, checked : Bool = true, passes : Bool = false, beside : String = "", passing : Set(String) = Set(String).new
+    record Obligation, file : String, line : Int32, col : Int32, what : String, query : Smt::Query?, names : Hash(String, String), reason : String? = nil, method : String = "", assumed : Set(String) = Set(String).new, promise : Bool = false, counter : String? = nil, run : String = "", node : UInt64 = 0, op : String = "", path : String = "", at : {Int32, Int32} = {0, 0}, sizes : Array(String) = [] of String, stops : Bool = false, through : String? = nil, before : String? = nil, checked : Bool = true, passes : Bool = false, beside : String = "", passing : Set(String) = Set(String).new, unsaid : Array(Unsaid) = [] of Unsaid, speaks : Set(String) = Set(String).new
 
     # An obligation and its answer: `:proved`, `:counterexample`, `:unknown`
     # or `:not_covered`, with the inputs' values for a counterexample; or
@@ -196,6 +196,7 @@ module Sparkle
     @lengths = {} of String => String
     @one_array = {} of {String, String} => String
     @passing = Set(String).new
+    @unsaid = [] of Unsaid
     @direct = {} of UInt64 => Bool
     @literals = {} of String => Int32
 
@@ -372,6 +373,7 @@ module Sparkle
             hidden = obligation.copy_with(what: "not covered", reason: "#{obligation.what}: #{through}")
             next Result.new(hidden, :not_covered, [] of {String, String})
           end
+          obligation = obligation.copy_with(unsaid: answer.verdict == :proved ? [] of Unsaid : rests_on(obligation))
           Result.new(obligation, answer.verdict, values.sort)
         else
           Result.new(obligation, :not_covered, [] of {String, String})
@@ -560,6 +562,7 @@ module Sparkle
       @lengths = {} of String => String
       @one_array = {} of {String, String} => String
       @passing = Set(String).new
+      @unsaid = [] of Unsaid
       @untyped = Set(String).new
       @objects = {} of String => TypeDecl
       @newborns = {} of String => Newborn
@@ -766,7 +769,9 @@ module Sparkle
       term = claimed(clause)
       early = !@early.empty? && tested_old?(clause.cond)
       obligation(at, what, term, op, checked)
-      @obligations[-1] = @obligations[-1].copy_with(beside: EARLY) if early && !@silent
+      return if @silent
+      @obligations[-1] = @obligations[-1].copy_with(beside: EARLY) if early
+      @obligations[-1] = @obligations[-1].copy_with(unsaid: @unsaid.dup, speaks: named_in(clause.cond)) unless @unsaid.empty?
     rescue ex : Untranslatable
       uncovered(at, "#{what}: #{reason(ex)}", op, checked: checked)
     ensure
@@ -1057,7 +1062,7 @@ module Sparkle
         taken << guard
       end
       rest = taken.empty? ? "true" : "(and #{taken.map { |earlier| "(not #{earlier})" }.join(' ')})"
-      arms << {rest, arm(rest) { (list = e.else_) ? block(list, true) : nil_term }} unless every_member?(e, subject)
+      arms << {rest, arm(rest) { (list = e.else_) ? block(list, true) : nil_term }} unless e.exhaustive || every_member?(e, subject)
       merge_all(arms)
     end
 
@@ -1066,8 +1071,16 @@ module Sparkle
     private def every_member?(e : Case, subject : Term) : Bool
       return false if e.else_ || subject.optional?
       members = @enums[subject.members]? || return false
-      named = e.whens.reject(&.guard).flat_map(&.patterns).compact_map { |pattern| pattern.member if pattern.is_a?(EnumRef) }
+      named = e.whens.reject(&.guard).flat_map(&.patterns).compact_map { |pattern| member_named(pattern) }
       (members - named).empty?
+    end
+
+    # The member of an enum that `pattern` names, as `Colour::Red` or `.red?`.
+    private def member_named(pattern : Expr) : String?
+      case pattern
+      when EnumRef          then pattern.member
+      when PredicatePattern then @predicates[pattern.name]?.try { |found| found.first[1].split("::").last if found.size == 1 }
+      end
     end
 
     # Whether a branch only tests that an optional is present, which runs
@@ -1097,6 +1110,10 @@ module Sparkle
       when IntLit, BoolLit, EnumRef
         literal = value(pattern)
         return "(= #{subject.text} #{literal.text})" if literal.int == subject.int
+      when PredicatePattern
+        place = @enums[subject.members]?.try(&.index(member_named(pattern)))
+        same = "(= #{subject.text} #{place})"
+        return subject.optional? ? "(and #{subject.present} #{same})" : same if place
       end
       bool(fresh("match", type: NamedType.new(0, 0, "Bool")))
     end
@@ -3132,14 +3149,20 @@ module Sparkle
     PLAIN_ARRAY = /\AArray\[(?:[IUF]\d+|[IU]Long|[IU]Size|Bool|String)(?: val)?\] \w+\z/
 
     # Whether `e` copies an array of plain values, reads a tuple's part, or calls a method of a number, a
-    # `Bool` or, given nothing but literals and plain values, a `String`:
+    # `Bool` or, given nothing but strings and plain values, a `String`:
     # none holds a reference to change anything through.
     private def on_value?(e : Call) : Bool
       return true if e.name.matches?(/\A_\d+\z/) && @named.each_value.none?(&.methods.any? { |method| method.name == e.name })
       printed = @receivers[{@path, e.name_line, e.name_col}]? || return false
       return true if printed.matches?(/\A(?:[IUF]\d+|[IU]Long|[IU]Size|Bool)(?: val)?\z/)
       return true if (e.name == "clone" && e.args.empty? || reads?(e)) && printed.matches?(PLAIN_ARRAY)
-      printed == "String val" && e.block.nil? && arguments(e).all? { |arg| arg.is_a?(StrLit) || plain?(arg) }
+      printed == "String val" && e.block.nil? && arguments(e).all? { |arg| arg.is_a?(StrLit) || !string_value(arg).nil? || plain?(arg) || converted?(arg) }
+    end
+
+    # Whether `e` converts a plain value to another integer type.
+    private def converted?(e : Expr) : Bool
+      return false unless e.is_a?(Call) && (recv = e.recv) && e.args.empty? && e.named.empty? && e.block.nil?
+      (Rules::CONVERSIONS.has_key?(e.name) || PONY_CONVERSIONS.includes?(e.name)) && (plain?(recv) || converted?(recv))
     end
 
     # What evaluating `e` on a `Hash` or `Set` field may change: nothing when
@@ -3461,7 +3484,7 @@ module Sparkle
       test = "true"
       base = @facts.size
       stirring do
-        forget_pass(body, frame)
+        forget_pass(body, frame, clauses)
         rely(clauses)
         test = cond ? bool(value(cond)) : "true"
         test = "(not #{test})" if inverted
@@ -3514,7 +3537,7 @@ module Sparkle
       frame = LoopFrame.new([] of Clause, where, rotated: true)
       base = @facts.size
       stirring do
-        forget_pass(body, frame)
+        forget_pass(body, frame, point.clauses)
         base = @facts.size
         rely(point.clauses)
         @loops << frame
@@ -3635,7 +3658,13 @@ module Sparkle
     # whose runs the loop holds keeps its clauses between runs, under the
     # hidden flag that says a run has happened: until then, what only its
     # runs change keeps its value from before the loop.
-    private def forget_pass(body : Array(Expr), frame : LoopFrame) : Nil
+    private def forget_pass(body : Array(Expr), frame : LoopFrame, clauses : Array(Clause)) : Nil
+      before = @vars.dup
+      forget_runs(body, frame)
+      note_unsaid(before, clauses, frame.where)
+    end
+
+    private def forget_runs(body : Array(Expr), frame : LoopFrame) : Nil
       runs = [] of Sequence
       body.each do |stmt|
         Walk.find(stmt) do |e|
@@ -3732,7 +3761,7 @@ module Sparkle
       held = [] of String
       names = [] of String
       stirring do
-        forget_pass(block.body, frame)
+        forget_pass(block.body, frame, block.maintains)
         base = @facts.size
         rely(block.maintains)
         held = @facts[base..]
@@ -3804,7 +3833,7 @@ module Sparkle
       frame = LoopFrame.new([] of Clause, where, "a run", rotated: true)
       base = @facts.size
       stirring do
-        forget_pass(block.body, frame)
+        forget_pass(block.body, frame, point.clauses)
         base = @facts.size
         bind(params, before, source, nil)
         rely(point.clauses)
@@ -4217,6 +4246,7 @@ module Sparkle
       when Ident   then @types[e.name]?
       when IVarRef then @types["@#{e.name}"]?
       when Case    then narrowed_type(e)
+      when Call    then Rules::CONVERSIONS.merge(PONY_TARGETS)[e.name]?.try { |type| type if Smt::RANGES.has_key?(type) } if converted?(e)
       end
     end
 
@@ -4395,8 +4425,8 @@ module Sparkle
       o = result.obligation
       case result.verdict
       when :not_covered    then "not covered: #{o.reason}"
-      when :counterexample then "#{o.what}: counterexample#{beside(o)}#{o.run.empty? ? "" : " in #{o.run}"}#{when_(result.values)}"
-      when :unknown        then "#{o.what}: unknown#{beside(o)}"
+      when :counterexample then "#{o.what}: counterexample#{beside(o)}#{o.run.empty? ? "" : " in #{o.run}"}#{when_(result.values)}#{unsaid(o)}"
+      when :unknown        then "#{o.what}: unknown#{beside(o)}#{unsaid(o)}"
       when :trusted        then trusted(o)
       else                      "#{o.what}: proved#{resting("assuming", result.assuming)}#{resting("trusting", result.trusting)}"
       end
@@ -4405,6 +4435,14 @@ module Sparkle
     # What a `modifies` that is not proved leaves out.
     private def self.beside(o : Prover::Obligation) : String
       o.beside.empty? ? "" : ", #{o.beside}"
+    end
+
+    # The loops that may have lost what the claim needs.
+    private def self.unsaid(o : Prover::Obligation) : String
+      o.unsaid.group_by(&.where).join do |where, found|
+        names = found.map { |each| "`#{each.name}`" }.uniq!
+        "; #{where} may change #{names.join(" and ")}, and no `maintains` there names #{names.size == 1 ? "it" : "them"}"
+      end
     end
 
     private def self.resting(word : String, names : Array(String)) : String
