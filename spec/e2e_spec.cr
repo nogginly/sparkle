@@ -278,6 +278,75 @@ describe "end to end" do
       err.should eq "main.spk:12:17: contract failed in Grid.fill: maintains xs.all? { |x| x < 10 }\n"
     end
 
+    it "runs an if, an unless and a case with an empty branch" do
+      source = <<-SPK
+        actor Main
+          def self.new(env : Env)
+            a = env.args.size
+            if a > 5
+              env.out <~ print("more")
+            else
+            end
+            unless a > 5
+            end
+            case a
+            when 9
+            else
+            end
+            env.out <~ print("done")
+          end
+        end
+        SPK
+      code, out, _ = run_source(source)
+      code.should eq 0
+      out.should eq "done\n"
+    end
+
+    it "runs a method with a block inside the index that an assignment writes" do
+      source = <<-'SPK'
+        actor Main
+          def self.new(env : Env)
+            xs = [1, 2, 3]
+            ys = [1]
+            xs[(ys.empty? ? 0 : 1)]! = 7 rescue nil
+            xs[ys.count { |y| y > 5 }]! = 4 rescue nil
+            xs[ys.count { |y| y > 0 } + 1]! += 5 rescue nil
+            env.out <~ print("#{xs}")
+          end
+        end
+        SPK
+      code, out, _ = run_source(source)
+      code.should eq 0
+      out.should eq "[4, 7, 8]\n"
+    end
+
+    it "checks a clause with a block after a loop's statements" do
+      source = <<-'SPK'
+        primitive Grid
+          def fill(n : USize, value : USize) : USize
+            xs = [] of USize
+            while xs.size < n
+              xs << value
+              maintains xs.all? { |x| x < 10 }, xs.sorted? { |x, y| x <= y }
+            end
+            xs.size
+          end
+        end
+
+        actor Main
+          def self.new(env : Env)
+            env.out <~ print("#{Grid.fill(2, VALUE)}")
+          end
+        end
+        SPK
+      code, out, _ = run_source(source.sub("VALUE", "4"))
+      code.should eq 0
+      out.should eq "2\n"
+      code, _, err = run_source(source.sub("VALUE", "40"))
+      code.should eq 1
+      err.should eq "main.spk:6:17: contract failed in Grid.fill: maintains xs.all? { |x| x < 10 }\n"
+    end
+
     it "checks a block's maintains at both ends of each run, keeping the block's value" do
       source = <<-'SPK'
         actor Main

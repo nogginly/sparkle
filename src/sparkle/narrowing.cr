@@ -352,6 +352,7 @@ module Sparkle
         settle(e)
         e.subject = expr(e.subject)
         e.whens.each do |branch|
+          branch.guard = branch.guard.try { |guard| expr(guard) }
           branch.body = stmts(branch.body)
         end
         e.else_ = e.else_.try { |list| stmts(list) }
@@ -420,11 +421,22 @@ module Sparkle
         cond.expr = pending_chain(cond.expr)
       elsif cond.is_a?(Binary) && cond.op == "&&"
         cond.left = pending_chain(cond.left)
-        waiting(cond.left) { cond.right = pending_chain(cond.right) }
+        if narrows?(cond.left)
+          waiting(cond.left) { cond.right = pending_chain(cond.right) }
+        else
+          cond.right = pending_chain(cond.right)
+        end
       else
         return expr(cond)
       end
       cond
+    end
+
+    # Whether `cond`, where it holds, narrows a local, or may once its types
+    # are known.
+    private def narrows?(cond : Expr) : Bool
+      found = terms(cond)
+      found.nil? || found.any?(&.local)
     end
 
     # An `if` whose condition waits: its branches wait too, for the locals
