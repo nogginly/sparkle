@@ -135,6 +135,64 @@ describe Coverage do
     labels("actor A\n  maintains @n >= 0\n" + body).should eq ["+A.add", "-A.take"]
   end
 
+  it "takes the maintains of the type that a method returns" do
+    source = <<-SPK
+      class Level
+        maintains @n <= 100
+        @n : Int32 = 0
+      end
+
+      class Plain
+        @n : Int32 = 0
+      end
+
+      alias Reading = Level?
+
+      class Gauge
+        @n : Int32 = 0
+
+        def named(n : Int32) : Reading
+          m = n
+          nil
+        end
+
+        def read(n : Int32) : Level
+          m = n
+          Level.new
+        end
+
+        def find(n : Int32) : Level?
+          m = n
+          nil
+        end
+
+        def all(n : Int32) : Array(Level)
+          m = n
+          [Level.new]
+        end
+
+        def either(n : Int32) : Level | Plain
+          m = n
+          Level.new
+        end
+
+        def plain(n : Int32) : Plain
+          m = n
+          Plain.new
+        end
+
+        def ref move(n : Int32) : Level
+          @n = n
+          Level.new
+        end
+      end
+      SPK
+    labels(source).should eq ["+Gauge.named", "+Gauge.read", "+Gauge.find", "-Gauge.all", "-Gauge.either", "-Gauge.plain", "+Gauge.move"]
+    entries = coverage(source)
+    entries.last.gap.should eq "Gauge.move changes a field, and no `guarantees` says how"
+    entries.first.without(entries.first.clauses).gap.should eq "Gauge.named states no contract"
+  end
+
   it "counts a handler only when it changes a field" do
     labels(<<-'SPK').should eq ["+Stack.heap", "-A.fill", "-A.put", "-A.push", "-A.set", "-A.indirect", "-A._store"]
       class Stack

@@ -831,7 +831,7 @@ stack.spk:11:11: Stack.clear states no contract
 
 With `--strict` the exit code is 1 while any is listed. To satisfy it:
 
-- A method needs an `expects`, a `guarantees` or a `modifies`.
+- A method needs an `expects`, a `guarantees` or a `modifies`, unless it returns a type, or an optional of one, that has a `maintains`: that rule is what its caller learns. Do not repeat it in a `guarantees`, where it says nothing; add one for what this method in particular returns.
 - A method that changes a field needs a `guarantees`, which says how: `guarantees @items.empty?`. An `expects` alone gives `Shop.sell changes a field, and no `guarantees` says how`, as what it did could be anything that `maintains` allows.
 - Its clauses name each field that it changes: else `Ring.push changes @tail, and no clause names it`. Say what became of it, `guarantees @tail == (old(@tail) + 1) % 3`, or at least that it may change, `modifies @tail`. The first is better, as a caller learns more.
 - A message handler that changes a field needs an `expects`, or a `maintains` on its actor.
