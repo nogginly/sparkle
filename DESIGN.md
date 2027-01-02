@@ -261,3 +261,4 @@ A spike has shown it works, on Linux with the unmodified 0.78.2 release: Crystal
 - Ranges and `times` over anything but `USize`
 - Narrowing an `iso` or `trn` optional, and narrowing again after assigning a narrowed local
 - Field-level invariants and constrained types
+- Proofs about floats, hashes and the other types listed in [docs/provable-types.md](docs/provable-types.md), which says what each would take
